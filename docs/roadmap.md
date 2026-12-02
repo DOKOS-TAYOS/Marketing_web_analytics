@@ -21,16 +21,20 @@ This is the maintained development checklist. Update it in each implementation P
 - [x] Bound plaintext HTTP bytes including headers and chunk framing (PR #6, integrated).
 - [x] Add cancellation of active HTTP workers and cooperative HTML/XML parsing checkpoints (PR #9, integrated).
 - [ ] Verify hard crawl-wide CPU/time bounds, slow-peer coverage and process startup overhead; cooperative checkpoints are not hard CPU limits.
-- [ ] Integrate robots policy per origin, sitemap discovery/queue with caps, cycles, errors and coverage; no external host fetch.
+- [x] Integrate per-origin robots policy and shared-budget sitemap discovery for explicitly admitted hosts (current PR; CI pending).
+- [ ] Queue sitemap declarations from additional origins discovered during page exploration.
 - [x] Implement internal deterministic page frontier with page/depth/discovery/link budgets, deduplication and basic error accounting (PR #7, integrated).
 - [ ] Verify frontier regressions, CPU/cancellation and coverage semantics; integrate live CLI only after safety gates.
 - [x] Record successful redirect chains and separate sitemap discoveries from hyperlink edges in the draft graph (PR #7, integrated).
 - [x] Preserve observed redirect hops on failed page acquisitions, add node discovery sources and detailed coverage, and export complete snapshots atomically (PR #8, integrated).
 - [x] Preserve sitemap acquisition and partial redirect provenance (current PR; CI pending).
 - [ ] Final graph schema and import validation.
-- [ ] Support explicitly authorized subdomains/routes/exclusions and tracking-parameter policy without weakening network checks; extend graph contract accordingly.
-- [ ] Implement CLI with validated config, atomic outputs, logs and exit codes.
-- [ ] Synthetic integration and security tests; authorized controlled end-to-end smoke test only after security gates pass.
+- [x] Support explicit hosts, route exclusions and query-variant exclusion without URL rewriting; extend graph contract (current PR; CI pending).
+- [ ] Review scope edge cases and add configuration provenance to snapshots.
+- [x] Implement offline configuration CLI and internal crawl orchestration with unique atomic outputs, logs and exit codes (current PR; CI pending).
+- [ ] Enable live CLI only after safety validation and finalize interruption behavior.
+- [x] Add synthetic full-pipeline integration tests for multiple origins, scope, robots and export (current PR; CI pending).
+- [ ] Complete security regressions and authorized controlled end-to-end smoke test only after security gates pass.
 
 Phase exit: reproducible bounded native crawl, truthful coverage/errors and versioned graph; no production claim before security review and tests.
 

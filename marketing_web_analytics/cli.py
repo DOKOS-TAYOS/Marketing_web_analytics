@@ -1,0 +1,59 @@
+"""Local command-line entry points; live crawling remains release-gated."""
+
+import argparse
+import logging
+from pathlib import Path
+from threading import Event
+from uuid import uuid4
+
+from .config import Config, load_config
+from .crawl import crawl_pages
+from .site import SiteSession
+from .transport import CrawlCancelled, TransportError
+
+
+# This gate is a release decision, not a configurable safety bypass.
+_LIVE_CRAWL_ENABLED = False
+_LOG = logging.getLogger(__name__)
+
+
+def run_crawl(config: Config, cancellation: Event | None = None) -> int:
+    """Internal orchestration for synthetic integration tests and future CLI."""
+    result = crawl_pages(SiteSession(config, cancellation=cancellation))
+    config.output_directory.mkdir(parents=True, exist_ok=True)
+    crawl_id = uuid4().hex
+    result.export(config.output_directory / f"crawl-{crawl_id}.json", crawl_id)
+    _LOG.info("Snapshot %s: %d requests, %d acquisitions, stop=%s",
+              crawl_id, result.requests, len(result.acquisitions), result.stop_reason)
+    if result.stop_reason == "cancelled":
+        return 130
+    return 0 if result.stop_reason == "frontier_exhausted" else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Local-first website structure analytics")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, help_text in (
+        ("check-config", "Validate configuration without network or output writes"),
+        ("crawl", "Reserved until live-crawl security validation is complete"),
+    ):
+        command = commands.add_parser(name, help=help_text)
+        command.add_argument("--config", type=Path, default=Path("config.toml"))
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    try:
+        config = load_config(args.config)
+        if args.command == "check-config":
+            _LOG.info("Configuration valid; no network access performed")
+            return 0
+        if not _LIVE_CRAWL_ENABLED:
+            _LOG.error("Live crawl is disabled pending security validation")
+            return 2
+        return run_crawl(config, Event())
+    except (OSError, ValueError, TransportError) as exc:
+        # Exceptions can include website URLs, paths or query parameters.
+        _LOG.error("Operation failed (%s)", type(exc).__name__)
+        return 130 if isinstance(exc, CrawlCancelled) else 2
+    except KeyboardInterrupt:
+        _LOG.warning("Interrupted")
+        return 130

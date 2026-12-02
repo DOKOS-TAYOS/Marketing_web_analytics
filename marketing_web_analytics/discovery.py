@@ -107,7 +107,8 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
                            else "session_duration")
             if trace or response is not None:
                 acquisitions.append(SitemapAcquisition(url, response.url if response else None,
-                    response.status if response else None, stop_reason, tuple(trace)))
+                    response.status if response else None, stop_reason,
+                    response.redirects if response else tuple(trace)))
             omitted += 1
             break
         except (TransportError, ValueError):

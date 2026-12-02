@@ -100,8 +100,8 @@ class RobotsPolicy:
         longest = max(len(rule.pattern) for rule in matches)
         # Equivalent rules prefer Allow; ambiguous equal-length overlaps deny.
         strongest = [rule for rule in matches if len(rule.pattern) == longest]
-        return all(rule.allow or any(other.allow and other.pattern == rule.pattern
-                                     for other in strongest) for rule in strongest)
+        allowed = {rule.pattern for rule in strongest if rule.allow}
+        return all(rule.allow or rule.pattern in allowed for rule in strongest)
 
 
 def parse_robots(origin: str, body: bytes, *,
@@ -157,6 +157,8 @@ def parse_robots(origin: str, body: bytes, *,
     delay = None
     for group in selected:
         for key, value in group:
+            if checkpoint is not None:
+                checkpoint()
             if key == "request-rate":
                 raise RobotsError("Unsupported request-rate directive")
             if key == "crawl-delay":
