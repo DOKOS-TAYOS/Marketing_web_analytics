@@ -93,17 +93,28 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
 
         rejected += document.rejected
         duplicates += document.duplicates
-        for child in document.indexes:
-            schedule(child, depth + 1)
-        for page in document.pages:
-            if not session.robots.allows(page):
-                rejected += 1
-            elif page in pages:
-                duplicates += 1
-            elif len(pages) >= limits.max_discovered_urls:
-                omitted += 1
-            else:
-                pages[page] = None
+        remaining_entries = len(document.indexes) + len(document.pages)
+        try:
+            for child in document.indexes:
+                session.transport.check_deadline()
+                schedule(child, depth + 1)
+                remaining_entries -= 1
+            for page in document.pages:
+                session.transport.check_deadline()
+                if not session.robots.allows(page):
+                    rejected += 1
+                elif page in pages:
+                    duplicates += 1
+                elif len(pages) >= limits.max_discovered_urls:
+                    omitted += 1
+                else:
+                    pages[page] = None
+                remaining_entries -= 1
+        except (CrawlCancelled, SessionDeadlineExceeded) as exc:
+            stop_reason = ("cancelled" if isinstance(exc, CrawlCancelled)
+                           else "session_duration")
+            omitted += remaining_entries
+            break
 
     omitted += len(pending)
     return SitemapDiscovery(tuple(pages), fetched, rejected, duplicates, omitted,

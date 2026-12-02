@@ -291,6 +291,7 @@ class HttpTransport:
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL) as child:
             first = True
+            completed = False
             try:
                 while True:
                     self.check_deadline()
@@ -304,14 +305,16 @@ class HttpTransport:
                     except subprocess.TimeoutExpired:
                         first = False
                         continue
+                    completed = True
                     self.check_deadline()
                     if child.returncode:
                         raise subprocess.CalledProcessError(child.returncode, command)
                     return output
             finally:
-                if child.poll() is None:
-                    child.kill()
-                child.communicate()
+                if not completed:
+                    if child.poll() is None:
+                        child.kill()
+                    child.communicate()
 
     def _fetch_once(
         self, url: str, media_types: frozenset[str], deadline: float,

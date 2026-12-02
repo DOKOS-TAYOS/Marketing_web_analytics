@@ -92,3 +92,18 @@ Sitemap: https://other.example/index.xml
         self.assertEqual(result.stop_reason, "cancelled")
         self.assertEqual(result.omitted, 1)
         session.get.assert_not_called()
+
+    def test_cancel_during_sitemap_processing(self) -> None:
+        session = self.session()
+        session.get.return_value = Response(
+            ROOT + "/index.xml", 200, "text/xml", None,
+            document("urlset", "url", ("/a", "/b")), (),
+        )
+        # Before fetch, before XML tree, two entry checks, then discovery checks.
+        session.transport.check_deadline.side_effect = [
+            None, None, None, None, None, CrawlCancelled("test"),
+        ]
+        result = discover_sitemaps(session)
+        self.assertEqual(result.stop_reason, "cancelled")
+        self.assertEqual(result.pages, (ROOT + "/a",))
+        self.assertEqual(result.omitted, 1)
