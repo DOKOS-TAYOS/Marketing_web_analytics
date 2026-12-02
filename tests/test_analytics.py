@@ -28,7 +28,7 @@ class AnalyticsTests(unittest.TestCase):
     def test_pagination_and_exact_boundary(self) -> None:
         query = Mock(side_effect=[response(row("a", 1, 2, 4)),
                                   response(row("b", 0, 8, 8)), response()])
-        result = collect_day(query, PROPERTY, DAY, row_limit=1)
+        result = collect_day(query, PROPERTY, DAY, row_limit=1, max_rows=4)
         self.assertEqual(result.coverage, "visible_exhausted")
         self.assertEqual(result.requests, 3)
         requests = [call.args[1] for call in query.call_args_list]
@@ -42,7 +42,7 @@ class AnalyticsTests(unittest.TestCase):
         self.assertEqual(collect_day(query, PROPERTY, DAY, row_limit=1,
                                      max_rows=1).coverage, "row_cap")
         with self.assertRaises(ValueError):
-            collect_day(query, PROPERTY, DAY, row_limit=1)
+            collect_day(query, PROPERTY, DAY, row_limit=1, max_rows=4)
 
     def test_invalid_aggregation_or_metrics(self) -> None:
         for value in ({"responseAggregationType": "byProperty"},
