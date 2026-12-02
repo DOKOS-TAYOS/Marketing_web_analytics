@@ -17,11 +17,16 @@ class NetworkPolicyError(ValueError):
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 Address = tuple[str, int] | tuple[str, int, int, int]
 
-# Transition mechanisms can embed IPv4 destinations or use an external translator.
-_TRANSITION_NETWORKS = tuple(
+# Conservative special-use blocks supplement the version-specific ipaddress tables.
+# Public-site crawling does not need transition mechanisms or protocol assignments.
+_BLOCKED_V4 = tuple(
+    ipaddress.IPv4Network(prefix)
+    for prefix in ("192.0.0.0/24", "192.88.99.0/24")
+)
+_GLOBAL_V6 = ipaddress.IPv6Network("2000::/3")
+_BLOCKED_V6 = tuple(
     ipaddress.IPv6Network(prefix)
-    for prefix in ("::/96", "::ffff:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48",
-                   "2001::/32", "2002::/16")
+    for prefix in ("2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20")
 )
 
 
@@ -40,15 +45,21 @@ def _public_address(value: str) -> IPAddress:
         or address.is_unspecified
     ):
         raise NetworkPolicyError("DNS returned a non-public address")
-    if isinstance(address, ipaddress.IPv6Address):
-        if address.scope_id is not None or any(
-            address in network for network in _TRANSITION_NETWORKS
-        ):
-            raise NetworkPolicyError("Scoped or transition IPv6 address is not supported")
+    if isinstance(address, ipaddress.IPv4Address):
+        if any(address in network for network in _BLOCKED_V4):
+            raise NetworkPolicyError("Special-use IPv4 address is not supported")
+    elif (
+        address.scope_id is not None
+        or address not in _GLOBAL_V6
+        or any(address in network for network in _BLOCKED_V6)
+    ):
+        raise NetworkPolicyError("Special-use or scoped IPv6 address is not supported")
     return address
 
 
 def _network_url(url: str) -> str:
+    if len(url) > 8192:
+        raise NetworkPolicyError("URL is too long")
     try:
         url = normalize_url(url)
     except ValueError as exc:
@@ -64,10 +75,14 @@ def _network_url(url: str) -> str:
         pass
     else:
         raise NetworkPolicyError("Literal IP addresses are not supported")
-    if not re.fullmatch(r"[A-Za-z0-9._~!$&'()*+,;=:@/%?-]*", parts.path + parts.query):
+    for component in (parts.path, parts.query):
+        if not re.fullmatch(r"[A-Za-z0-9._~!    if not re.fullmatch(r"[A-Za-z0-9._~!$&'()*+,;=:@/%?-]*", parts.path + parts.query):
         raise NetworkPolicyError("Unsupported URL characters")
     if re.search(r"%(?![0-9a-fA-F]{2})", parts.path + parts.query):
-        raise NetworkPolicyError("Invalid percent escape")
+        raise NetworkPolicyError("Invalid percent escape")'()*+,;=:@/%?-]*", component):
+            raise NetworkPolicyError("Unsupported URL characters")
+        if re.search(r"%(?![0-9a-fA-F]{2})", component):
+            raise NetworkPolicyError("Invalid percent escape")
     return url
 
 
@@ -100,8 +115,9 @@ class NetworkPolicy:
         """Resolve once and reject the entire answer if any address is unsafe."""
         target = urlsplit(self.validate_url(url))
         port = 443 if target.scheme == "https" else 80
+        # A terminal dot disables DNS search suffixes; retain the original TLS name.
         records = socket.getaddrinfo(
-            target.hostname, port, family=socket.AF_UNSPEC,
+            (target.hostname or "") + ".", port, family=socket.AF_UNSPEC,
             type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP,
         )
         if not records or len(records) > 64:

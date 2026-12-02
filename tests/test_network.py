@@ -29,6 +29,8 @@ class NetworkTests(unittest.TestCase):
                 "https://user@example.com/",
                 "https://example.com:8443/",
                 "https://example.com/%zz",
+                "https://example.com/%?aa",
+                "https://example.com/" + "a" * 8192,
                 "https://example.com/{}",
             ):
                 with self.subTest(url=url), self.assertRaises(NetworkPolicyError):
@@ -48,7 +50,8 @@ class NetworkTests(unittest.TestCase):
     def test_mixed_dns_answers_fail_closed(self) -> None:
         for ip in ("127.0.0.1", "10.0.0.1", "169.254.169.254", "192.168.1.1",
                    "100.64.0.1", "224.0.0.1", "240.0.0.1", "0.0.0.0",
-                   "192.0.2.1", "::1", "fc00::1", "fe80::1", "ff02::1",
+                   "192.0.2.1", "192.0.0.9", "192.88.99.1",
+                   "3fff::1", "::1", "fc00::1", "fe80::1", "ff02::1",
                    "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::"):
             with self.subTest(ip=ip), patch(
                 "marketing_web_analytics.network.socket.getaddrinfo",
@@ -64,7 +67,7 @@ class NetworkTests(unittest.TestCase):
             result = self.policy.resolve(self.policy.start_url)
         self.assertEqual([item.sockaddr for item in result],
                          [("93.184.216.34", 443), ("2606:4700:4700::1111", 443, 0, 0)])
-        resolver.assert_called_once_with("example.com", 443, family=socket.AF_UNSPEC,
+        resolver.assert_called_once_with("example.com.", 443, family=socket.AF_UNSPEC,
                                          type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
 
     def test_bad_dns_response(self) -> None:
