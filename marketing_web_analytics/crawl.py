@@ -54,8 +54,10 @@ class CrawlResult:
         graph = build_graph(self.seed, crawl_id, self.pages, self.links,
                             discovered=self.discoveries)
         sources: dict[str, set[str]] = {}
+
         def mark(url: str, source: str) -> None:
             sources.setdefault(url, set()).add(source)
+
         mark(self.seed, "seed")
         for url in self.sitemap.pages:
             mark(url, "sitemap")
@@ -149,8 +151,7 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
         try:
             transport.check_deadline()
             response = session.get(url, media_types=_HTML_TYPES, on_redirect=trace.append)
-        except (RequestBudgetExceeded, SessionDeadlineExceeded, RequestDenied,
-                TransportError, ValueError) as exc:
+        except (TransportError, ValueError) as exc:
             if isinstance(exc, (RequestBudgetExceeded, SessionDeadlineExceeded)):
                 stop = ("request_budget" if isinstance(exc, RequestBudgetExceeded)
                         else "session_duration")
