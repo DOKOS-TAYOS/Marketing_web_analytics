@@ -5,7 +5,7 @@ from marketing_web_analytics.config import CrawlLimits
 from marketing_web_analytics.discovery import discover_sitemaps
 from marketing_web_analytics.network import NetworkPolicy
 from marketing_web_analytics.robots import parse_robots
-from marketing_web_analytics.transport import Redirect, RequestBudgetExceeded, Response
+from marketing_web_analytics.transport import CrawlCancelled, Redirect, RequestBudgetExceeded, Response
 
 
 ROOT = "https://example.com"
@@ -84,3 +84,11 @@ Sitemap: https://other.example/index.xml
         result = discover_sitemaps(session)
         self.assertEqual(result.duplicates, 2)
         session.get.assert_called_once()
+
+    def test_cancel_before_fetch_retains_omission_count(self) -> None:
+        session = self.session()
+        session.transport.check_deadline.side_effect = CrawlCancelled("test")
+        result = discover_sitemaps(session)
+        self.assertEqual(result.stop_reason, "cancelled")
+        self.assertEqual(result.omitted, 1)
+        session.get.assert_not_called()

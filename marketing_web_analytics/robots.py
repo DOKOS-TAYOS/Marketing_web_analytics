@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from .network import NetworkPolicy
-from .transport import USER_AGENT, HttpTransport, TransportError
+from .transport import (
+    USER_AGENT, CrawlCancelled, HttpTransport, SessionDeadlineExceeded, TransportError,
+)
 
 
 _MAX_BYTES = 512 * 1024
@@ -180,6 +182,8 @@ def load_robots(transport: HttpTransport, url: str) -> RobotsPolicy:
             robots_url, allow=lambda target: target == robots_url,
             media_types=frozenset({"text/plain"}),
         )
+    except (CrawlCancelled, SessionDeadlineExceeded):
+        raise
     except (TransportError, ValueError) as exc:
         raise RobotsError("Could not retrieve robots.txt safely") from exc
     if response.url != robots_url or response.redirects:

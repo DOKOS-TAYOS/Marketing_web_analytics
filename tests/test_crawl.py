@@ -9,7 +9,7 @@ from marketing_web_analytics.crawl import CrawlResult, crawl_pages
 from marketing_web_analytics.discovery import SitemapDiscovery
 from marketing_web_analytics.network import NetworkPolicy
 from marketing_web_analytics.robots import parse_robots
-from marketing_web_analytics.transport import Redirect, RequestBudgetExceeded, RequestDenied, Response, TransportError
+from marketing_web_analytics.transport import CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, Response, TransportError
 
 
 ROOT = "https://example.com/"
@@ -153,3 +153,21 @@ class CrawlTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 result.export(target, "")
             self.assertEqual(target.read_bytes(), original)
+
+    def test_cancel_before_page_attempt_retains_pending(self) -> None:
+        session = self.session()
+        session.transport.check_deadline.side_effect = CrawlCancelled("test")
+        result = self.crawl(session)
+        self.assertEqual(result.stop_reason, "cancelled")
+        self.assertEqual(result.pending_urls, 1)
+        session.get.assert_not_called()
+
+    def test_cancel_during_parse_retains_http_observation(self) -> None:
+        session = self.session()
+        session.get.return_value = html("", '<a href="/a">A</a>')
+        session.transport.check_deadline.side_effect = [None, CrawlCancelled("test")]
+        result = self.crawl(session)
+        self.assertEqual(result.stop_reason, "cancelled")
+        self.assertEqual(result.pages[0].status, 200)
+        self.assertEqual(result.pages[0].error, "cancelled")
+        self.assertEqual(result.links, ())

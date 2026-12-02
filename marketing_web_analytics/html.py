@@ -1,5 +1,6 @@
 """Extract structural and SEO metadata from HTML without fetching resources."""
 
+from collections.abc import Callable
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
@@ -80,17 +81,23 @@ class _Parser(HTMLParser):
         self._finish_capture()
 
 
-def parse_html(url: str, html: str, status: int = 200) -> tuple[Page, tuple[str, ...]]:
+def parse_html(url: str, html: str, status: int = 200, *,
+               checkpoint: Callable[[], None] | None = None) -> tuple[Page, tuple[str, ...]]:
     """Return page metadata and same-host hyperlink targets, including duplicates."""
     url = normalize_url(url)
     parser = _Parser()
-    parser.feed(html)
+    for offset in range(0, len(html), 65536):
+        if checkpoint is not None:
+            checkpoint()
+        parser.feed(html[offset:offset + 65536])
     parser.close()
     base = resolve_reference(url, parser.base) if parser.base is not None else None
     base = base or url
     host = urlsplit(url).hostname
     targets = []
     for href in parser.hrefs:
+        if checkpoint is not None:
+            checkpoint()
         target = resolve_reference(base, href)
         if target is not None and urlsplit(target).hostname == host:
             targets.append(target)

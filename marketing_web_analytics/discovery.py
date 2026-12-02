@@ -5,7 +5,9 @@ from dataclasses import dataclass
 
 from .sitemap import parse_sitemap
 from .site import SiteSession
-from .transport import RequestBudgetExceeded, SessionDeadlineExceeded, TransportError
+from .transport import (
+    CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded, TransportError,
+)
 
 
 _XML_TYPES = frozenset({"application/xml", "text/xml"})
@@ -77,9 +79,11 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
                 continue
             resolved.update(redirect.source for redirect in response.redirects)
             resolved.add(response.url)
-            document = parse_sitemap(response.body, policy)
-        except (RequestBudgetExceeded, SessionDeadlineExceeded) as exc:
-            stop_reason = ("request_budget" if isinstance(exc, RequestBudgetExceeded)
+            document = parse_sitemap(response.body, policy,
+                                     checkpoint=session.transport.check_deadline)
+        except (CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded) as exc:
+            stop_reason = ("cancelled" if isinstance(exc, CrawlCancelled) else
+                           "request_budget" if isinstance(exc, RequestBudgetExceeded)
                            else "session_duration")
             omitted += 1
             break

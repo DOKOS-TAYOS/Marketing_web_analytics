@@ -11,6 +11,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from threading import Event
 from time import monotonic, sleep
 from typing import BinaryIO
 from urllib.parse import urlsplit
@@ -36,6 +37,10 @@ class RequestBudgetExceeded(TransportError):
 
 class SessionDeadlineExceeded(TransportError):
     """The session's elapsed-time budget has expired."""
+
+
+class CrawlCancelled(TransportError):
+    """The caller cancelled the crawl."""
 
 
 class AttemptDeadlineExceeded(TransportError):
@@ -162,13 +167,15 @@ class HttpTransport:
     robots policy before page requests. The session is not thread-safe.
     """
 
-    def __init__(self, policy: NetworkPolicy, limits: CrawlLimits) -> None:
+    def __init__(self, policy: NetworkPolicy, limits: CrawlLimits, *,
+                 cancellation: Event | None = None) -> None:
         self.policy = policy
         self.limits = limits
         self._attempts = 0
         self._last_start: float | None = None
         self._session_deadline: float | None = None
         self._delay = limits.download_delay
+        self._cancellation = cancellation
 
     @property
     def attempts(self) -> int:
@@ -181,10 +188,14 @@ class HttpTransport:
         self._delay = max(self._delay, seconds)
 
     def check_deadline(self) -> None:
+        if self._cancellation is not None and self._cancellation.is_set():
+            raise CrawlCancelled("Crawl cancelled")
         if self._session_deadline is not None and monotonic() >= self._session_deadline:
             raise SessionDeadlineExceeded("HTTP session duration exceeded")
 
     def _begin_attempt(self) -> float:
+        if self._cancellation is not None and self._cancellation.is_set():
+            raise CrawlCancelled("Crawl cancelled")
         if self._attempts >= self.limits.max_requests:
             raise RequestBudgetExceeded("HTTP request budget exhausted")
         now = monotonic()
@@ -196,7 +207,12 @@ class HttpTransport:
         if now + delay >= self._session_deadline:
             raise SessionDeadlineExceeded("No time remains for the next HTTP attempt")
         if delay:
-            sleep(delay)
+            if self._cancellation is None:
+                sleep(delay)
+            elif self._cancellation.wait(delay):
+                raise CrawlCancelled("Crawl cancelled during pacing")
+        if self._cancellation is not None and self._cancellation.is_set():
+            raise CrawlCancelled("Crawl cancelled")
         self._last_start = monotonic()
         if self._last_start >= self._session_deadline:
             raise SessionDeadlineExceeded("HTTP session duration exceeded")
@@ -223,11 +239,7 @@ class HttpTransport:
         if remaining <= 0:
             raise AttemptDeadlineExceeded("HTTP attempt deadline exceeded")
         try:
-            completed = subprocess.run(
-                [sys.executable, "-m", "marketing_web_analytics._http_worker"],
-                input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                timeout=remaining, check=True,
-            )
+            output = self._communicate_worker(payload, deadline, remaining)
         except subprocess.TimeoutExpired as exc:
             self.check_deadline()
             raise AttemptDeadlineExceeded("HTTP attempt deadline exceeded") from exc
@@ -236,8 +248,10 @@ class HttpTransport:
         if monotonic() >= deadline:
             self.check_deadline()
             raise AttemptDeadlineExceeded("HTTP attempt deadline exceeded")
+        if self._cancellation is not None and self._cancellation.is_set():
+            raise CrawlCancelled("Crawl cancelled")
         try:
-            message = json.loads(completed.stdout)
+            message = json.loads(output)
             if message == {"error": "policy"}:
                 raise NetworkPolicyError("HTTP worker rejected network target")
             if message == {"error": "transport"}:
@@ -265,6 +279,39 @@ class HttpTransport:
             self.check_deadline()
             raise AttemptDeadlineExceeded("HTTP attempt deadline exceeded")
         return status, media_type, charset, body, location
+
+    def _communicate_worker(self, payload: bytes, deadline: float, remaining: float) -> bytes:
+        command = [sys.executable, "-m", "marketing_web_analytics._http_worker"]
+        if self._cancellation is None:
+            return subprocess.run(
+                command, input=payload, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, timeout=remaining, check=True,
+            ).stdout
+        self.check_deadline()
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as child:
+            first = True
+            try:
+                while True:
+                    self.check_deadline()
+                    remaining = deadline - monotonic()
+                    if remaining <= 0:
+                        raise AttemptDeadlineExceeded("HTTP attempt deadline exceeded")
+                    try:
+                        output, _ = child.communicate(
+                            input=payload if first else None, timeout=min(remaining, 0.2),
+                        )
+                    except subprocess.TimeoutExpired:
+                        first = False
+                        continue
+                    self.check_deadline()
+                    if child.returncode:
+                        raise subprocess.CalledProcessError(child.returncode, command)
+                    return output
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                child.communicate()
 
     def _fetch_once(
         self, url: str, media_types: frozenset[str], deadline: float,
