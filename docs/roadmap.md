@@ -22,10 +22,10 @@ See [delivery plan](delivery-plan.md) for ordered blocks, dependencies and accep
 - [x] Isolate each HTTP hop in a time-bounded subprocess; terminate/reap blocked attempts (PR #6, integrated).
 - [x] Bound plaintext HTTP bytes including headers and chunk framing (PR #6, integrated).
 - [x] Add cancellation of active HTTP workers and cooperative HTML/XML parsing checkpoints (PR #9, integrated).
-- [x] Add shared accepted-document body budget and record usage (current PR; CI pending).
+- [x] Add shared accepted-document body budget and record usage (PR #13, integrated).
 - [ ] Verify hard crawl-wide CPU/time bounds, extended slow-peer coverage and process startup overhead; cooperative checkpoints are not hard CPU limits.
 - [x] Integrate per-origin robots policy and shared-budget sitemap discovery for explicitly admitted hosts (PR #10, integrated).
-- [x] Queue additional-origin sitemap declarations lazily, sharing cumulative sitemap and discovery budgets (current PR; CI pending).
+- [x] Queue additional-origin sitemap declarations lazily, sharing cumulative sitemap and discovery budgets (PR #13, integrated).
 - [x] Implement internal deterministic page frontier with page/depth/discovery/link budgets, deduplication and basic error accounting (PR #7, integrated).
 - [ ] Verify frontier regressions, CPU/cancellation and coverage semantics; integrate live CLI only after safety gates.
 - [x] Record successful redirect chains and separate sitemap discoveries from hyperlink edges in the draft graph (PR #7, integrated).
@@ -48,12 +48,13 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Define bounded validated structural graph import and legacy v1 compatibility (PR #11, integrated).
 - [x] Generate self-contained HTML with embedded structural graph and restrictive CSP (PR #11, integrated).
 - [x] Add real Chromium file:// smoke test in Linux CI (PR #11, integrated).
-- [ ] Verify full browser interactions and asset/licensing requirements.
+- [x] Add real Chromium interaction coverage for search, filters, selection focus, language and analytics (current PR; CI pending).
+- [ ] Extended keyboard/assistive-technology and asset/licensing verification.
 - [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (PR #11, integrated).
 - [x] Add bounded global depth distribution and filter navigation (PR #12, integrated).
 - [ ] Evaluate global graph layout and remaining inspection features.
 - [x] Implement initial ES/EN interface, inert data embedding and render caps (PR #11, integrated).
-- [ ] Browser tests, accessibility review and larger-data performance validation.
+- [ ] Broader accessibility review and larger-data performance validation.
 
 ## Phase 3: Search Console and SQLite
 - [x] Verify current Google Search Analytics query, pagination, data limits and read-only scope; document credential boundary (PR #12, integrated).
@@ -67,7 +68,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 ## Phase 4: analytics viewer
 - [x] Embed application-produced SQLite page summaries in offline HTML with exact graph association and unmatched sample (PR #12, integrated).
 - [ ] Harden arbitrary external database import and interoperable export.
-- [ ] Date filters, page/query metrics, trends, coverage and unmatched records.
+- [x] Add opt-in bounded interactive date filtering, query drilldown, daily observations and unmatched coverage (current PR; CI pending).
 - [x] Compute query-visible page CTR and impression-weighted position in local store (PR #12, integrated).
 - [x] Expose selected-page query-visible metrics, coverage and missing data in viewer (PR #12, integrated).
 - [ ] Validate offline operation, metric correctness, localization and larger datasets.
@@ -94,4 +95,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #12 are merged; PR #12 passed all CI jobs including Chromium. This increment extends cumulative sitemap discovery and processing budgets; CI pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
+PRs #1 through #13 are merged; PR #13 passed all CI jobs including Chromium. This increment adds bounded interactive analytics and browser interaction validation; CI pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
