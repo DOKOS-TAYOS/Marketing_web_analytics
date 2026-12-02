@@ -17,7 +17,7 @@ Early development. The network-independent graph foundation and static HTML meta
 
     python -m unittest discover -s tests -v
 
-Strict TOML configuration, a low-level DNS/TCP/TLS policy and a bounded internal HTTP transport are available; see [native network configuration](docs/native-network.md). See [HTTP transport](docs/http-transport.md) for its limits. Initial [robots and sitemap discovery primitives](docs/discovery.md) are implemented. Recursive crawling, Search Console collection, and the viewer are not yet available. See [the graph contract](docs/graph-contract.md) for implemented scope and limitations.
+Strict TOML configuration, a low-level DNS/TCP/TLS policy and a bounded internal HTTP transport are available; see [native network configuration](docs/native-network.md). See [HTTP transport](docs/http-transport.md) for its limits. Initial [robots and sitemap discovery primitives](docs/discovery.md) are implemented. An internal [page frontier](docs/crawl.md) is available for synthetic integration testing. A live-crawl CLI, Search Console collection and the viewer are not yet available. See [the graph contract](docs/graph-contract.md) for implemented scope and limitations.
 
 Only crawl websites you are authorized to analyze. Never publish collected corporate data, credentials or OAuth tokens.
 

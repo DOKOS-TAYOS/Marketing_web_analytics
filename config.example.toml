@@ -12,6 +12,7 @@ max_duration_seconds = 1800.0
 max_sitemaps = 100
 max_sitemap_depth = 5
 max_discovered_urls = 20000
+max_links = 200000
 timeout_seconds = 15.0
 download_delay = 0.5
 respect_robots_txt = true

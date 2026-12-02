@@ -1,0 +1,89 @@
+import unittest
+from unittest.mock import Mock, patch
+
+from marketing_web_analytics.config import CrawlLimits
+from marketing_web_analytics.crawl import crawl_pages
+from marketing_web_analytics.discovery import SitemapDiscovery
+from marketing_web_analytics.network import NetworkPolicy
+from marketing_web_analytics.robots import parse_robots
+from marketing_web_analytics.transport import Redirect, RequestBudgetExceeded, Response
+
+
+ROOT = "https://example.com/"
+
+
+def html(path: str, text: str, redirects: tuple[Redirect, ...] = ()) -> Response:
+    return Response(ROOT + path, 200, "text/html", "utf-8", text.encode(), redirects)
+
+
+class CrawlTests(unittest.TestCase):
+    def session(self, **limits: int) -> Mock:
+        session = Mock()
+        session.transport.policy = NetworkPolicy(ROOT)
+        session.transport.limits = CrawlLimits(**limits)
+        session.transport.attempts = 0
+        session.robots = parse_robots(ROOT, b"User-agent: *\nDisallow: /private")
+        session.stopped = False
+        return session
+
+    def crawl(self, session: Mock, sitemap_pages: tuple[str, ...] = ()):
+        sitemap = SitemapDiscovery(sitemap_pages, 0, 0, 0, 0, (), None)
+        with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+            return crawl_pages(session)
+
+    def test_links_cycles_and_robots(self) -> None:
+        session = self.session()
+        session.get.side_effect = [
+            html("", '<a href="/a">A</a><a href="/a">A</a><a href="/private">P</a>'),
+            html("a", '<a href="/">home</a>'),
+        ]
+        result = self.crawl(session)
+        self.assertEqual(session.get.call_count, 2)
+        graph = result.graph("fixture")
+        nodes = {node["url"]: node for node in graph["nodes"]}
+        self.assertFalse(nodes[ROOT + "private"]["observed"])
+        self.assertEqual(nodes[ROOT + "a"]["depth"], 1)
+        self.assertEqual(sorted(edge["count"] for edge in graph["edges"]), [1, 1, 2])
+        self.assertEqual(result.pending_urls, 1)
+
+    def test_sitemap_root_and_redirect_provenance(self) -> None:
+        session = self.session()
+        session.get.side_effect = [
+            html("landing", '<a href="/child">C</a>',
+                 (Redirect(ROOT, ROOT + "landing", 301),)),
+            html("orphan", "<title>Orphan</title>"),
+            html("child", "<title>Child</title>"),
+        ]
+        result = self.crawl(session, (ROOT + "orphan", ROOT + "landing"))
+        graph = result.graph("fixture")
+        nodes = {node["url"]: node for node in graph["nodes"]}
+        self.assertEqual(nodes[ROOT]["status"], 301)
+        self.assertIsNone(nodes[ROOT + "orphan"]["depth"])
+        self.assertEqual(len(graph["edges"]), 1)
+        self.assertEqual(result.acquisitions[0].final, ROOT + "landing")
+        self.assertEqual(session.get.call_count, 3)
+
+    def test_page_link_and_discovery_limits(self) -> None:
+        session = self.session(max_pages=1, max_links=1, max_discovered_urls=2)
+        session.get.return_value = html("", '<a href="/a">A</a><a href="/b">B</a>')
+        result = self.crawl(session)
+        self.assertEqual(result.stop_reason, "page_budget")
+        self.assertEqual(result.omitted_links, 1)
+        self.assertEqual(result.pending_urls, 1)
+        session.get.assert_called_once()
+
+    def test_depth_limited_nodes_are_not_fetched(self) -> None:
+        session = self.session(max_depth=0)
+        session.get.return_value = html("", '<a href="/a">A</a>')
+        result = self.crawl(session)
+        self.assertEqual(result.pending_urls, 1)
+        self.assertEqual(result.stop_reason, "frontier_exhausted")
+        session.get.assert_called_once()
+
+    def test_budget_and_failure_coverage(self) -> None:
+        session = self.session()
+        session.get.side_effect = RequestBudgetExceeded("test")
+        result = self.crawl(session)
+        self.assertEqual(result.stop_reason, "request_budget")
+        self.assertEqual(result.pending_urls, 1)
+        self.assertEqual(result.acquisitions, ())

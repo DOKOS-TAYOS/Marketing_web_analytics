@@ -32,6 +32,7 @@ class CrawlLimits:
     max_sitemaps: int = 100
     max_sitemap_depth: int = 5
     max_discovered_urls: int = 20_000
+    max_links: int = 200_000
     timeout_seconds: float = 15.0
     download_delay: float = 0.5
     respect_robots_txt: bool = True
@@ -46,6 +47,7 @@ class CrawlLimits:
         _integer("max_sitemaps", self.max_sitemaps, 1, 1000)
         _integer("max_sitemap_depth", self.max_sitemap_depth, 0, 20)
         _integer("max_discovered_urls", self.max_discovered_urls, 1, 1_000_000)
+        _integer("max_links", self.max_links, 1, 2_000_000)
         _number("timeout_seconds", self.timeout_seconds, 1.0, 120.0)
         _number("download_delay", self.download_delay, 0.1, 60.0)
         if self.respect_robots_txt is not True:

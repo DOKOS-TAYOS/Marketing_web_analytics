@@ -5,7 +5,7 @@ from marketing_web_analytics.config import CrawlLimits
 from marketing_web_analytics.discovery import discover_sitemaps
 from marketing_web_analytics.network import NetworkPolicy
 from marketing_web_analytics.robots import parse_robots
-from marketing_web_analytics.transport import RequestBudgetExceeded, Response
+from marketing_web_analytics.transport import Redirect, RequestBudgetExceeded, Response
 
 
 ROOT = "https://example.com"
@@ -72,3 +72,15 @@ Sitemap: https://other.example/index.xml
         result = discover_sitemaps(session)
         self.assertEqual(len(result.errors), 1)
         self.assertEqual(result.fetched, 1)
+
+    def test_redirect_alias_not_fetched_again(self) -> None:
+        session = self.session()
+        target = ROOT + "/actual.xml"
+        session.get.return_value = Response(
+            target, 200, "text/xml", None,
+            document("sitemapindex", "sitemap", ("/actual.xml", "/index.xml")),
+            (Redirect(ROOT + "/index.xml", target, 301),),
+        )
+        result = discover_sitemaps(session)
+        self.assertEqual(result.duplicates, 2)
+        session.get.assert_called_once()
