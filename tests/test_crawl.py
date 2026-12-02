@@ -30,6 +30,8 @@ class CrawlTests(unittest.TestCase):
         session.may_fetch.side_effect = session.robots.allows
         session.in_scope.return_value = True
         session.stopped = False
+        session.robots_revision = 1
+        session.sitemap_hints = session.robots.sitemaps
         session.scope = Scope()
         return session
 

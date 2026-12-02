@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import Mock
 
 from marketing_web_analytics.config import CrawlLimits
-from marketing_web_analytics.discovery import discover_sitemaps
+from marketing_web_analytics.discovery import SitemapTraversal, discover_sitemaps
 from marketing_web_analytics.network import NetworkPolicy
 from marketing_web_analytics.robots import parse_robots
 from marketing_web_analytics.transport import CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, Response
@@ -31,6 +31,8 @@ Sitemap: https://other.example/index.xml
         session.may_fetch.side_effect = session.robots.allows
         session.in_scope.return_value = True
         session.stopped = False
+        session.robots_revision = 1
+        session.sitemap_hints = session.robots.sitemaps
         return session
 
     def test_index_cycles_scope_and_page_budget(self) -> None:
@@ -122,3 +124,17 @@ Sitemap: https://other.example/index.xml
         self.assertEqual(len(result.errors), 1)
         self.assertEqual(result.acquisitions[0].redirects[0].target, ROOT + "/private")
         self.assertIsNone(result.acquisitions[0].status)
+
+    def test_refresh_cannot_reset_global_sitemap_limit(self) -> None:
+        session = self.session(max_sitemaps=1)
+        session.get.return_value = Response(ROOT + "/index.xml", 200, "text/xml", None,
+            document("urlset", "url", ("/a",)), ())
+        state = SitemapTraversal()
+        first = discover_sitemaps(session, state)
+        session.robots_revision = 2
+        session.sitemap_hints += (ROOT + "/another.xml",)
+        second = discover_sitemaps(session, state)
+        self.assertEqual(second.pages, first.pages)
+        self.assertEqual(second.fetched, 1)
+        self.assertEqual(second.omitted, 1)
+        session.get.assert_called_once()

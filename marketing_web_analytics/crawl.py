@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from .config import CrawlLimits
-from .discovery import SitemapDiscovery, discover_sitemaps
+from .discovery import SitemapDiscovery, SitemapTraversal, discover_sitemaps
 from .graph import Page, build_graph, write_snapshot
 from .html import parse_html
 from .site import SiteSession
@@ -108,7 +108,9 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
     limits = transport.limits
     policy = transport.policy
     seed = policy.start_url
-    sitemap = discover_sitemaps(session)
+    traversal = SitemapTraversal()
+    sitemap = discover_sitemaps(session, traversal)
+    sitemap_revision = session.robots_revision
     known: dict[str, int] = {}
     pending: deque[tuple[str, int]] = deque()
     pages: dict[str, Page] = {}
@@ -121,6 +123,14 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
     def discover(url: str, depth: int) -> bool:
         nonlocal omitted_urls
         if url in known:
+            if depth < known[url] and url not in pages:
+                known[url] = depth
+                if url in depth_limited and depth <= limits.max_depth:
+                    depth_limited.remove(url)
+                    if session.may_fetch(url):
+                        pending.append((url, depth))
+                    else:
+                        blocked.add(url)
             return True
         if len(known) >= limits.max_discovered_urls:
             omitted_urls += 1
@@ -139,10 +149,23 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
         discover(url, 0)
 
     stop = sitemap.stop_reason
+
+    def refresh_sitemaps() -> None:
+        nonlocal sitemap, sitemap_revision, stop
+        if session.robots_revision == sitemap_revision or stop is not None:
+            return
+        before = len(sitemap.pages)
+        sitemap = discover_sitemaps(session, traversal)
+        sitemap_revision = session.robots_revision
+        for url in sitemap.pages[before:]:
+            discover(url, 0)
+        stop = sitemap.stop_reason
+
     if not session.may_fetch(seed) and not pending and stop is None:
         stop = "robots_denied"
     while pending and stop is None:
         url, depth = pending.popleft()
+        depth = known[url]
         if url in pages:
             continue
         if len(acquisitions) >= limits.max_pages:
@@ -177,6 +200,7 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                 pages[url] = Page(url, error=error)
             if stop is not None:
                 break
+            refresh_sitemaps()
             continue
 
         final = response.url
@@ -232,6 +256,7 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                     omitted_links += 1
         if session.stopped and stop is None:
             stop = "server_throttling"
+        refresh_sitemaps()
 
     # Count retained but unobserved discoveries (including robots/depth skips).
     pending_count = sum(url not in pages for url in known)
