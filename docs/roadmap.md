@@ -20,7 +20,7 @@ This is the maintained development checklist. Update it in each implementation P
 - [x] Isolate each HTTP hop in a time-bounded subprocess; terminate/reap blocked attempts (PR #6, integrated).
 - [x] Bound plaintext HTTP bytes including headers and chunk framing (PR #6, integrated).
 - [x] Add cancellation of active HTTP workers and cooperative HTML/XML parsing checkpoints (PR #9, integrated).
-- [ ] Verify hard crawl-wide CPU/time bounds, slow-peer coverage and process startup overhead; cooperative checkpoints are not hard CPU limits.
+- [ ] Verify hard crawl-wide CPU/time bounds, extended slow-peer coverage and process startup overhead; cooperative checkpoints are not hard CPU limits.
 - [x] Integrate per-origin robots policy and shared-budget sitemap discovery for explicitly admitted hosts (PR #10, integrated).
 - [ ] Queue sitemap declarations from additional origins discovered during page exploration.
 - [x] Implement internal deterministic page frontier with page/depth/discovery/link budgets, deduplication and basic error accounting (PR #7, integrated).
@@ -43,7 +43,8 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 ## Phase 2: offline structural viewer
 - [x] Define bounded validated structural graph import and legacy v1 compatibility (current PR; CI pending).
 - [x] Generate self-contained HTML with embedded structural graph and restrictive CSP (current PR; CI pending).
-- [ ] Verify file:// operation in Chromium and asset/licensing requirements.
+- [x] Add real Chromium file:// smoke test in Linux CI (current PR; CI pending).
+- [ ] Verify full browser interactions and asset/licensing requirements.
 - [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (current PR; CI pending).
 - [ ] Evaluate global graph layout and remaining inspection features.
 - [x] Implement initial ES/EN interface, inert data embedding and render caps (current PR; CI pending).
@@ -83,4 +84,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #10 are merged; CI on main passed. The current consolidation increment fixes throttling, path admission and incomplete-run exit codes; CI pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
+PRs #1 through #10 are merged; CI on main passed. The current consolidation increment fixes throttling, path admission and incomplete-run exit codes, adds structural import and an initial offline viewer with Chromium smoke coverage; CI pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
