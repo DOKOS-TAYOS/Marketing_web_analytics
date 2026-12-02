@@ -30,6 +30,10 @@ class TransportTests(unittest.TestCase):
         self.limits = CrawlLimits(max_pages=1, max_requests=4,
                                   max_response_bytes=1024, download_delay=0.1)
         self.transport = HttpTransport(self.policy, self.limits)
+        # Exercise real HTTP parsing with synthetic sockets in this process.
+        patcher = patch.object(HttpTransport, "_run_hop", HttpTransport._fetch_once)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_request_and_response(self) -> None:
         stream = fake_socket(wire(headers=b"Content-Type: text/html; charset=utf-8\r\n"
@@ -196,3 +200,21 @@ class TransportTests(unittest.TestCase):
             with self.assertRaisesRegex(TransportError, "header deadline"):
                 self.transport.get(self.root, allow=permit)
             stream.close.assert_called()
+
+    def test_http_byte_budget_includes_headers(self) -> None:
+        headers = b"".join(b"X-Padding: " + b"a" * 50_000 + b"\r\n" for _ in range(6))
+        stream = fake_socket(wire(headers=headers + b"Content-Type: text/html\r\n"
+                                 b"Content-Length: 1\r\n", body=b"x"))
+        with patch.object(NetworkPolicy, "connect", return_value=stream):
+            with self.assertRaisesRegex(TransportError, "HTTP byte budget"):
+                self.transport.get(self.root, allow=permit)
+        stream.close.assert_called()
+
+    def test_http_byte_budget_includes_chunk_extensions(self) -> None:
+        body = (b"1;" + b"a" * 50_000 + b"\r\nx\r\n") * 6 + b"0\r\n\r\n"
+        stream = fake_socket(wire(headers=b"Content-Type: text/html\r\n"
+                                 b"Transfer-Encoding: chunked\r\n", body=body))
+        with patch.object(NetworkPolicy, "connect", return_value=stream):
+            with self.assertRaisesRegex(TransportError, "HTTP byte budget"):
+                self.transport.get(self.root, allow=permit)
+        stream.close.assert_called()
