@@ -1,0 +1,16 @@
+# Copy to config.toml and use a website you are authorized to analyze.
+[site]
+start_url = "https://example.com/"
+
+[crawler]
+max_pages = 1000
+max_depth = 20
+max_requests = 2000
+max_response_bytes = 2000000
+max_redirects = 5
+timeout_seconds = 15.0
+download_delay = 0.5
+respect_robots_txt = true
+
+[output]
+directory = "data/output"
