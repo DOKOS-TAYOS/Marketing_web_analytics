@@ -2,11 +2,11 @@ import unittest
 from unittest.mock import Mock, patch
 
 from marketing_web_analytics.config import CrawlLimits
-from marketing_web_analytics.crawl import crawl_pages
+from marketing_web_analytics.crawl import CrawlResult, crawl_pages
 from marketing_web_analytics.discovery import SitemapDiscovery
 from marketing_web_analytics.network import NetworkPolicy
 from marketing_web_analytics.robots import parse_robots
-from marketing_web_analytics.transport import Redirect, RequestBudgetExceeded, Response
+from marketing_web_analytics.transport import Redirect, RequestBudgetExceeded, Response, TransportError
 
 
 ROOT = "https://example.com/"
@@ -26,7 +26,7 @@ class CrawlTests(unittest.TestCase):
         session.stopped = False
         return session
 
-    def crawl(self, session: Mock, sitemap_pages: tuple[str, ...] = ()):
+    def crawl(self, session: Mock, sitemap_pages: tuple[str, ...] = ()) -> CrawlResult:
         sitemap = SitemapDiscovery(sitemap_pages, 0, 0, 0, 0, (), None)
         with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
             return crawl_pages(session)
@@ -87,3 +87,30 @@ class CrawlTests(unittest.TestCase):
         self.assertEqual(result.stop_reason, "request_budget")
         self.assertEqual(result.pending_urls, 1)
         self.assertEqual(result.acquisitions, ())
+
+    def test_completed_redirect_alias_does_not_trigger_page_limit(self) -> None:
+        session = self.session(max_pages=1)
+        session.get.return_value = html("landing", "<title>Landing</title>",
+            (Redirect(ROOT, ROOT + "landing", 301),))
+        result = self.crawl(session, (ROOT + "landing",))
+        self.assertEqual(result.stop_reason, "frontier_exhausted")
+        self.assertEqual(result.pending_urls, 0)
+        session.get.assert_called_once()
+
+    def test_acquisition_failure_is_not_an_http_status(self) -> None:
+        session = self.session()
+        session.get.side_effect = TransportError("test")
+        result = self.crawl(session)
+        self.assertEqual(result.pages[0].error, "acquisition_failed")
+        self.assertIsNone(result.pages[0].status)
+        self.assertIsNone(result.acquisitions[0].final)
+
+    def test_unsupported_charset_does_not_parse_links(self) -> None:
+        session = self.session()
+        session.get.return_value = Response(
+            ROOT, 200, "text/html", "not-a-codec", b'<a href="/a">A</a>', (),
+        )
+        result = self.crawl(session)
+        self.assertEqual(result.pages[0].error, "unsupported_charset")
+        self.assertEqual(result.links, ())
+        session.get.assert_called_once()

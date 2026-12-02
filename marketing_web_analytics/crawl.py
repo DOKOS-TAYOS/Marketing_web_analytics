@@ -102,15 +102,17 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
     if not session.robots.allows(seed) and not pending and stop is None:
         stop = "robots_denied"
     while pending and stop is None:
-        if len(acquisitions) >= limits.max_pages:
-            stop = "page_budget"
-            break
-        if session.stopped:
-            stop = "server_throttling"
-            break
         url, depth = pending.popleft()
         if url in pages:
             continue
+        if len(acquisitions) >= limits.max_pages:
+            pending.appendleft((url, depth))
+            stop = "page_budget"
+            break
+        if session.stopped:
+            pending.appendleft((url, depth))
+            stop = "server_throttling"
+            break
         try:
             transport.check_deadline()
             response = session.get(url, media_types=_HTML_TYPES)
