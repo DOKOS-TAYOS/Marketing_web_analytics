@@ -82,8 +82,9 @@ class _Parser(HTMLParser):
 
 
 def parse_html(url: str, html: str, status: int = 200, *,
-               checkpoint: Callable[[], None] | None = None) -> tuple[Page, tuple[str, ...]]:
-    """Return page metadata and same-host hyperlink targets, including duplicates."""
+               checkpoint: Callable[[], None] | None = None,
+               allowed_hosts: frozenset[str] | None = None) -> tuple[Page, tuple[str, ...]]:
+    """Return page metadata and authorized-host hyperlink targets, including duplicates."""
     url = normalize_url(url)
     parser = _Parser()
     for offset in range(0, len(html), 65536):
@@ -93,13 +94,13 @@ def parse_html(url: str, html: str, status: int = 200, *,
     parser.close()
     base = resolve_reference(url, parser.base) if parser.base is not None else None
     base = base or url
-    host = urlsplit(url).hostname
+    hosts = allowed_hosts if allowed_hosts is not None else {urlsplit(url).hostname}
     targets = []
     for href in parser.hrefs:
         if checkpoint is not None:
             checkpoint()
         target = resolve_reference(base, href)
-        if target is not None and urlsplit(target).hostname == host:
+        if target is not None and urlsplit(target).hostname in hosts:
             targets.append(target)
     canonical = resolve_reference(base, parser.canonical) if parser.canonical is not None else None
     return Page(

@@ -96,16 +96,17 @@ def build_graph(
     links: Iterable[tuple[str, str]],
     *,
     discovered: Iterable[str] = (),
+    allowed_hosts: Iterable[str] = (),
 ) -> dict:
-    """Build a single-host graph from observations and actual hyperlink pairs."""
+    """Build an explicitly scoped graph from observations and actual hyperlink pairs."""
     site = normalize_url(site)
-    host = urlsplit(site).hostname
+    hosts = {urlsplit(site).hostname, *allowed_hosts}
     if not isinstance(crawl_id, str) or not crawl_id.strip():
         raise ValueError("A crawl ID is required")
 
     def scoped(url: str) -> str:
         normalized = normalize_url(url)
-        if urlsplit(normalized).hostname != host:
+        if urlsplit(normalized).hostname not in hosts:
             raise ValueError("URL outside the graph host")
         return normalized
 
@@ -169,6 +170,7 @@ def build_graph(
     return {
         "schema_version": 1,
         "site": site,
+        "allowed_hosts": sorted(hosts),
         "crawl_id": crawl_id,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "coverage": {"observed": len(observed), "discovered": len(urls)},

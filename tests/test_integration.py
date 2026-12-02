@@ -1,0 +1,120 @@
+"""Synthetic full pipeline: real policies, frontier, parser and export; no DNS."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from marketing_web_analytics.cli import main, run_crawl
+from marketing_web_analytics.config import Config, CrawlLimits
+from marketing_web_analytics.crawl import crawl_pages
+from marketing_web_analytics.scope import Scope
+from marketing_web_analytics.site import SiteSession
+from marketing_web_analytics.transport import HttpTransport
+
+
+ROOT = "https://example.com"
+BLOG = "https://blog.example.com"
+
+
+class IntegrationTests(unittest.TestCase):
+    def config(self, path: Path) -> Config:
+        return Config(ROOT + "/", CrawlLimits(download_delay=0.1), path,
+                      Scope(additional_hosts=("blog.example.com",),
+                            exclude_paths=("/excluded",),
+                            exclude_query_parameters=("utm_source",)))
+
+    def test_multi_origin_pipeline(self) -> None:
+        seen = []
+
+        def hop(_transport: HttpTransport, url: str, _types: frozenset[str],
+                _deadline: float) -> tuple:
+            seen.append(url)
+            fixtures = {
+                ROOT + "/robots.txt": (200, "text/plain", None,
+                    b"User-agent: *\nDisallow: /private\n"
+                    b"Sitemap: https://example.com/sitemap.xml\n", None),
+                ROOT + "/sitemap.xml": (200, "text/xml", None,
+                    b'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                    b'<url><loc>https://blog.example.com/post</loc></url></urlset>', None),
+                ROOT + "/": (200, "text/html", "utf-8",
+                    b'<a href="https://blog.example.com/post">Post</a>'
+                    b'<a href="/excluded">Excluded</a>'
+                    b'<a href="/private">Private</a>'
+                    b'<a href="/a?utm_source=x">Tracking</a>'
+                    b'<a href="https://other.example.com/">Outside</a>', None),
+                BLOG + "/robots.txt": (200, "text/plain", None,
+                    b"User-agent: *\nDisallow: /secret\nCrawl-delay: 1\n", None),
+                BLOG + "/post": (200, "text/html", "utf-8",
+                    b'<a href="/secret">Secret</a><a href="/">Home</a>', None),
+                BLOG + "/": (200, "text/html", "utf-8", b"<title>Blog</title>", None),
+            }
+            return fixtures[url]
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            HttpTransport, "_run_hop", hop
+        ), patch("marketing_web_analytics.transport.sleep"):
+            session = SiteSession(self.config(Path(directory)))
+            result = crawl_pages(session)
+            result.export(Path(directory) / "snapshot.json", "fixture")
+            graph = json.loads((Path(directory) / "snapshot.json").read_text(encoding="utf-8"))
+        self.assertEqual(seen, [ROOT + "/robots.txt", ROOT + "/sitemap.xml",
+                                ROOT + "/", BLOG + "/robots.txt", BLOG + "/post", BLOG + "/"])
+        self.assertEqual(graph["allowed_hosts"], ["blog.example.com", "example.com"])
+        nodes = {node["url"]: node for node in graph["nodes"]}
+        self.assertEqual(nodes[BLOG + "/post"]["discovery_sources"], ["hyperlink", "sitemap"])
+        self.assertFalse(nodes[BLOG + "/secret"]["observed"])
+        self.assertNotIn(ROOT + "/excluded", nodes)
+        self.assertEqual(graph["crawl"]["requests"], 6)
+        self.assertEqual(result.blocked_urls, 2)
+        self.assertEqual(session.transport._delay, 1)
+
+    def test_cross_origin_redirect_needs_its_own_policy(self) -> None:
+        seen = []
+
+        def hop(_transport: HttpTransport, url: str, _types: frozenset[str],
+                _deadline: float) -> tuple:
+            seen.append(url)
+            return {
+                ROOT + "/robots.txt": (404, None, None, None, None),
+                ROOT + "/": (302, None, None, None, BLOG + "/secret"),
+                BLOG + "/robots.txt": (200, "text/plain", None,
+                    b"User-agent: *\nDisallow: /secret\n", None),
+            }[url]
+
+        with patch.object(HttpTransport, "_run_hop", hop), patch(
+            "marketing_web_analytics.transport.sleep"
+        ):
+            result = crawl_pages(SiteSession(self.config(Path("data"))))
+        self.assertEqual(seen, [ROOT + "/robots.txt", ROOT + "/", BLOG + "/robots.txt"])
+        self.assertEqual(result.acquisitions[0].error, "robots_denied")
+        self.assertEqual(result.acquisitions[0].redirects[0].target, BLOG + "/secret")
+
+    def test_cli_check_and_live_gate_do_not_fetch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.toml"
+            path.write_text('[site]\nstart_url="https://example.com/"\n', encoding="utf-8")
+            with patch("marketing_web_analytics.cli.SiteSession") as session:
+                self.assertEqual(main(["check-config", "--config", str(path)]), 0)
+                self.assertEqual(main(["crawl", "--config", str(path)]), 2)
+                session.assert_not_called()
+            self.assertFalse((path.parent / "data").exists())
+
+    def test_internal_runner_writes_unique_snapshot(self) -> None:
+        def hop(_transport: HttpTransport, url: str, _types: frozenset[str],
+                _deadline: float) -> tuple:
+            if url.endswith("/robots.txt"):
+                return 404, None, None, None, None
+            return 200, "text/html", "utf-8", b"<title>Home</title>", None
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            HttpTransport, "_run_hop", hop
+        ), patch("marketing_web_analytics.transport.sleep"):
+            config = self.config(Path(directory))
+            self.assertEqual(run_crawl(config), 0)
+            self.assertEqual(run_crawl(config), 0)
+            snapshots = list(Path(directory).glob("crawl-*.json"))
+            self.assertEqual(len(snapshots), 2)
+            for snapshot in snapshots:
+                self.assertEqual(json.loads(snapshot.read_text(encoding="utf-8"))["crawl"]["requests"], 2)

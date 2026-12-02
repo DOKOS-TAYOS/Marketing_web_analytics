@@ -1,25 +1,62 @@
-"""Origin-bound acquisition with mandatory robots authorization."""
+"""Explicit-host acquisition with mandatory origin-specific robots authorization."""
 
 from collections.abc import Callable
 from threading import Event
 from urllib.parse import urlsplit
 
 from .config import Config
-from .network import NetworkPolicy
-from .robots import load_robots
+from .robots import RobotsError, RobotsPolicy, load_robots
 from .transport import HttpTransport, Redirect, Response, RequestDenied, TransportError
 
 
+def _origin(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
 class SiteSession:
-    """One exact origin, one request budget, and no unaudited redirect hops."""
+    """One shared budget, exact configured hosts, and a policy per origin."""
 
     def __init__(self, config: Config, *, cancellation: Event | None = None) -> None:
-        self.transport = HttpTransport(NetworkPolicy(config.start_url), config.limits,
+        self.scope = config.scope
+        self.transport = HttpTransport(config.scope.policy(config.start_url), config.limits,
                                        cancellation=cancellation)
         self.robots = load_robots(self.transport, config.start_url)
+        self._policies: dict[str, RobotsPolicy] = {self.robots.origin: self.robots}
+        self._unavailable: set[str] = set()
         if self.robots.crawl_delay is not None:
             self.transport.require_delay(self.robots.crawl_delay)
         self._stopped = False
+
+    def in_scope(self, url: str) -> bool:
+        return self.scope.allows(self.transport.policy, url)
+
+    def may_fetch(self, url: str) -> bool:
+        """Queue only in-scope URLs not denied by a known policy; no network I/O."""
+        if not self.in_scope(url):
+            return False
+        origin = _origin(self.transport.policy.validate_url(url))
+        if origin in self._unavailable:
+            return False
+        policy = self._policies.get(origin)
+        return policy is None or policy.allows(url)
+
+    def _authorize(self, url: str) -> bool:
+        self.transport.check_deadline()
+        if not self.may_fetch(url):
+            return False
+        origin = _origin(url)
+        if origin not in self._policies:
+            try:
+                policy = load_robots(self.transport, url)
+            except RobotsError:
+                self._unavailable.add(origin)
+                return False
+            self._policies[origin] = policy
+            if policy.crawl_delay is not None:
+                # The shared pacing can only grow, including across origins.
+                self.transport.require_delay(policy.crawl_delay)
+        return self._policies[origin].allows(url)
 
     def get(
         self, url: str, *, media_types: frozenset[str],
@@ -28,13 +65,10 @@ class SiteSession:
         if self._stopped:
             raise TransportError("Site session stopped after server throttling")
         target = self.transport.policy.validate_url(url)
-        parts = urlsplit(target)
-        if f"{parts.scheme}://{parts.netloc}" != self.robots.origin:
-            raise RequestDenied("URL outside the established robots origin")
-        if not self.robots.allows(target):
-            raise RequestDenied("URL disallowed by robots.txt")
+        if not self._authorize(target):
+            raise RequestDenied("URL outside scope or denied by robots.txt")
         response = self.transport.get(
-            target, allow=self.robots.allows, media_types=media_types,
+            target, allow=self._authorize, media_types=media_types,
             on_redirect=on_redirect,
         )
         if response.status in (429, 503):

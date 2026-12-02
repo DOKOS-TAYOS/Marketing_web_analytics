@@ -2,6 +2,13 @@
 [site]
 start_url = "https://example.com/"
 
+# Optional exact hosts and route filters. Robots bootstrap is exempt from route filters.
+[scope]
+additional_hosts = []
+include_paths = []
+exclude_paths = []
+exclude_query_parameters = []
+
 [crawler]
 max_pages = 1000
 max_depth = 20

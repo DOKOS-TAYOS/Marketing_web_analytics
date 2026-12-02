@@ -5,7 +5,7 @@ from marketing_web_analytics.config import CrawlLimits
 from marketing_web_analytics.discovery import discover_sitemaps
 from marketing_web_analytics.network import NetworkPolicy
 from marketing_web_analytics.robots import parse_robots
-from marketing_web_analytics.transport import CrawlCancelled, Redirect, RequestBudgetExceeded, Response
+from marketing_web_analytics.transport import CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, Response
 
 
 ROOT = "https://example.com"
@@ -28,6 +28,8 @@ Disallow: /private
 Sitemap: https://example.com/index.xml
 Sitemap: https://other.example/index.xml
 """)
+        session.may_fetch.side_effect = session.robots.allows
+        session.in_scope.return_value = True
         session.stopped = False
         return session
 
@@ -107,3 +109,16 @@ Sitemap: https://other.example/index.xml
         self.assertEqual(result.stop_reason, "cancelled")
         self.assertEqual(result.pages, (ROOT + "/a",))
         self.assertEqual(result.omitted, 1)
+
+    def test_partial_sitemap_redirect_provenance(self) -> None:
+        session = self.session()
+
+        def denied(url: str, **kwargs: object) -> Response:
+            kwargs["on_redirect"](Redirect(url, ROOT + "/private", 302))
+            raise RequestDenied("test")
+
+        session.get.side_effect = denied
+        result = discover_sitemaps(session)
+        self.assertEqual(len(result.errors), 1)
+        self.assertEqual(result.acquisitions[0].redirects[0].target, ROOT + "/private")
+        self.assertIsNone(result.acquisitions[0].status)

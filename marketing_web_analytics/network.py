@@ -91,18 +91,33 @@ class ResolvedAddress:
 
 @dataclass(frozen=True)
 class NetworkPolicy:
-    """One exact hostname; HTTPS seeds cannot downgrade to HTTP."""
+    """Explicit exact hostnames; HTTPS seeds cannot downgrade to HTTP."""
 
     start_url: str
+    additional_hosts: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "start_url", _network_url(self.start_url))
+        if not isinstance(self.additional_hosts, tuple) or len(self.additional_hosts) > 32:
+            raise NetworkPolicyError("Expected at most 32 explicit additional hostnames")
+        hosts = []
+        for host in self.additional_hosts:
+            if not isinstance(host, str) or not re.fullmatch(r"[A-Za-z0-9.-]+", host):
+                raise NetworkPolicyError("Expected an exact DNS hostname")
+            value = urlsplit(_network_url("https://" + host + "/")).hostname
+            if value not in hosts:
+                hosts.append(value)
+        object.__setattr__(self, "additional_hosts", tuple(hosts))
+
+    @property
+    def allowed_hosts(self) -> frozenset[str]:
+        return frozenset((urlsplit(self.start_url).hostname, *self.additional_hosts))
 
     def validate_url(self, url: str) -> str:
         target = _network_url(url)
         seed = urlsplit(self.start_url)
         parts = urlsplit(target)
-        if parts.hostname != seed.hostname:
+        if parts.hostname not in self.allowed_hosts:
             raise NetworkPolicyError("URL is outside the authorized hostname")
         if seed.scheme == "https" and parts.scheme != "https":
             raise NetworkPolicyError("HTTPS downgrade is not allowed")

@@ -231,6 +231,7 @@ class HttpTransport:
         """Run one authorized hop in a child that can be killed on timeout."""
         payload = json.dumps({
             "seed": self.policy.start_url, "url": url,
+            "additional_hosts": self.policy.additional_hosts,
             "media_types": sorted(media_types),
             "max_response_bytes": self.limits.max_response_bytes,
             "timeout_seconds": self.limits.timeout_seconds,

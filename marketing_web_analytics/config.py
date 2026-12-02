@@ -6,7 +6,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .network import NetworkPolicy
+from .scope import Scope
 
 
 def _integer(name: str, value: int, minimum: int, maximum: int) -> None:
@@ -61,6 +61,13 @@ class Config:
     start_url: str
     limits: CrawlLimits
     output_directory: Path
+    scope: Scope = Scope()
+
+    def __post_init__(self) -> None:
+        policy = self.scope.policy(self.start_url)
+        if not self.scope.allows(policy, policy.start_url):
+            raise ValueError("Seed URL excluded by configured scope")
+        object.__setattr__(self, "start_url", policy.start_url)
 
     @property
     def allowed_host(self) -> str:
@@ -85,18 +92,22 @@ def load_config(path: Path) -> Config:
     """Load TOML without side effects; output paths are relative to the config."""
     with path.open("rb") as stream:
         data = tomllib.load(stream)
-    unknown = set(data) - {"site", "crawler", "output"}
+    unknown = set(data) - {"site", "crawler", "output", "scope"}
     if unknown:
         raise ValueError(f"Unknown configuration tables: {', '.join(sorted(unknown))}")
     site = _table(data, "site", {"start_url"})
     start_url = site.get("start_url")
     if not isinstance(start_url, str):
         raise ValueError("site.start_url is required and must be a string")
-    start_url = NetworkPolicy(start_url).start_url
+    scope_data = _table(data, "scope", {field.name for field in fields(Scope)})
+    if any(not isinstance(value, list) or not all(isinstance(item, str) for item in value)
+           for value in scope_data.values()):
+        raise ValueError("Scope settings must be arrays of strings")
+    scope = Scope(**{name: tuple(value) for name, value in scope_data.items()})
     crawler = _table(data, "crawler", {field.name for field in fields(CrawlLimits)})
     limits = CrawlLimits(**crawler)
     output = _table(data, "output", {"directory"})
     directory = output.get("directory", "data/output")
     if not isinstance(directory, str) or not directory.strip() or "\x00" in directory:
         raise ValueError("output.directory must be a non-empty path string")
-    return Config(start_url, limits, path.parent / directory)
+    return Config(start_url, limits, path.parent / directory, scope)
