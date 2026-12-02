@@ -1,0 +1,18 @@
+# Marketing Web Analytics
+
+Local-first web structure and organic search analytics for authorized websites.
+
+## Architecture
+
+- Native website crawler and Google Search Console collector.
+- Shared versioned JSON graph and SQLite analytics contracts.
+- Offline standalone HTML viewer.
+- Optional CrawlSEO adapter; no mandatory Docker, database server or hosted service.
+
+## Status
+
+Early development. Network crawling, Search Console collection, and the viewer are not yet available. The first implementation increment establishes URL identity, graph validation and safe export before enabling network access.
+
+Only crawl websites you are authorized to analyze. Never publish collected corporate data, credentials or OAuth tokens.
+
+Distribution licensing and dependency review must be completed before a release.
