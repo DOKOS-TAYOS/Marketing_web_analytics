@@ -1,0 +1,68 @@
+# Implementation roadmap
+
+This is the maintained development checklist. Update it in each implementation PR, record what actually passed, and never mark a gate complete merely because code exists. Unchecked items are remaining work; a PR containing checked items is not integrated until merged and verified on main.
+
+## Phase 0: foundations
+- [x] Initialize repository, documentation, ignore rules and synthetic CI on Linux and Windows.
+- [x] Stable URL identity, directed hyperlink graph, observed/discovered nodes, shortest navigation depth, atomic JSON export.
+- [x] Static HTML metadata extraction and link resolution.
+- [x] Strict TOML and Python 3.11+ standard-library foundation.
+- [ ] Confirm distribution license and dependency policy before release.
+
+## Phase 1: native crawler
+- [x] Exact-host URL policy, public IPv4/IPv6 DNS validation, pinned TCP, verified TLS (PR #2).
+- [x] Sequential HTTP transport, attempt budget, response body bound, redirects and authorization hook (PR #3).
+- [x] Implement conservative robots rules and origin-bound acquisition; parse bounded uncompressed XML sitemaps/indexes (this increment; integration and CI pending).
+- [ ] Verify robots and sitemap regression suite on Linux/Windows; integrate this increment.
+- [ ] Review robots matching edge cases against RFC 9309; handle unsupported cases conservatively, crawl-delay and rate directives in execution.
+- [ ] Bound end-to-end DNS/connect/TLS/header/body time and crawl wall-clock; handle slow peers, framing overhead, cancellation and safe cleanup; test without public network.
+- [ ] Integrate robots policy per origin, sitemap discovery/queue with caps, cycles, errors and coverage; no external host fetch.
+- [ ] Build deterministic crawl frontier, request/page/depth/discovery/link budgets, deduplication and error accounting.
+- [ ] Model requested/final/canonical URLs and redirect provenance; separate sitemap discoveries and real hyperlink edges; preserve query semantics.
+- [ ] Support explicitly authorized subdomains/routes/exclusions and tracking-parameter policy without weakening network checks; extend graph contract accordingly.
+- [ ] Implement CLI with validated config, atomic outputs, logs and exit codes.
+- [ ] Synthetic integration and security tests; authorized controlled end-to-end smoke test only after security gates pass.
+
+Phase exit: reproducible bounded native crawl, truthful coverage/errors and versioned graph; no production claim before security review and tests.
+
+## Phase 2: offline structural viewer
+- [ ] Define validated graph import and schema compatibility.
+- [ ] Self-contained HTML file usable offline in Chromium via file://, with locally bundled assets and license notices if required.
+- [ ] Search, selection, directed links, filters, depth, metadata, coverage and error inspection; no inferred hierarchy masquerading as links.
+- [ ] ES/EN interface, safe rendering of untrusted website text and URLs, performance caps and browser tests.
+
+## Phase 3: Search Console and SQLite
+- [ ] Verify current Google API, read-only OAuth scope and credential handling.
+- [ ] Configure property, date range and dimensions; collect day/page/query with pagination, quota/retry and coverage metadata.
+- [ ] Versioned SQLite schema, transactions, idempotent imports and missing-vs-zero semantics.
+- [ ] Preserve property and aggregation provenance; normalize joins conservatively; synthetic API/DB tests.
+
+## Phase 4: analytics viewer
+- [ ] Export interoperable local analytics data without mandatory server; safe SQLite/JSON loading and graph association.
+- [ ] Date filters, page/query metrics, trends, coverage and unmatched records.
+- [ ] CTR from total clicks/impressions and position weighted by impressions; avoid mixing incompatible aggregations.
+- [ ] Validate offline operation, metric correctness, localization and larger datasets.
+
+## Phase 5: explainable opportunities
+- [ ] Define transparent evidence-based heuristics and thresholds; distinguish missing data and uncertainty.
+- [ ] Surface SEO/structural opportunities with supporting metrics, filters and explanations.
+- [ ] Test false positives, edge cases and repeatability; avoid opaque scores or causal claims.
+
+## Phase 6: optional CrawlSEO adapter
+- [ ] Verify the actual upstream project, API/version, license and data contracts.
+- [ ] Map supported observations to shared graph schema and document omissions.
+- [ ] Keep optional adapter isolated; native path must not require Docker or external services.
+
+## Phase 7: automation and distribution
+- [ ] Local weekly refresh, safe scheduling and incremental collection with explicit configuration.
+- [ ] Packaging, installation and upgrade instructions, retention and credential hygiene.
+- [ ] Validate Windows/Linux x64; evaluate Linux ARM64 separately before claiming support.
+
+## Phase 8: consolidation
+- [ ] Review architecture for overengineering, consistent contracts, accessibility and performance.
+- [ ] Full regression/security review and reproducible release procedure; document supported scope and limitations.
+- [ ] Release only with verified license, dependencies and tests.
+
+## Current baseline
+
+PR #1 (graph/HTML), PR #2 (configuration/network) and PR #3 (HTTP transport) are merged. All three CI matrix jobs for PR #3 passed. The current increment introduces parsing and authorization components; it does not enable recursive crawling. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.

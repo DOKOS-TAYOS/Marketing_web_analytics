@@ -11,11 +11,13 @@ Local-first web structure and organic search analytics for authorized websites.
 
 ## Status and development
 
+See the [implementation roadmap](docs/roadmap.md) for completed and remaining work.
+
 Early development. The network-independent graph foundation and static HTML metadata extraction are available in Python 3.11+ and use only the standard library. From the repository root, run:
 
     python -m unittest discover -s tests -v
 
-Strict TOML configuration, a low-level DNS/TCP/TLS policy and a bounded internal HTTP transport are available; see [native network configuration](docs/native-network.md). See [HTTP transport](docs/http-transport.md) for its limits. Recursive crawling, Search Console collection, and the viewer are not yet available. See [the graph contract](docs/graph-contract.md) for implemented scope and limitations.
+Strict TOML configuration, a low-level DNS/TCP/TLS policy and a bounded internal HTTP transport are available; see [native network configuration](docs/native-network.md). See [HTTP transport](docs/http-transport.md) for its limits. Initial [robots and sitemap discovery primitives](docs/discovery.md) are implemented. Recursive crawling, Search Console collection, and the viewer are not yet available. See [the graph contract](docs/graph-contract.md) for implemented scope and limitations.
 
 Only crawl websites you are authorized to analyze. Never publish collected corporate data, credentials or OAuth tokens.
 
