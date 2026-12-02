@@ -10,6 +10,7 @@ from .config import Config, load_config
 from .crawl import crawl_pages
 from .site import SiteSession
 from .snapshot import load_snapshot
+from .viewer import export_viewer
 from .transport import CrawlCancelled, TransportError
 
 
@@ -44,9 +45,16 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--config", type=Path, default=Path("config.toml"))
     validate = commands.add_parser("validate-graph", help="Validate a local JSON graph")
     validate.add_argument("graph", type=Path)
+    viewer = commands.add_parser("render-graph", help="Generate a standalone HTML viewer")
+    viewer.add_argument("graph", type=Path)
+    viewer.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
+        if args.command == "render-graph":
+            export_viewer(args.graph, args.output)
+            _LOG.info("Offline viewer written")
+            return 0
         if args.command == "validate-graph":
             graph = load_snapshot(args.graph)
             _LOG.info("Graph valid: %d nodes, %d edges", len(graph["nodes"]), len(graph["edges"]))

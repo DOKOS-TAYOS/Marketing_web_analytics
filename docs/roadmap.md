@@ -42,9 +42,12 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Phase 2: offline structural viewer
 - [x] Define bounded validated structural graph import and legacy v1 compatibility (current PR; CI pending).
-- [ ] Self-contained HTML file usable offline in Chromium via file://, with locally bundled assets and license notices if required.
-- [ ] Search, selection, directed links, filters, depth, metadata, coverage and error inspection; no inferred hierarchy masquerading as links.
-- [ ] ES/EN interface, safe rendering of untrusted website text and URLs, performance caps and browser tests.
+- [x] Generate self-contained HTML with embedded structural graph and restrictive CSP (current PR; CI pending).
+- [ ] Verify file:// operation in Chromium and asset/licensing requirements.
+- [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (current PR; CI pending).
+- [ ] Evaluate global graph layout and remaining inspection features.
+- [x] Implement initial ES/EN interface, inert data embedding and render caps (current PR; CI pending).
+- [ ] Browser tests, accessibility review and larger-data performance validation.
 
 ## Phase 3: Search Console and SQLite
 - [ ] Verify current Google API, read-only OAuth scope and credential handling.
