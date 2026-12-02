@@ -56,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
     viewer.add_argument("--property")
     viewer.add_argument("--start", type=date.fromisoformat)
     viewer.add_argument("--end", type=date.fromisoformat)
+    viewer.add_argument("--interactive-analytics", action="store_true",
+                        help="Include bounded sensitive query-level data for local date filters")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
@@ -63,11 +65,14 @@ def main(argv: list[str] | None = None) -> int:
             options = (args.analytics_db, args.property, args.start, args.end)
             if any(value is not None for value in options) and not all(value is not None for value in options):
                 raise ValueError("All analytics options must be provided together")
+            if args.interactive_analytics and args.analytics_db is None:
+                raise ValueError("Interactive analytics requires a database and date range")
             summary = None
             if args.analytics_db is not None:
                 if args.output.resolve() == args.analytics_db.resolve():
                     raise ValueError("Viewer cannot replace analytics database")
-                summary = summarize_pages(args.analytics_db, args.property, args.start, args.end)
+                summary = summarize_pages(args.analytics_db, args.property, args.start, args.end,
+                                          include_details=args.interactive_analytics)
             export_viewer(args.graph, args.output, summary=summary)
             _LOG.info("Offline viewer written")
             return 0

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from marketing_web_analytics.analytics import associate_pages, store_day, summarize_pages
 from marketing_web_analytics.graph import Page, build_graph
@@ -93,3 +93,15 @@ class AnalyticsTests(unittest.TestCase):
             self.assertEqual(result["unmatched_sample"][0]["page"], PAGE+"?x=1")
             document = render_viewer(graph, summary=summary)
             self.assertIn('"unmatched_count":1', document)
+
+    def test_interactive_export_opt_in_and_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "data.sqlite"
+            store_day(path, SearchDay(PROPERTY, DAY, (SearchRow(PAGE, "private query", 1, 2, 4),),
+                                     1, "visible_exhausted"))
+            self.assertNotIn("records", summarize_pages(path, PROPERTY, DAY, DAY))
+            detail = summarize_pages(path, PROPERTY, DAY, DAY, include_details=True)
+            self.assertEqual(detail["records"], [[DAY.isoformat(), PAGE, "private query", 1, 2, 4.0]])
+            with patch("marketing_web_analytics.analytics.MAX_DETAIL_BYTES", 1):
+                with self.assertRaises(ValueError):
+                    summarize_pages(path, PROPERTY, DAY, DAY, include_details=True)

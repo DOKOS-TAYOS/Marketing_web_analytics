@@ -22,7 +22,7 @@ button{cursor:pointer} button:focus-visible,input:focus-visible,select:focus-vis
 table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.85rem}
 th{text-align:left;color:var(--muted);font-weight:500} th,td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
 th:first-child{width:65%} td button{border:0;text-align:left;overflow-wrap:anywhere;width:100%;padding:0}
-tr[aria-selected="true"]{outline:2px solid var(--accent);outline-offset:-2px}
+tr[data-selected="true"]{outline:2px solid var(--accent);outline-offset:-2px}
 nav{display:flex;justify-content:space-between;align-items:center;margin:10px 0}
 #detail{overflow-wrap:anywhere;white-space:pre-wrap;font-size:.88rem;margin:8px 0 20px}
 svg{width:100%;height:auto;border:1px solid var(--line);border-radius:6px;color:inherit}
@@ -33,13 +33,14 @@ svg line{stroke:currentColor;stroke-opacity:.6} svg path{fill:currentColor}
 .neighbors button{width:100%;text-align:left;overflow-wrap:anywhere;font-size:.82rem}
 .muted{color:var(--muted);font-size:.82rem}
 #overview{margin-bottom:20px} #overview svg rect{fill:var(--accent);stroke:none} #analytics-info,#metrics{white-space:pre-wrap;overflow-wrap:anywhere} #overview-controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+[hidden]{display:none!important} #analytics-detail table{table-layout:auto} #analytics-detail td{overflow-wrap:anywhere} #analytics-detail th:first-child{width:auto}
 @media(max-width:850px){main{grid-template-columns:1fr}body{padding:12px}}
 </style>
 </head>
 <body>
 <header><div><h1>Marketing Web Analytics</h1><p id="site"></p></div><label><span data-i="language">Language</span><select id="lang"><option value="en">English</option><option value="es">Español</option></select></label></header>
 <p id="coverage"></p>
-<section id="overview"><h2 data-i="overview">Snapshot depth distribution</h2><p class="muted" data-i="overviewNote">Counts by shortest hyperlink distance, not a hierarchy.</p><svg id="depth-chart" viewBox="0 0 660 170" role="img"></svg><div id="overview-controls"></div><p id="analytics-info" hidden></p><details id="unmatched-panel" hidden><summary data-i="unmatched">Unmatched analytics URLs</summary><ul id="unmatched"></ul></details></section>
+<section id="overview"><h2 data-i="overview">Snapshot depth distribution</h2><p class="muted" data-i="overviewNote">Counts by shortest hyperlink distance, not a hierarchy.</p><svg id="depth-chart" viewBox="0 0 660 170" role="img"></svg><div id="overview-controls"></div><p id="analytics-info" hidden></p><div id="date-controls" class="controls" hidden><label><span data-i="start">Start</span><input id="date-start" type="date"></label><label><span data-i="end">End</span><input id="date-end" type="date"></label><button id="apply-dates" data-i="apply">Apply</button><span id="date-error" role="status"></span></div><details id="unmatched-panel" hidden><summary data-i="unmatched">Unmatched analytics URLs</summary><ul id="unmatched"></ul></details></section>
 <main>
 <section>
 <h2 data-i="pages">Pages</h2>
@@ -52,8 +53,8 @@ svg line{stroke:currentColor;stroke-opacity:.6} svg path{fill:currentColor}
 <table><thead><tr><th data-i="url">URL</th><th data-i="status">HTTP</th><th data-i="depth">Depth</th></tr></thead><tbody id="rows"></tbody></table>
 </section>
 <section>
-<h2 data-i="details">Page details</h2>
-<pre id="detail"></pre><p id="metrics" hidden></p>
+<h2 id="details-heading" tabindex="-1" data-i="details">Page details</h2>
+<pre id="detail"></pre><p id="metrics" hidden></p><div id="analytics-detail" hidden><h3 data-i="trend">Daily observations</h3><div id="daily"></div><h3 data-i="queries">Queries (first 100)</h3><div id="queries"></div></div>
 <h2 data-i="links">Directed hyperlink neighborhood</h2>
 <p class="muted" data-i="explain">Arrows represent actual links, not URL hierarchy. Only the first 12 neighbors in each direction are drawn.</p>
 <svg id="diagram" viewBox="0 0 660 410" role="img" aria-label="Directed hyperlink neighborhood"></svg>
@@ -67,10 +68,11 @@ svg line{stroke:currentColor;stroke-opacity:.6} svg path{fill:currentColor}
 const data=JSON.parse(document.getElementById("graph-data").textContent);
 const el=id=>document.getElementById(id);
 const labels={
- en:{language:"Language",pages:"Pages",search:"Search URL or title",state:"State",all:"All",observed:"Observed",unobserved:"Unobserved",errors:"Errors",depth:"Depth",unreachable:"Unreachable",prev:"Previous",next:"Next",url:"URL",status:"HTTP",details:"Page details",links:"Directed hyperlink neighborhood",explain:"Arrows represent actual links, not URL hierarchy. Only the first 12 neighbors in each direction are drawn.",incoming:"Incoming",outgoing:"Outgoing",title:"Title",description:"Description",canonical:"Canonical",robots:"Robots",sources:"Discovery sources",error:"Error",coverage:"Coverage",stop:"Stop reason",unknown:"Unknown",selected:"Selected",neighbors:"Neighbors shown",overview:"Snapshot depth distribution",overviewNote:"Counts by shortest hyperlink distance, not a hierarchy.",unmatched:"Unmatched analytics URLs (first 100)",analytics:"Query-visible metrics, not total traffic",missing:"No returned rows",clicks:"Clicks",impressions:"Impressions",position:"Position",days:"Collected days",capped:"Capped days"},
- es:{language:"Idioma",pages:"Páginas",search:"Buscar URL o título",state:"Estado",all:"Todas",observed:"Observadas",unobserved:"No observadas",errors:"Errores",depth:"Profundidad",unreachable:"Inalcanzable",prev:"Anterior",next:"Siguiente",url:"URL",status:"HTTP",details:"Detalles de página",links:"Vecindad de hipervínculos dirigidos",explain:"Las flechas son enlaces reales, no jerarquía de URL. Se dibujan hasta 12 vecinos por dirección.",incoming:"Entrantes",outgoing:"Salientes",title:"Título",description:"Descripción",canonical:"Canónica",robots:"Robots",sources:"Procedencia",error:"Error",coverage:"Cobertura",stop:"Motivo de finalización",unknown:"Desconocido",selected:"Seleccionada",neighbors:"Vecinos mostrados",overview:"Distribución de profundidad",overviewNote:"Recuento por distancia mínima de hipervínculos, no una jerarquía.",unmatched:"URL analíticas sin correspondencia (primeras 100)",analytics:"Métricas de consultas visibles, no tráfico total",missing:"Sin filas devueltas",clicks:"Clics",impressions:"Impresiones",position:"Posición",days:"Días recogidos",capped:"Días limitados"}
+ en:{language:"Language",pages:"Pages",search:"Search URL or title",state:"State",all:"All",observed:"Observed",unobserved:"Unobserved",errors:"Errors",depth:"Depth",unreachable:"Unreachable",prev:"Previous",next:"Next",url:"URL",status:"HTTP",details:"Page details",links:"Directed hyperlink neighborhood",explain:"Arrows represent actual links, not URL hierarchy. Only the first 12 neighbors in each direction are drawn.",incoming:"Incoming",outgoing:"Outgoing",title:"Title",description:"Description",canonical:"Canonical",robots:"Robots",sources:"Discovery sources",error:"Error",coverage:"Coverage",stop:"Stop reason",unknown:"Unknown",selected:"Selected",neighbors:"Neighbors shown",overview:"Snapshot depth distribution",overviewNote:"Counts by shortest hyperlink distance, not a hierarchy.",unmatched:"Unmatched analytics URLs (first 100)",analytics:"Query-visible metrics, not total traffic",missing:"No returned rows",clicks:"Clicks",impressions:"Impressions",position:"Position",days:"Collected days",capped:"Capped days",start:"Start",end:"End",apply:"Apply",dateError:"Choose dates within the exported interval.",trend:"Daily observations",queries:"Queries (first 100)",query:"Query",date:"Date"},
+ es:{language:"Idioma",pages:"Páginas",search:"Buscar URL o título",state:"Estado",all:"Todas",observed:"Observadas",unobserved:"No observadas",errors:"Errores",depth:"Profundidad",unreachable:"Inalcanzable",prev:"Anterior",next:"Siguiente",url:"URL",status:"HTTP",details:"Detalles de página",links:"Vecindad de hipervínculos dirigidos",explain:"Las flechas son enlaces reales, no jerarquía de URL. Se dibujan hasta 12 vecinos por dirección.",incoming:"Entrantes",outgoing:"Salientes",title:"Título",description:"Descripción",canonical:"Canónica",robots:"Robots",sources:"Procedencia",error:"Error",coverage:"Cobertura",stop:"Motivo de finalización",unknown:"Desconocido",selected:"Seleccionada",neighbors:"Vecinos mostrados",overview:"Distribución de profundidad",overviewNote:"Recuento por distancia mínima de hipervínculos, no una jerarquía.",unmatched:"URL analíticas sin correspondencia (primeras 100)",analytics:"Métricas de consultas visibles, no tráfico total",missing:"Sin filas devueltas",clicks:"Clics",impressions:"Impresiones",position:"Posición",days:"Días recogidos",capped:"Días limitados",start:"Inicio",end:"Fin",apply:"Aplicar",dateError:"Selecciona fechas dentro del intervalo exportado.",trend:"Observaciones diarias",queries:"Consultas (primeras 100)",query:"Consulta",date:"Fecha"}
 };
 let lang="en",selected=null,offset=0;
+let analyticsView=data.analytics;
 const t=k=>labels[lang][k], byId=new Map(data.nodes.map(n=>[n.id,n]));
 const incoming=new Map(), outgoing=new Map();
 for(const e of data.edges){
@@ -80,7 +82,7 @@ for(const e of data.edges){
 }
 const pageSize=100, limit=12, neighborListLimit=100;
 const display=v=>v==null?"—":Array.isArray(v)?v.join(", "):String(v);
-const button=(node,caption)=>{const b=document.createElement("button");b.type="button";b.textContent=caption;b.addEventListener("click",()=>select(node.id));return b;};
+const button=(node,caption)=>{const b=document.createElement("button");b.type="button";b.textContent=caption;b.dataset.nodeId=node.id;b.addEventListener("click",()=>{select(node.id);if(!b.isConnected)el("details-heading").focus();});return b;};
 const depths=[...new Set(data.nodes.map(n=>n.depth).filter(n=>n!==null&&n<=20))].sort((a,b)=>a-b);
 if(data.nodes.some(n=>n.depth>20))depths.push("21+");
 for(const depth of depths){const o=document.createElement("option");o.value=String(depth);o.textContent=String(depth);el("depth").append(o);}
@@ -95,8 +97,8 @@ function rows(){
  offset=Math.max(0,Math.min(offset,Math.max(0,Math.floor((filtered.length-1)/pageSize)*pageSize)));
  el("rows").replaceChildren();
  for(const n of filtered.slice(offset,offset+pageSize)){
-  const tr=document.createElement("tr");tr.setAttribute("aria-selected",String(n.id===selected));
-  const cell=document.createElement("td");cell.append(button(n,n.url));tr.append(cell);
+  const tr=document.createElement("tr");tr.dataset.selected=String(n.id===selected);
+  const cell=document.createElement("td"),b=button(n,n.url);b.setAttribute("aria-current",String(n.id===selected));cell.append(b);tr.append(cell);
   for(const value of [n.status,n.depth]){const td=document.createElement("td");td.textContent=display(value);tr.append(td);}
   el("rows").append(tr);
  }
@@ -124,11 +126,62 @@ function overview(){
  });
 }
 function analyticsInfo(){
- const a=data.analytics;el("analytics-info").hidden=!a;el("unmatched-panel").hidden=!a;
+ const a=analyticsView;el("analytics-info").hidden=!a;el("unmatched-panel").hidden=!a;
  if(!a)return;
  el("analytics-info").textContent=t("analytics")+"\n"+a.property+" · "+a.start+" / "+a.end+"\n"+t("days")+": "+a.coverage.length+"/"+a.requested_days+" · "+t("capped")+": "+a.coverage.filter(d=>d.status==="row_cap").length+" · "+t("unmatched")+": "+a.unmatched_count;
  el("unmatched").replaceChildren();
  for(const p of a.unmatched_sample){const li=document.createElement("li");li.textContent=p.page+" · "+p.clicks+" / "+p.impressions;el("unmatched").append(li);}
+}
+function addMetrics(map,key,c,i,p){
+ const v=map.get(key)||{clicks:0,impressions:0,weighted:0};
+ v.clicks+=c;v.impressions+=i;v.weighted+=i*p;map.set(key,v);
+}
+function ratios(v){return {clicks:v.clicks,impressions:v.impressions,ctr:v.impressions?v.clicks/v.impressions:null,position:v.impressions?v.weighted/v.impressions:null};}
+const byUrl=new Map(data.nodes.map(n=>[n.url,n.id]));
+function applyDates(){
+ const a=data.analytics,start=el("date-start").value,end=el("date-end").value;
+ if(!a||!a.records)return;
+ if(!start||!end||start<a.start||end>a.end||start>end){el("date-error").textContent=t("dateError");return;}
+ el("date-error").textContent="";
+ const totals=new Map();
+ for(const [day,page,query,c,i,p] of a.records){if(day>=start&&day<=end)addMetrics(totals,page,c,i,p);}
+ const matched={},unmatched=[];
+ for(const [page,value] of totals){
+  const metrics=ratios(value),id=byUrl.get(page);
+  if(id)matched[id]=metrics;else unmatched.push({page,...metrics});
+ }
+ unmatched.sort((a,b)=>a.page.localeCompare(b.page));
+ analyticsView={...a,start,end,matched,unmatched_count:unmatched.length,unmatched_sample:unmatched.slice(0,100),
+  coverage:a.coverage.filter(d=>d.day>=start&&d.day<=end),
+  requested_days:(Date.parse(end+"T00:00:00Z")-Date.parse(start+"T00:00:00Z"))/86400000+1};
+ analyticsInfo();details();
+}
+function metricTable(target,kind,entries){
+ target.replaceChildren();if(!entries.length){target.textContent=t("missing");return;}
+ const table=document.createElement("table"),head=document.createElement("thead"),tr=document.createElement("tr");
+ for(const label of [t(kind),t("clicks"),t("impressions"),"CTR",t("position")]){
+  const th=document.createElement("th");th.scope="col";th.textContent=label;tr.append(th);
+ }
+ head.append(tr);table.append(head);
+ const body=document.createElement("tbody");
+ for(const [key,value] of entries){
+  const m=ratios(value),row=document.createElement("tr");
+  for(const v of [key,m.clicks,m.impressions,m.ctr===null?"—":(100*m.ctr).toFixed(2)+"%",m.position===null?"—":m.position.toFixed(2)]){
+   const td=document.createElement("td");td.textContent=String(v);row.append(td);
+  }body.append(row);
+ }
+ table.append(body);target.append(table);
+}
+function detailedAnalytics(node){
+ const a=analyticsView,records=data.analytics?.records;
+ el("analytics-detail").hidden=!records;
+ if(!records||!a)return;
+ const days=new Map(),queries=new Map();
+ for(const [day,page,query,c,i,p] of records){
+  if(page===node.url&&day>=a.start&&day<=a.end){addMetrics(days,day,c,i,p);addMetrics(queries,query,c,i,p);}
+ }
+ metricTable(el("daily"),"date",[...days].sort((a,b)=>a[0].localeCompare(b[0])));
+ metricTable(el("queries"),"query",[...queries].sort((a,b)=>b[1].clicks-a[1].clicks||b[1].impressions-a[1].impressions||a[0].localeCompare(b[0])).slice(0,100));
 }
 function draw(node,ins,outs){
  const root=el("diagram");root.replaceChildren();
@@ -151,7 +204,7 @@ function details(){
  const n=byId.get(selected);if(!n)return;
  const pairs=[["url",n.url],["title",n.title],["status",n.status],["depth",n.depth],["state",t(n.observed?"observed":"unobserved")],["description",n.description],["H1",n.h1],["language",n.language],["canonical",n.canonical],["robots",n.robots],["sources",n.discovery_sources],["error",n.error]];
  el("detail").textContent=pairs.map(([k,v])=>(labels[lang][k]||k)+": "+display(v)).join("\n");
- const a=data.analytics;el("metrics").hidden=!a;
+ const a=analyticsView;el("metrics").hidden=!a;
  if(a){const m=a.matched[n.id];el("metrics").textContent=t("analytics")+": "+(m?[t("clicks")+": "+m.clicks,t("impressions")+": "+m.impressions,"CTR: "+(m.ctr===null?"—":(100*m.ctr).toFixed(2)+"%"),t("position")+": "+(m.position===null?"—":m.position.toFixed(2))].join(" · "):t("missing"));}
  const ins=incoming.get(n.id)||[],outs=outgoing.get(n.id)||[];
  for(const [id,items,isIn] of [["incoming",ins,true],["outgoing",outs,false]]){
@@ -159,9 +212,9 @@ function details(){
   for(const e of items.slice(0,neighborListLimit)){const other=byId.get(isIn?e.source:e.target), li=document.createElement("li");li.append(button(other,other.url+" ×"+e.count));el(id).append(li);}
  }
  el("neighbor-count").textContent=t("neighbors")+": "+Math.min(ins.length,neighborListLimit)+"/"+ins.length+" "+t("incoming")+" · "+Math.min(outs.length,neighborListLimit)+"/"+outs.length+" "+t("outgoing");
- draw(n,ins,outs);
+ draw(n,ins,outs);detailedAnalytics(n);
 }
-function select(id){selected=id;rows();details();}
+function select(id){selected=id;for(const b of el("rows").querySelectorAll("button")){const active=b.dataset.nodeId===id;b.setAttribute("aria-current",String(active));b.closest("tr").dataset.selected=String(active);}details();}
 function localize(){
  document.documentElement.lang=lang;
  for(const node of document.querySelectorAll("[data-i]"))node.textContent=t(node.dataset.i);
@@ -173,6 +226,7 @@ for(const id of ["search","state","depth"])el(id).addEventListener("input",()=>{
 el("prev").addEventListener("click",()=>{offset-=pageSize;rows();});
 el("next").addEventListener("click",()=>{offset+=pageSize;rows();});
 el("lang").addEventListener("change",()=>{lang=el("lang").value;localize();});
+if(data.analytics?.records){el("date-controls").hidden=false;for(const id of ["date-start","date-end"]){el(id).min=data.analytics.start;el(id).max=data.analytics.end;}el("date-start").value=data.analytics.start;el("date-end").value=data.analytics.end;el("apply-dates").addEventListener("click",applyDates);}
 selected=(data.nodes.find(n=>n.url===data.site)||data.nodes[0]).id;localize();
 </script>
 </body>

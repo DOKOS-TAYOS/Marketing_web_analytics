@@ -1,5 +1,6 @@
 """Versioned local SQLite store for final web page/query observations."""
 
+import json
 import sqlite3
 from contextlib import closing
 from datetime import date, datetime, timezone
@@ -7,6 +8,10 @@ from pathlib import Path
 
 from .gsc import SearchDay, parse_row, validate_property
 from .snapshot import validate_snapshot
+
+
+MAX_DETAIL_ROWS = 100_000
+MAX_DETAIL_BYTES = 32 * 1024**2
 
 
 _SCHEMA = """
@@ -74,7 +79,8 @@ def store_day(path: Path, day: SearchDay) -> None:
                                  row.impressions, row.position) for row in rows))
 
 
-def summarize_pages(path: Path, property_id: str, start: date, end: date) -> dict:
+def summarize_pages(path: Path, property_id: str, start: date, end: date, *,
+                    include_details: bool = False) -> dict:
     """Read-only aggregation over returned query-visible rows, never property totals."""
     validate_property(property_id)
     if type(start) is not date or type(end) is not date or not 0 <= (end-start).days <= 365:
@@ -97,6 +103,21 @@ def summarize_pages(path: Path, property_id: str, start: date, end: date) -> dic
         ).fetchall()
         if len(raw) > 100_000:
             raise ValueError("Analytics page limit exceeded")
+        details = []
+        if include_details:
+            size = 0
+            for day, page, query, clicks, impressions, position in connection.execute(
+                "SELECT day,page,query,clicks,impressions,position FROM observation "
+                "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day,page,query LIMIT ?",
+                (*args, MAX_DETAIL_ROWS + 1),
+            ):
+                row = parse_row({"keys": [page, query], "clicks": clicks,
+                                 "impressions": impressions, "position": position})
+                record = [day, row.page, row.query, row.clicks, row.impressions, row.position]
+                size += len(json.dumps(record, ensure_ascii=True)) + 1
+                if len(details) >= MAX_DETAIL_ROWS or size > MAX_DETAIL_BYTES:
+                    raise ValueError("Interactive analytics exceeds export limits; narrow the range")
+                details.append(record)
     pages = [{"page": page, "clicks": clicks, "impressions": impressions,
               "ctr": clicks / impressions if impressions else None,
               "position": weighted / impressions if impressions else None}
@@ -106,7 +127,8 @@ def summarize_pages(path: Path, property_id: str, start: date, end: date) -> dic
             "data_state": "final", "coverage": [
                 {"day": day, "status": status, "row_count": count}
                 for day, status, count in coverage],
-            "requested_days": (end-start).days+1, "pages": pages}
+            "requested_days": (end-start).days+1, "pages": pages,
+            **({"records": details} if include_details else {})}
 
 def associate_pages(graph: dict, summary: dict) -> dict:
     """Match exact raw page URL identities; never infer canonical equivalence."""
@@ -126,4 +148,5 @@ def associate_pages(graph: dict, summary: dict) -> dict:
     return {**{key: summary[key] for key in ("property", "start", "end", "search_type",
                 "aggregation", "dimensions", "data_state", "coverage", "requested_days")},
             "matched": matched, "unmatched_count": len(unmatched),
-            "unmatched_sample": unmatched[:100]}
+            "unmatched_sample": unmatched[:100],
+            **({"records": summary["records"]} if "records" in summary else {})}
