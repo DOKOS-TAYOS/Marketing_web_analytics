@@ -1,12 +1,14 @@
 """Conservative robots.txt rules and origin-bound acquisition."""
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from .network import NetworkPolicy
 from .transport import (
-    USER_AGENT, CrawlCancelled, HttpTransport, SessionDeadlineExceeded, TransportError,
+    USER_AGENT, CrawlCancelled, HttpTransport, RequestBudgetExceeded,
+    SessionDeadlineExceeded, TransportError,
 )
 
 
@@ -96,11 +98,14 @@ class RobotsPolicy:
         if not matches:
             return True
         longest = max(len(rule.pattern) for rule in matches)
-        # At equal specificity, prefer allow.
-        return any(rule.allow for rule in matches if len(rule.pattern) == longest)
+        # Equivalent rules prefer Allow; ambiguous equal-length overlaps deny.
+        strongest = [rule for rule in matches if len(rule.pattern) == longest]
+        return all(rule.allow or any(other.allow and other.pattern == rule.pattern
+                                     for other in strongest) for rule in strongest)
 
 
-def parse_robots(origin: str, body: bytes) -> RobotsPolicy:
+def parse_robots(origin: str, body: bytes, *,
+                 checkpoint: Callable[[], None] | None = None) -> RobotsPolicy:
     """Parse a bounded UTF-8 policy; reject unsupported relevant directives."""
     origin_url = urlsplit(NetworkPolicy(origin).start_url)
     origin = f"{origin_url.scheme}://{origin_url.netloc}"
@@ -118,13 +123,15 @@ def parse_robots(origin: str, body: bytes) -> RobotsPolicy:
     directives: list[tuple[str, str]] = []
     sitemaps: list[str] = []
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        content = line.split("#", 1)[0].strip()
+        if checkpoint is not None:
+            checkpoint()
+        content = line.split("#", 1)[0].strip(" \t")
         if not content:
             continue
         key, separator, value = content.partition(":")
         if not separator:
             raise RobotsError("Malformed robots directive")
-        key, value = key.strip().lower(), value.strip()
+        key, value = key.strip(" \t").lower(), value.strip(" \t")
         if key == "sitemap":
             if value and value not in sitemaps:
                 if len(sitemaps) >= 1024:
@@ -161,7 +168,7 @@ def parse_robots(origin: str, body: bytes) -> RobotsPolicy:
                 continue
             if not value.startswith("/") or len(value) > 8192 or "$" in value[:-1]:
                 raise RobotsError("Unsupported robots path rule")
-            pattern = _normalized(value)
+            pattern = re.sub(r"\*+", "*", _normalized(value))
             if len(pattern) > 8192 or len(rules) >= _MAX_RULES:
                 raise RobotsError("Robots rule limit exceeded")
             rules.append(Rule(key == "allow", pattern))
@@ -182,7 +189,7 @@ def load_robots(transport: HttpTransport, url: str) -> RobotsPolicy:
             robots_url, allow=lambda target: target == robots_url,
             media_types=frozenset({"text/plain"}),
         )
-    except (CrawlCancelled, SessionDeadlineExceeded):
+    except (CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded):
         raise
     except (TransportError, ValueError) as exc:
         raise RobotsError("Could not retrieve robots.txt safely") from exc
@@ -192,4 +199,4 @@ def load_robots(transport: HttpTransport, url: str) -> RobotsPolicy:
         return RobotsPolicy(origin)
     if response.status != 200 or response.body is None:
         raise RobotsError("robots.txt is unavailable or unsupported")
-    return parse_robots(origin, response.body)
+    return parse_robots(origin, response.body, checkpoint=transport.check_deadline)

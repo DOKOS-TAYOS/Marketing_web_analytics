@@ -91,3 +91,15 @@ Sitemap: https://example.com/sitemap.xml
         transport.get.side_effect = TransportError("test")
         with self.assertRaises(RobotsError):
             load_robots(transport, ROOT)
+
+    def test_equivalent_and_overlapping_rules(self) -> None:
+        policy = parse_robots(ROOT, b"User-agent: *\nDisallow: /a**b\nAllow: /a*b\n")
+        self.assertTrue(policy.allows(ROOT + "/axxb"))
+        policy = parse_robots(ROOT, b"User-agent: *\nDisallow: /a*c\nAllow: /ab*\n")
+        self.assertFalse(policy.allows(ROOT + "/abc"))
+
+    def test_unknown_records_do_not_split_groups(self) -> None:
+        policy = parse_robots(ROOT, b"User-agent: *\nDisallow: /one\n"
+                              b"Sitemap: https://example.com/sitemap.xml\nDisallow: /two\n")
+        self.assertFalse(policy.allows(ROOT + "/one"))
+        self.assertFalse(policy.allows(ROOT + "/two"))

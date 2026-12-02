@@ -15,17 +15,19 @@ This is the maintained development checklist. Update it in each implementation P
 - [x] Implement conservative robots rules and origin-bound acquisition; parse bounded uncompressed XML sitemaps/indexes (PR #4).
 - [x] Verify robots and sitemap regression suite on Linux/Windows; integrate PR #4.
 - [x] Implement origin-bound site session, crawl-delay pacing, cooperative session duration and bounded sitemap traversal (PR #5, integrated).
-- [ ] Review robots matching edge cases against RFC 9309; handle unsupported cases conservatively, crawl-delay and rate directives in execution.
+- [x] Review robots matching against RFC 9309, add conservative overlap handling and parser checkpoints; unsupported request-rate still fails closed (current PR; CI pending).
+- [ ] Full protocol compatibility review, including octet specificity and redirected robots resources.
 - [x] Isolate each HTTP hop in a time-bounded subprocess; terminate/reap blocked attempts (PR #6, integrated).
 - [x] Bound plaintext HTTP bytes including headers and chunk framing (PR #6, integrated).
-- [x] Add cancellation of active HTTP workers and cooperative HTML/XML parsing checkpoints (current PR; CI pending).
+- [x] Add cancellation of active HTTP workers and cooperative HTML/XML parsing checkpoints (PR #9, integrated).
 - [ ] Verify hard crawl-wide CPU/time bounds, slow-peer coverage and process startup overhead; cooperative checkpoints are not hard CPU limits.
 - [ ] Integrate robots policy per origin, sitemap discovery/queue with caps, cycles, errors and coverage; no external host fetch.
 - [x] Implement internal deterministic page frontier with page/depth/discovery/link budgets, deduplication and basic error accounting (PR #7, integrated).
 - [ ] Verify frontier regressions, CPU/cancellation and coverage semantics; integrate live CLI only after safety gates.
 - [x] Record successful redirect chains and separate sitemap discoveries from hyperlink edges in the draft graph (PR #7, integrated).
 - [x] Preserve observed redirect hops on failed page acquisitions, add node discovery sources and detailed coverage, and export complete snapshots atomically (PR #8, integrated).
-- [ ] Review remaining sitemap error provenance and graph schema/import validation.
+- [x] Preserve sitemap acquisition and partial redirect provenance (current PR; CI pending).
+- [ ] Final graph schema and import validation.
 - [ ] Support explicitly authorized subdomains/routes/exclusions and tracking-parameter policy without weakening network checks; extend graph contract accordingly.
 - [ ] Implement CLI with validated config, atomic outputs, logs and exit codes.
 - [ ] Synthetic integration and security tests; authorized controlled end-to-end smoke test only after security gates pass.
@@ -72,4 +74,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #8 are merged; all three PR #8 CI jobs passed. The current increment adds cancellation and parsing checkpoints; CI is pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
+PRs #1 through #9 are merged; all three PR #9 CI jobs passed. The current increment extends robots, sitemap provenance, scope and CLI foundations; CI is pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.

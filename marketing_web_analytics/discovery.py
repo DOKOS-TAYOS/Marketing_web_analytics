@@ -6,11 +6,20 @@ from dataclasses import dataclass
 from .sitemap import parse_sitemap
 from .site import SiteSession
 from .transport import (
-    CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded, TransportError,
+    CrawlCancelled, Redirect, RequestBudgetExceeded, SessionDeadlineExceeded, TransportError,
 )
 
 
 _XML_TYPES = frozenset({"application/xml", "text/xml"})
+
+
+@dataclass(frozen=True)
+class SitemapAcquisition:
+    requested: str
+    final: str | None
+    status: int | None
+    error: str | None
+    redirects: tuple[Redirect, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -22,6 +31,7 @@ class SitemapDiscovery:
     omitted: int
     errors: tuple[tuple[str, str], ...]
     stop_reason: str | None
+    acquisitions: tuple[SitemapAcquisition, ...] = ()
 
 
 def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
@@ -35,6 +45,7 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
     fetched = rejected = duplicates = omitted = 0
     errors: list[tuple[str, str]] = []
     stop_reason = None
+    acquisitions: list[SitemapAcquisition] = []
 
     def schedule(raw_url: str, depth: int) -> None:
         nonlocal rejected, duplicates, omitted
@@ -63,18 +74,27 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
         if url in resolved:
             duplicates += 1
             continue
+        trace: list[Redirect] = []
+        response = None
         try:
             session.transport.check_deadline()
-            response = session.get(url, media_types=_XML_TYPES)
+            response = session.get(url, media_types=_XML_TYPES, on_redirect=trace.append)
             fetched += 1
             if session.stopped:
                 stop_reason = "server_throttling"
                 omitted += 1
+                acquisitions.append(SitemapAcquisition(url, response.url, response.status,
+                                                       stop_reason, response.redirects))
                 break
             if response.status != 200 or response.body is None:
                 errors.append((url, f"Unsupported sitemap response: {response.status}"))
+                acquisitions.append(SitemapAcquisition(url, response.url, response.status,
+                                                       "unsupported_response", response.redirects))
                 continue
             if response.url in resolved:
+                acquisitions.append(SitemapAcquisition(url, response.url, response.status,
+                                                       None, response.redirects))
+                resolved.update(hop.source for hop in response.redirects)
                 duplicates += 1
                 continue
             resolved.update(redirect.source for redirect in response.redirects)
@@ -85,12 +105,20 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
             stop_reason = ("cancelled" if isinstance(exc, CrawlCancelled) else
                            "request_budget" if isinstance(exc, RequestBudgetExceeded)
                            else "session_duration")
+            if trace or response is not None:
+                acquisitions.append(SitemapAcquisition(url, response.url if response else None,
+                    response.status if response else None, stop_reason, tuple(trace)))
             omitted += 1
             break
         except (TransportError, ValueError):
             errors.append((url, "Sitemap acquisition or parsing failed"))
+            acquisitions.append(SitemapAcquisition(url, response.url if response else None,
+                response.status if response else None, "acquisition_or_parse_failed",
+                response.redirects if response else tuple(trace)))
             continue
 
+        acquisitions.append(SitemapAcquisition(url, response.url, response.status,
+                                               None, response.redirects))
         rejected += document.rejected
         duplicates += document.duplicates
         remaining_entries = len(document.indexes) + len(document.pages)
@@ -118,4 +146,4 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
 
     omitted += len(pending)
     return SitemapDiscovery(tuple(pages), fetched, rejected, duplicates, omitted,
-                            tuple(errors), stop_reason)
+                            tuple(errors), stop_reason, tuple(acquisitions))
