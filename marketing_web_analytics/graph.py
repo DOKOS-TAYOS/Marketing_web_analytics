@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 
 def normalize_url(url: str) -> str:
@@ -37,6 +37,38 @@ def normalize_url(url: str) -> str:
         raise ValueError("Only the default HTTP(S) port is supported")
     query = "?" + parts.query if "?" in url.split("#", 1)[0] else ""
     return f"{parts.scheme}://{host}{parts.path or '/'}{query}"
+
+
+def resolve_reference(base: str, href: str) -> str | None:
+    """Resolve an HTTP(S) link without discarding meaningful query distinctions."""
+    try:
+        href = href.strip()
+        if not href or href.startswith("#"):
+            return None
+        if not href.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in href):
+            return None
+        if "\\" in href:
+            return None
+        # Preserve query delimiters and repeated slashes during relative resolution.
+        reference = urlsplit(href)
+        if reference.scheme:
+            return normalize_url(href)
+        if href.startswith("///"):
+            return None
+        if reference.netloc:
+            return normalize_url(urlsplit(base).scheme + ":" + href)
+        if reference.path:
+            directory = urlsplit(base).path.rsplit("/", 1)[0] + "/"
+            path = reference.path if reference.path.startswith("/") else directory + reference.path
+            # The leading dot prevents a path starting with // becoming a new authority.
+            target = urljoin(base, "/." + path)
+        else:
+            target = base.split("?", 1)[0]
+        if "?" in href.split("#", 1)[0]:
+            target += "?" + reference.query
+        return normalize_url(target)
+    except ValueError:
+        return None
 
 
 def page_id(url: str) -> str:
