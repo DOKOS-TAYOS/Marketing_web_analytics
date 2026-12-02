@@ -1,6 +1,6 @@
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from marketing_web_analytics.config import Config, CrawlLimits
 from marketing_web_analytics.network import NetworkPolicy
@@ -24,6 +24,9 @@ class SiteTests(unittest.TestCase):
         with patch.object(session.transport, "get") as get:
             get.return_value = Response(ROOT + "/", 200, "text/html", None, b"", ())
             session.get(ROOT, media_types=frozenset({"text/html"}))
+            with self.assertRaises(RequestDenied):
+                session.get(ROOT + "/private", media_types=frozenset({"text/html"}))
+            get.assert_called_once()
             allow = get.call_args.kwargs["allow"]
             self.assertTrue(allow(ROOT + "/"))
             self.assertFalse(allow(ROOT + "/private"))

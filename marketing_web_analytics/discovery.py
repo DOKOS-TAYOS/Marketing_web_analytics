@@ -3,7 +3,7 @@
 from collections import deque
 from dataclasses import dataclass
 
-from .sitemap import SitemapError, parse_sitemap
+from .sitemap import parse_sitemap
 from .site import SiteSession
 from .transport import RequestBudgetExceeded, SessionDeadlineExceeded, TransportError
 
@@ -74,7 +74,7 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
                            else "session_duration")
             omitted += 1
             break
-        except (TransportError, SitemapError, ValueError):
+        except (TransportError, ValueError):
             errors.append((url, "Sitemap acquisition or parsing failed"))
             continue
 

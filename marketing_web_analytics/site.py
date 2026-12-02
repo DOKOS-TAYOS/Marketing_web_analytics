@@ -25,6 +25,8 @@ class SiteSession:
         parts = urlsplit(target)
         if f"{parts.scheme}://{parts.netloc}" != self.robots.origin:
             raise RequestDenied("URL outside the established robots origin")
+        if not self.robots.allows(target):
+            raise RequestDenied("URL disallowed by robots.txt")
         response = self.transport.get(
             target, allow=self.robots.allows, media_types=media_types,
         )
