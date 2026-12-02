@@ -191,7 +191,7 @@ class TransportTests(unittest.TestCase):
         with (
             patch.object(NetworkPolicy, "connect", return_value=stream),
             patch("marketing_web_analytics.transport.monotonic",
-                  side_effect=[0.0, 0.0, 20.0]),
+                  side_effect=[0.0, 0.0, 0.0, 20.0]),
         ):
             with self.assertRaisesRegex(TransportError, "header deadline"):
                 self.transport.get(self.root, allow=permit)

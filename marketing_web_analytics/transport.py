@@ -1,6 +1,7 @@
 """Bounded sequential HTTP acquisition over the public-site network policy."""
 
 import http.client
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from time import monotonic, sleep
@@ -23,6 +24,10 @@ class TransportError(RuntimeError):
 
 class RequestBudgetExceeded(TransportError):
     """The session has exhausted its request attempt budget."""
+
+
+class SessionDeadlineExceeded(TransportError):
+    """The session's elapsed-time budget has expired."""
 
 
 class RequestDenied(TransportError):
@@ -99,21 +104,41 @@ class HttpTransport:
         self.limits = limits
         self._attempts = 0
         self._last_start: float | None = None
+        self._session_deadline: float | None = None
+        self._delay = limits.download_delay
 
     @property
     def attempts(self) -> int:
         return self._attempts
 
+    def require_delay(self, seconds: float) -> None:
+        """Only increase pacing, never weaken the configured minimum."""
+        if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
+            raise ValueError("Invalid crawl delay")
+        self._delay = max(self._delay, seconds)
+
+    def check_deadline(self) -> None:
+        if self._session_deadline is not None and monotonic() >= self._session_deadline:
+            raise SessionDeadlineExceeded("HTTP session duration exceeded")
+
     def _begin_attempt(self) -> float:
         if self._attempts >= self.limits.max_requests:
             raise RequestBudgetExceeded("HTTP request budget exhausted")
-        if self._last_start is not None:
-            delay = self.limits.download_delay - (monotonic() - self._last_start)
-            if delay > 0:
-                sleep(delay)
+        now = monotonic()
+        if self._session_deadline is None:
+            self._session_deadline = now + self.limits.max_duration_seconds
+        delay = 0.0 if self._last_start is None else max(
+            0.0, self._delay - (now - self._last_start)
+        )
+        if now + delay >= self._session_deadline:
+            raise SessionDeadlineExceeded("No time remains for the next HTTP attempt")
+        if delay:
+            sleep(delay)
         self._last_start = monotonic()
+        if self._last_start >= self._session_deadline:
+            raise SessionDeadlineExceeded("HTTP session duration exceeded")
         self._attempts += 1
-        return self._last_start + self.limits.timeout_seconds
+        return min(self._last_start + self.limits.timeout_seconds, self._session_deadline)
 
     def _get_once(
         self, url: str, media_types: frozenset[str]
@@ -184,6 +209,7 @@ class HttpTransport:
             if not allow(url):
                 raise RequestDenied("URL denied by caller authorization")
             status, media_type, charset, body, location = self._get_once(url, media_types)
+            self.check_deadline()
             if location is None:
                 return Response(url, status, media_type, charset, body, tuple(redirects))
             if len(redirects) >= self.limits.max_redirects:
