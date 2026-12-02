@@ -12,6 +12,8 @@ python -m marketing_web_analytics demo --output data/demo
 
 Open `data/demo/viewer.html` in Chromium. The command creates a new directory containing a synthetic graph, SQLite analytics and a self-contained HTML report. It performs no network requests and refuses to replace an existing directory. Explore the graph, page details, dates, query metrics and review opportunities. All demo data is fictional.
 
+To install locally in an isolated virtual environment instead of running from the checkout, use `python -m pip install .`. The development package includes the viewer template and the `marketing-web-analytics` command. It is not a public release; distribution licensing is pending. See [local setup and pilot](docs/pilot.md).
+
 For existing snapshots:
 
 ```sh
