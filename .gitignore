@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+config.toml
+.env
+.env.*
+data/
+credentials*.json
+token*.json
+site_graph.json
+*.sqlite
+*.sqlite-*

@@ -9,9 +9,13 @@ Local-first web structure and organic search analytics for authorized websites.
 - Offline standalone HTML viewer.
 - Optional CrawlSEO adapter; no mandatory Docker, database server or hosted service.
 
-## Status
+## Status and development
 
-Early development. Network crawling, Search Console collection, and the viewer are not yet available. The first implementation increment establishes URL identity, graph validation and safe export before enabling network access.
+Early development. The network-independent graph foundation and static HTML metadata extraction are available in Python 3.10+ and uses only the standard library. From the repository root, run:
+
+    python -m unittest discover -s tests -v
+
+Network crawling, Search Console collection, and the viewer are not yet available. See [the graph contract](docs/graph-contract.md) for implemented scope and limitations.
 
 Only crawl websites you are authorized to analyze. Never publish collected corporate data, credentials or OAuth tokens.
 
