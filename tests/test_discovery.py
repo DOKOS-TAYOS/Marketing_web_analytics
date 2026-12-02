@@ -28,6 +28,8 @@ Disallow: /private
 Sitemap: https://example.com/index.xml
 Sitemap: https://other.example/index.xml
 """)
+        session.may_fetch.side_effect = session.robots.allows
+        session.in_scope.return_value = True
         session.stopped = False
         return session
 

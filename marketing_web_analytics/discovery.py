@@ -54,7 +54,7 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
         except ValueError:
             rejected += 1
             return
-        if not session.robots.allows(url):
+        if not session.may_fetch(url):
             rejected += 1
             return
         if url in scheduled or url in resolved:
@@ -129,7 +129,7 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
                 remaining_entries -= 1
             for page in document.pages:
                 session.transport.check_deadline()
-                if not session.robots.allows(page):
+                if not session.may_fetch(page):
                     rejected += 1
                 elif page in pages:
                     duplicates += 1

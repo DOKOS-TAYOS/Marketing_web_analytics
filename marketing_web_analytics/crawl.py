@@ -49,10 +49,11 @@ class CrawlResult:
     stop_reason: str
     blocked_urls: int = 0
     depth_limited_urls: int = 0
+    allowed_hosts: tuple[str, ...] = ()
 
     def graph(self, crawl_id: str) -> dict:
         graph = build_graph(self.seed, crawl_id, self.pages, self.links,
-                            discovered=self.discoveries)
+                            discovered=self.discoveries, allowed_hosts=self.allowed_hosts)
         sources: dict[str, set[str]] = {}
 
         def mark(url: str, source: str) -> None:
@@ -119,7 +120,7 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
             omitted_urls += 1
             return False
         known[url] = depth
-        if not session.robots.allows(url):
+        if not session.may_fetch(url):
             blocked.add(url)
         elif depth > limits.max_depth:
             depth_limited.add(url)
@@ -132,7 +133,7 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
         discover(url, 0)
 
     stop = sitemap.stop_reason
-    if not session.robots.allows(seed) and not pending and stop is None:
+    if not session.may_fetch(seed) and not pending and stop is None:
         stop = "robots_denied"
     while pending and stop is None:
         url, depth = pending.popleft()
@@ -186,7 +187,8 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                 try:
                     html = response.body.decode(encoding, errors="strict")
                     page, targets = parse_html(final, html, response.status,
-                                               checkpoint=transport.check_deadline)
+                                               checkpoint=transport.check_deadline,
+                                               allowed_hosts=policy.allowed_hosts)
                 except (CrawlCancelled, SessionDeadlineExceeded) as exc:
                     stop = "cancelled" if isinstance(exc, CrawlCancelled) else "session_duration"
                     error = stop
@@ -210,7 +212,10 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                 except ValueError:
                     rejected_links += 1
                     continue
-                # Preserve actual in-host links even when robots blocks traversal.
+                if not session.in_scope(target):
+                    rejected_links += 1
+                    continue
+                # Preserve actual in-scope links even when robots blocks traversal.
                 if len(links) >= limits.max_links:
                     omitted_links += 1
                     continue
@@ -227,4 +232,5 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                        sitemap, tuple(acquisitions), rejected_links, omitted_links,
                        omitted_urls, pending_count, transport.attempts,
                        stop or "frontier_exhausted",
-                       len(blocked - pages.keys()), len(depth_limited - pages.keys()))
+                       len(blocked - pages.keys()), len(depth_limited - pages.keys()),
+                       tuple(sorted(policy.allowed_hosts)))

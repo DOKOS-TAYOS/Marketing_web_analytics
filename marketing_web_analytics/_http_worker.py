@@ -13,7 +13,7 @@ from .transport import HttpTransport, TransportError
 def main() -> None:
     data = json.load(sys.stdin)
     try:
-        policy = NetworkPolicy(data["seed"])
+        policy = NetworkPolicy(data["seed"], tuple(data.get("additional_hosts", ())))
         url = policy.validate_url(data["url"])
         limits = CrawlLimits(max_response_bytes=data["max_response_bytes"],
                              timeout_seconds=data["timeout_seconds"])
