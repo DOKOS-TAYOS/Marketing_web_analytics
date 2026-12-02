@@ -9,6 +9,8 @@ from uuid import uuid4
 from .config import Config, load_config
 from .crawl import crawl_pages
 from .site import SiteSession
+from .snapshot import load_snapshot
+from .viewer import export_viewer
 from .transport import CrawlCancelled, TransportError
 
 
@@ -27,7 +29,9 @@ def run_crawl(config: Config, cancellation: Event | None = None) -> int:
               crawl_id, result.requests, len(result.acquisitions), result.stop_reason)
     if result.stop_reason == "cancelled":
         return 130
-    return 0 if result.stop_reason == "frontier_exhausted" else 1
+    incomplete = (result.omitted_links or result.omitted_urls or result.sitemap.omitted
+                  or result.sitemap.errors or any(item.error for item in result.acquisitions))
+    return 0 if result.stop_reason == "frontier_exhausted" and not incomplete else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,9 +43,22 @@ def main(argv: list[str] | None = None) -> int:
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("--config", type=Path, default=Path("config.toml"))
+    validate = commands.add_parser("validate-graph", help="Validate a local JSON graph")
+    validate.add_argument("graph", type=Path)
+    viewer = commands.add_parser("render-graph", help="Generate a standalone HTML viewer")
+    viewer.add_argument("graph", type=Path)
+    viewer.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
+        if args.command == "render-graph":
+            export_viewer(args.graph, args.output)
+            _LOG.info("Offline viewer written")
+            return 0
+        if args.command == "validate-graph":
+            graph = load_snapshot(args.graph)
+            _LOG.info("Graph valid: %d nodes, %d edges", len(graph["nodes"]), len(graph["edges"]))
+            return 0
         config = load_config(args.config)
         if args.command == "check-config":
             _LOG.info("Configuration valid; no network access performed")

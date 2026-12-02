@@ -118,3 +118,23 @@ class IntegrationTests(unittest.TestCase):
             self.assertEqual(len(snapshots), 2)
             for snapshot in snapshots:
                 self.assertEqual(json.loads(snapshot.read_text(encoding="utf-8"))["crawl"]["requests"], 2)
+
+    def test_secondary_robots_throttling_stops_all_requests(self) -> None:
+        seen = []
+
+        def hop(_transport: HttpTransport, url: str, _types: frozenset[str],
+                _deadline: float) -> tuple:
+            seen.append(url)
+            return {
+                ROOT + "/robots.txt": (404, None, None, None, None),
+                ROOT + "/": (200, "text/html", None,
+                    b'<a href="https://blog.example.com/post">Blog</a><a href="/later">Later</a>', None),
+                BLOG + "/robots.txt": (429, None, None, None, None),
+            }[url]
+
+        with patch.object(HttpTransport, "_run_hop", hop), patch(
+            "marketing_web_analytics.transport.sleep"
+        ):
+            result = crawl_pages(SiteSession(self.config(Path("data"))))
+        self.assertEqual(seen, [ROOT + "/robots.txt", ROOT + "/", BLOG + "/robots.txt"])
+        self.assertEqual(result.stop_reason, "server_throttling")

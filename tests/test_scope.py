@@ -54,3 +54,10 @@ class ScopeTests(unittest.TestCase):
                     load_config(path)
         with self.assertRaises(ValueError):
             Config(ROOT, CrawlLimits(), Path("data"), Scope(include_paths=("/blog",)))
+
+    def test_ambiguous_routes_rejected_without_path_filters(self) -> None:
+        scope = Scope()
+        policy = scope.policy(ROOT)
+        for path in ("/a/../private", "/a/%2E%2e/private", "/a%2fb", "/a%252fb"):
+            self.assertFalse(scope.allows(policy, ROOT + path))
+        self.assertTrue(scope.allows(policy, ROOT + "/caf%C3%A9"))

@@ -1,4 +1,5 @@
 import io
+import socket
 import unittest
 from unittest.mock import Mock, patch
 
@@ -242,3 +243,29 @@ class TransportTests(unittest.TestCase):
             connect.assert_called_once()
         self.assertEqual(len(trace), 1)
         self.assertEqual(trace[0].status, 301)
+
+    def test_local_socket_partial_headers_timeout(self) -> None:
+        # A local socket pair, not a DNS lookup or connection to a public site.
+        client, peer = socket.socketpair()
+        try:
+            client.settimeout(0.1)
+            peer.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n")
+            with patch.object(NetworkPolicy, "connect", return_value=client):
+                with self.assertRaises(TransportError):
+                    self.transport.get(self.root, allow=permit)
+        finally:
+            client.close()
+            peer.close()
+
+    def test_local_socket_partial_body_timeout(self) -> None:
+        client, peer = socket.socketpair()
+        try:
+            client.settimeout(0.1)
+            peer.sendall(wire(headers=b"Content-Type: text/html\r\nContent-Length: 4\r\n",
+                              body=b"a"))
+            with patch.object(NetworkPolicy, "connect", return_value=client):
+                with self.assertRaises(TransportError):
+                    self.transport.get(self.root, allow=permit)
+        finally:
+            client.close()
+            peer.close()

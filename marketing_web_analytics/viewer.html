@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__SCRIPT_HASH__'; style-src 'sha256-__STYLE_HASH__'; base-uri 'none'; form-action 'none'">
+<title>Marketing Web Analytics | Structure</title>
+<style>
+:root{color-scheme:light dark; font-family:system-ui,sans-serif; --muted:#697586; --line:#9ca3af55; --accent:#2674c4}
+*{box-sizing:border-box} body{margin:0 auto;max-width:1450px;padding:24px}
+h1{font-size:1.55rem;margin:0} h2{font-size:1.1rem;margin:0 0 12px}
+header{display:flex;justify-content:space-between;align-items:start;gap:12px}
+#site{overflow-wrap:anywhere;margin:8px 0;color:var(--muted)}
+#coverage{font-size:.92rem;margin:12px 0 20px;white-space:pre-wrap}
+main{display:grid;grid-template-columns:minmax(320px,1fr) minmax(340px,1fr);gap:20px}
+section{border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label{display:flex;flex-direction:column;gap:4px;font-size:.85rem}
+input,select,button{font:inherit;border:1px solid var(--line);border-radius:5px;padding:7px;background:transparent;color:inherit}
+button{cursor:pointer} button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent)}
+#search{width:100%;min-width:170px}.wide{flex:1}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.85rem}
+th{text-align:left;color:var(--muted);font-weight:500} th,td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+th:first-child{width:65%} td button{border:0;text-align:left;overflow-wrap:anywhere;width:100%;padding:0}
+tr[aria-selected="true"]{outline:2px solid var(--accent);outline-offset:-2px}
+nav{display:flex;justify-content:space-between;align-items:center;margin:10px 0}
+#detail{overflow-wrap:anywhere;white-space:pre-wrap;font-size:.88rem;margin:8px 0 20px}
+svg{width:100%;height:auto;border:1px solid var(--line);border-radius:6px;color:inherit}
+svg text{fill:currentColor;font:12px system-ui} svg rect{fill:transparent;stroke:currentColor;stroke-opacity:.55}
+svg line{stroke:currentColor;stroke-opacity:.6} svg path{fill:currentColor}
+.neighbors{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.neighbors ul{margin:0;padding:0;list-style:none} .neighbors li{margin:4px 0}
+.neighbors button{width:100%;text-align:left;overflow-wrap:anywhere;font-size:.82rem}
+.muted{color:var(--muted);font-size:.82rem}
+@media(max-width:850px){main{grid-template-columns:1fr}body{padding:12px}}
+</style>
+</head>
+<body>
+<header><div><h1>Marketing Web Analytics</h1><p id="site"></p></div><label><span data-i="language">Language</span><select id="lang"><option value="en">English</option><option value="es">Español</option></select></label></header>
+<p id="coverage"></p>
+<main>
+<section>
+<h2 data-i="pages">Pages</h2>
+<div class="controls">
+<label class="wide"><span data-i="search">Search URL or title</span><input id="search" type="search" autocomplete="off"></label>
+<label><span data-i="state">State</span><select id="state"><option value="all" data-i="all">All</option><option value="observed" data-i="observed">Observed</option><option value="unobserved" data-i="unobserved">Unobserved</option><option value="errors" data-i="errors">Errors</option></select></label>
+<label><span data-i="depth">Depth</span><select id="depth"><option value="all" data-i="all">All</option><option value="null" data-i="unreachable">Unreachable</option></select></label>
+</div>
+<nav aria-label="Pagination"><button id="prev" data-i="prev">Previous</button><span id="range" class="muted" aria-live="polite"></span><button id="next" data-i="next">Next</button></nav>
+<table><thead><tr><th data-i="url">URL</th><th data-i="status">HTTP</th><th data-i="depth">Depth</th></tr></thead><tbody id="rows"></tbody></table>
+</section>
+<section>
+<h2 data-i="details">Page details</h2>
+<pre id="detail"></pre>
+<h2 data-i="links">Directed hyperlink neighborhood</h2>
+<p class="muted" data-i="explain">Arrows represent actual links, not URL hierarchy. Only the first 12 neighbors in each direction are drawn.</p>
+<svg id="diagram" viewBox="0 0 660 410" role="img" aria-label="Directed hyperlink neighborhood"></svg>
+<div class="neighbors"><div><h3 data-i="incoming">Incoming</h3><ul id="incoming"></ul></div><div><h3 data-i="outgoing">Outgoing</h3><ul id="outgoing"></ul></div></div>
+<p class="muted" id="neighbor-count"></p>
+</section>
+</main>
+<script type="application/json" id="graph-data">__GRAPH_JSON__</script>
+<script>
+"use strict";
+const data=JSON.parse(document.getElementById("graph-data").textContent);
+const el=id=>document.getElementById(id);
+const labels={
+ en:{language:"Language",pages:"Pages",search:"Search URL or title",state:"State",all:"All",observed:"Observed",unobserved:"Unobserved",errors:"Errors",depth:"Depth",unreachable:"Unreachable",prev:"Previous",next:"Next",url:"URL",status:"HTTP",details:"Page details",links:"Directed hyperlink neighborhood",explain:"Arrows represent actual links, not URL hierarchy. Only the first 12 neighbors in each direction are drawn.",incoming:"Incoming",outgoing:"Outgoing",title:"Title",description:"Description",canonical:"Canonical",robots:"Robots",sources:"Discovery sources",error:"Error",coverage:"Coverage",stop:"Stop reason",unknown:"Unknown",selected:"Selected",neighbors:"Neighbors shown"},
+ es:{language:"Idioma",pages:"Páginas",search:"Buscar URL o título",state:"Estado",all:"Todas",observed:"Observadas",unobserved:"No observadas",errors:"Errores",depth:"Profundidad",unreachable:"Inalcanzable",prev:"Anterior",next:"Siguiente",url:"URL",status:"HTTP",details:"Detalles de página",links:"Vecindad de hipervínculos dirigidos",explain:"Las flechas son enlaces reales, no jerarquía de URL. Se dibujan hasta 12 vecinos por dirección.",incoming:"Entrantes",outgoing:"Salientes",title:"Título",description:"Descripción",canonical:"Canónica",robots:"Robots",sources:"Procedencia",error:"Error",coverage:"Cobertura",stop:"Motivo de finalización",unknown:"Desconocido",selected:"Seleccionada",neighbors:"Vecinos mostrados"}
+};
+let lang="en",selected=null,offset=0;
+const t=k=>labels[lang][k], byId=new Map(data.nodes.map(n=>[n.id,n]));
+const incoming=new Map(), outgoing=new Map();
+for(const e of data.edges){
+ if(!incoming.has(e.target))incoming.set(e.target,[]);
+ if(!outgoing.has(e.source))outgoing.set(e.source,[]);
+ incoming.get(e.target).push(e);outgoing.get(e.source).push(e);
+}
+const pageSize=100, limit=12, neighborListLimit=100;
+const display=v=>v==null?"—":Array.isArray(v)?v.join(", "):String(v);
+const button=(node,caption)=>{const b=document.createElement("button");b.type="button";b.textContent=caption;b.addEventListener("click",()=>select(node.id));return b;};
+const depths=[...new Set(data.nodes.map(n=>n.depth).filter(n=>n!==null))].sort((a,b)=>a-b);
+for(const depth of depths){const o=document.createElement("option");o.value=String(depth);o.textContent=String(depth);el("depth").append(o);}
+function matches(n){
+ const q=el("search").value.toLowerCase(),s=el("state").value,d=el("depth").value;
+ return (!q || n.url.toLowerCase().includes(q) || (n.title||"").toLowerCase().includes(q))
+ && (s==="all" || s==="observed"&&n.observed || s==="unobserved"&&!n.observed || s==="errors"&&(n.error||n.status>=400))
+ && (d==="all" || d==="null"&&n.depth===null || String(n.depth)===d);
+}
+function rows(){
+ const filtered=data.nodes.filter(matches);
+ offset=Math.max(0,Math.min(offset,Math.max(0,Math.floor((filtered.length-1)/pageSize)*pageSize)));
+ el("rows").replaceChildren();
+ for(const n of filtered.slice(offset,offset+pageSize)){
+  const tr=document.createElement("tr");tr.setAttribute("aria-selected",String(n.id===selected));
+  const cell=document.createElement("td");cell.append(button(n,n.url));tr.append(cell);
+  for(const value of [n.status,n.depth]){const td=document.createElement("td");td.textContent=display(value);tr.append(td);}
+  el("rows").append(tr);
+ }
+ el("range").textContent=(filtered.length?offset+1:0)+"–"+Math.min(offset+pageSize,filtered.length)+" / "+filtered.length;
+ el("prev").disabled=offset===0;el("next").disabled=offset+pageSize>=filtered.length;
+}
+const ns="http://www.w3.org/2000/svg";
+function svg(name,attrs,text){
+ const node=document.createElementNS(ns,name);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));
+ if(text!==undefined)node.textContent=text;return node;
+}
+function draw(node,ins,outs){
+ const root=el("diagram");root.replaceChildren();
+ const defs=svg("defs",{}), marker=svg("marker",{id:"arrow",markerWidth:8,markerHeight:8,refX:7,refY:4,orient:"auto"});
+ marker.append(svg("path",{d:"M0 0 L8 4 L0 8 Z"}));defs.append(marker);root.append(defs);
+ const centerY=205;
+ const short=n=>n.url.length>26?n.url.slice(0,23)+"…":n.url;
+ const box=(n,x,y,w)=>{root.append(svg("rect",{x,y:y-12,width:w,height:24,rx:4}));const text=svg("text",{x:x+w/2,y:y+4,"text-anchor":"middle"},short(n));text.append(svg("title",{},n.url));root.append(text);};
+ function side(items,isIn){
+  items.slice(0,limit).forEach((e,i)=>{
+   const n=byId.get(isIn?e.source:e.target), y=25+i*32;
+   const a=isIn?[180,y,240,centerY]:[420,centerY,480,y];
+   root.append(svg("line",{x1:a[0],y1:a[1],x2:a[2],y2:a[3],"marker-end":"url(#arrow)"}));
+   box(n,isIn?0:480,y,180);
+  });
+ }
+ side(ins,true);side(outs,false);box(node,240,centerY,180);
+}
+function details(){
+ const n=byId.get(selected);if(!n)return;
+ const pairs=[["url",n.url],["title",n.title],["status",n.status],["depth",n.depth],["state",t(n.observed?"observed":"unobserved")],["description",n.description],["H1",n.h1],["language",n.language],["canonical",n.canonical],["robots",n.robots],["sources",n.discovery_sources],["error",n.error]];
+ el("detail").textContent=pairs.map(([k,v])=>(labels[lang][k]||k)+": "+display(v)).join("\n");
+ const ins=incoming.get(n.id)||[],outs=outgoing.get(n.id)||[];
+ for(const [id,items,isIn] of [["incoming",ins,true],["outgoing",outs,false]]){
+  el(id).replaceChildren();
+  for(const e of items.slice(0,neighborListLimit)){const other=byId.get(isIn?e.source:e.target), li=document.createElement("li");li.append(button(other,other.url+" ×"+e.count));el(id).append(li);}
+ }
+ el("neighbor-count").textContent=t("neighbors")+": "+Math.min(ins.length,neighborListLimit)+"/"+ins.length+" "+t("incoming")+" · "+Math.min(outs.length,neighborListLimit)+"/"+outs.length+" "+t("outgoing");
+ draw(n,ins,outs);
+}
+function select(id){selected=id;rows();details();}
+function localize(){
+ document.documentElement.lang=lang;
+ for(const node of document.querySelectorAll("[data-i]"))node.textContent=t(node.dataset.i);
+ el("site").textContent=data.site;
+ el("coverage").textContent=t("coverage")+": "+data.coverage.observed+" / "+data.coverage.discovered+" · "+data.edges.length+" "+t("links")+"\n"+data.crawl_id+" · "+data.created_at+(data.stop_reason?" · "+t("stop")+": "+data.stop_reason:"");
+ rows();details();
+}
+for(const id of ["search","state","depth"])el(id).addEventListener("input",()=>{offset=0;rows();});
+el("prev").addEventListener("click",()=>{offset-=pageSize;rows();});
+el("next").addEventListener("click",()=>{offset+=pageSize;rows();});
+el("lang").addEventListener("change",()=>{lang=el("lang").value;localize();});
+selected=(data.nodes.find(n=>n.url===data.site)||data.nodes[0]).id;localize();
+</script>
+</body>
+</html>

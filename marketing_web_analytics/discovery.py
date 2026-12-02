@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from .sitemap import parse_sitemap
 from .site import SiteSession
 from .transport import (
-    CrawlCancelled, Redirect, RequestBudgetExceeded, SessionDeadlineExceeded, TransportError,
+    CrawlCancelled, Redirect, RequestBudgetExceeded, SessionDeadlineExceeded, ServerThrottled, TransportError,
 )
 
 
@@ -101,10 +101,11 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
             resolved.add(response.url)
             document = parse_sitemap(response.body, policy,
                                      checkpoint=session.transport.check_deadline)
-        except (CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded) as exc:
+        except (CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded, ServerThrottled) as exc:
             stop_reason = ("cancelled" if isinstance(exc, CrawlCancelled) else
                            "request_budget" if isinstance(exc, RequestBudgetExceeded)
-                           else "session_duration")
+                           else "server_throttling" if isinstance(exc, ServerThrottled)
+                        else "session_duration")
             if trace or response is not None:
                 acquisitions.append(SitemapAcquisition(url, response.url if response else None,
                     response.status if response else None, stop_reason,

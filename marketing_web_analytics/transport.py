@@ -47,6 +47,10 @@ class AttemptDeadlineExceeded(TransportError):
     """The isolated HTTP attempt exceeded its time budget."""
 
 
+class ServerThrottled(TransportError):
+    """The server instructed the shared acquisition session to stop."""
+
+
 class RequestDenied(TransportError):
     """The caller's URL authorization check refused the request."""
 
@@ -176,6 +180,7 @@ class HttpTransport:
         self._session_deadline: float | None = None
         self._delay = limits.download_delay
         self._cancellation = cancellation
+        self.server_throttled = False
 
     @property
     def attempts(self) -> int:
@@ -194,6 +199,8 @@ class HttpTransport:
             raise SessionDeadlineExceeded("HTTP session duration exceeded")
 
     def _begin_attempt(self) -> float:
+        if self.server_throttled:
+            raise ServerThrottled("HTTP session stopped after server throttling")
         if self._cancellation is not None and self._cancellation.is_set():
             raise CrawlCancelled("Crawl cancelled")
         if self._attempts >= self.limits.max_requests:
@@ -391,6 +398,8 @@ class HttpTransport:
             if not allow(url):
                 raise RequestDenied("URL denied by caller authorization")
             status, media_type, charset, body, location = self._get_once(url, media_types)
+            if status in (429, 503):
+                self.server_throttled = True
             self.check_deadline()
             if location is None:
                 return Response(url, status, media_type, charset, body, tuple(redirects))
