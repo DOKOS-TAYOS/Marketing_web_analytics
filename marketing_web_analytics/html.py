@@ -1,44 +1,13 @@
 """Extract structural and SEO metadata from HTML without fetching resources."""
 
 from html.parser import HTMLParser
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
-from .graph import Page, normalize_url
+from .graph import Page, normalize_url, resolve_reference
 
 
 def _text(parts: list[str]) -> str:
     return " ".join("".join(parts).split())
-
-
-def _resolve(base: str, href: str) -> str | None:
-    try:
-        href = href.strip()
-        if not href or href.startswith("#"):
-            return None
-        if not href.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in href):
-            return None
-        if "\\" in href:
-            return None
-        # Preserve query delimiters and repeated slashes during relative resolution.
-        reference = urlsplit(href)
-        if reference.scheme:
-            return normalize_url(href)
-        if href.startswith("///"):
-            return None
-        if reference.netloc:
-            return normalize_url(urlsplit(base).scheme + ":" + href)
-        if reference.path:
-            directory = urlsplit(base).path.rsplit("/", 1)[0] + "/"
-            path = reference.path if reference.path.startswith("/") else directory + reference.path
-            # The leading dot prevents a path starting with // becoming a new authority.
-            target = urljoin(base, "/." + path)
-        else:
-            target = base.split("?", 1)[0]
-        if "?" in href.split("#", 1)[0]:
-            target += "?" + reference.query
-        return normalize_url(target)
-    except ValueError:
-        return None
 
 
 class _Parser(HTMLParser):
@@ -117,15 +86,15 @@ def parse_html(url: str, html: str, status: int = 200) -> tuple[Page, tuple[str,
     parser = _Parser()
     parser.feed(html)
     parser.close()
-    base = _resolve(url, parser.base) if parser.base is not None else None
+    base = resolve_reference(url, parser.base) if parser.base is not None else None
     base = base or url
     host = urlsplit(url).hostname
     targets = []
     for href in parser.hrefs:
-        target = _resolve(base, href)
+        target = resolve_reference(base, href)
         if target is not None and urlsplit(target).hostname == host:
             targets.append(target)
-    canonical = _resolve(base, parser.canonical) if parser.canonical is not None else None
+    canonical = resolve_reference(base, parser.canonical) if parser.canonical is not None else None
     return Page(
         url=url, status=status, title=parser.title, description=parser.description,
         h1=tuple(parser.h1), language=parser.language, canonical=canonical,

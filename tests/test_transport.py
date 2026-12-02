@@ -1,0 +1,162 @@
+import io
+import unittest
+from unittest.mock import Mock, patch
+
+from marketing_web_analytics.config import CrawlLimits
+from marketing_web_analytics.network import NetworkPolicy, NetworkPolicyError
+from marketing_web_analytics.transport import (
+    HttpTransport, RequestBudgetExceeded, RequestDenied, TransportError,
+)
+
+
+def wire(status: str = "200 OK", headers: bytes = b"", body: bytes = b"") -> bytes:
+    return b"HTTP/1.1 " + status.encode("ascii") + b"\r\n" + headers + b"\r\n" + body
+
+
+def fake_socket(data: bytes) -> Mock:
+    stream = Mock()
+    stream.makefile.return_value = io.BytesIO(data)
+    return stream
+
+
+def permit(url: str) -> bool:
+    return True
+
+
+class TransportTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = "https://example.com/"
+        self.policy = NetworkPolicy(self.root)
+        self.limits = CrawlLimits(max_pages=1, max_requests=4,
+                                  max_response_bytes=1024, download_delay=0.1)
+        self.transport = HttpTransport(self.policy, self.limits)
+
+    def test_request_and_response(self) -> None:
+        stream = fake_socket(wire(headers=b"Content-Type: text/html; charset=utf-8\r\n"
+                                 b"Content-Length: 3\r\n", body=b"abc"))
+        with patch.object(NetworkPolicy, "connect", return_value=stream) as connect:
+            response = self.transport.get(self.root + "a?", allow=permit)
+        connect.assert_called_once_with(self.root + "a?", 15.0)
+        self.assertEqual(response.body, b"abc")
+        self.assertEqual(response.media_type, "text/html")
+        self.assertEqual(response.charset, "utf-8")
+        self.assertEqual(response.status, 200)
+        request = b"".join(call.args[0] for call in stream.sendall.call_args_list)
+        self.assertIn(b"GET /a? HTTP/1.1\r\n", request)
+        self.assertIn(b"Host: example.com\r\n", request)
+        self.assertIn(b"Accept-Encoding: identity\r\n", request)
+        stream.close.assert_called()
+
+    def test_redirect_authorization_and_pacing(self) -> None:
+        first = fake_socket(wire("302 Found", b"Location: /dir/a//b?\r\n"))
+        second = fake_socket(wire(headers=b"Content-Type: text/plain\r\n"
+                                  b"Content-Length: 2\r\n", body=b"ok"))
+        allow = Mock(return_value=True)
+        with (
+            patch.object(NetworkPolicy, "connect", side_effect=[first, second]) as connect,
+            patch("marketing_web_analytics.transport.sleep") as wait,
+            patch("marketing_web_analytics.transport.monotonic", return_value=1.0),
+        ):
+            response = self.transport.get(self.root, allow=allow)
+        self.assertEqual(response.url, self.root + "dir/a//b?")
+        self.assertEqual(response.body, b"ok")
+        self.assertEqual(response.redirects[0].status, 302)
+        self.assertEqual([call.args[0] for call in allow.call_args_list],
+                         [self.root, response.url])
+        self.assertEqual(connect.call_count, 2)
+        wait.assert_called_once_with(0.1)
+        self.assertEqual(self.transport.attempts, 2)
+
+    def test_denied_redirect_never_connects(self) -> None:
+        first = fake_socket(wire("301 Moved", b"Location: /denied\r\n"))
+        with patch.object(NetworkPolicy, "connect", return_value=first) as connect:
+            with self.assertRaises(RequestDenied):
+                self.transport.get(self.root, allow=lambda url: url == self.root)
+        self.assertEqual(connect.call_count, 1)
+        self.assertEqual(self.transport.attempts, 1)
+
+    def test_invalid_redirects(self) -> None:
+        for location in ("https://other.example/", "http://example.com/"):
+            stream = fake_socket(wire("302 Found", b"Location: " + location.encode()
+                                      + b"\r\n"))
+            with self.subTest(location=location), patch.object(
+                NetworkPolicy, "connect", return_value=stream
+            ) as connect:
+                with self.assertRaises(NetworkPolicyError):
+                    self.transport.get(self.root, allow=permit)
+                connect.assert_called_once()
+
+    def test_redirect_loop_and_limit(self) -> None:
+        for limit, target in ((5, "/"), (0, "/other")):
+            transport = HttpTransport(self.policy, CrawlLimits(
+                max_pages=1, max_requests=2, max_redirects=limit))
+            stream = fake_socket(wire("302 Found", b"Location: " + target.encode()
+                                      + b"\r\n"))
+            with self.subTest(limit=limit), patch.object(
+                NetworkPolicy, "connect", return_value=stream
+            ) as connect:
+                with self.assertRaises(TransportError):
+                    transport.get(self.root, allow=permit)
+                connect.assert_called_once()
+
+    def test_request_budget_counts_failed_attempts(self) -> None:
+        transport = HttpTransport(self.policy, CrawlLimits(max_pages=1, max_requests=1))
+        with patch.object(NetworkPolicy, "connect", side_effect=OSError("test")) as connect:
+            with self.assertRaises(TransportError):
+                transport.get(self.root, allow=permit)
+            with self.assertRaises(RequestBudgetExceeded):
+                transport.get(self.root, allow=permit)
+            connect.assert_called_once()
+
+    def test_body_limits_and_framing(self) -> None:
+        content = b"Content-Type: text/html\r\n"
+        cases = (
+            (b"Content-Length: 1025\r\n", b""),
+            (b"", b"x" * 1025),
+            (b"Content-Length: 4\r\n", b"ab"),
+            (b"Content-Length: 2\r\nContent-Length: 2\r\n", b"ab"),
+            (b"Content-Encoding: gzip\r\n", b"compressed"),
+            (b"Transfer-Encoding: chunked\r\nContent-Length: 2\r\n", b""),
+            (b"Transfer-Encoding: chunked\r\n", b"401\r\n" + b"x" * 1025 + b"\r\n0\r\n\r\n"),
+        )
+        for headers, body in cases:
+            transport = HttpTransport(self.policy, self.limits)
+            stream = fake_socket(wire(headers=content + headers, body=body))
+            with self.subTest(headers=headers), patch.object(
+                NetworkPolicy, "connect", return_value=stream
+            ):
+                with self.assertRaises(TransportError):
+                    transport.get(self.root, allow=permit)
+                stream.close.assert_called()
+
+    def test_chunked_and_exact_limit(self) -> None:
+        for headers, body, expected in (
+            (b"Transfer-Encoding: chunked\r\n", b"3\r\nabc\r\n0\r\n\r\n", b"abc"),
+            (b"Content-Length: 1024\r\n", b"x" * 1024, b"x" * 1024),
+        ):
+            transport = HttpTransport(self.policy, self.limits)
+            stream = fake_socket(wire(headers=b"Content-Type: text/html\r\n" + headers,
+                                      body=body))
+            with self.subTest(headers=headers), patch.object(
+                NetworkPolicy, "connect", return_value=stream
+            ):
+                self.assertEqual(transport.get(self.root, allow=permit).body, expected)
+
+    def test_non_text_and_error_status_skip_body(self) -> None:
+        for status, media in (("200 OK", b"image/png"), ("404 Not Found", b"text/html"),
+                              ("206 Partial Content", b"text/html")):
+            stream = fake_socket(wire(status, b"Content-Type: " + media +
+                                      b"\r\nContent-Length: 999999\r\n"))
+            with self.subTest(status=status), patch.object(
+                NetworkPolicy, "connect", return_value=stream
+            ):
+                response = self.transport.get(self.root, allow=permit)
+                self.assertIsNone(response.body)
+                self.assertEqual(response.status, int(status[:3]))
+
+    def test_denied_initial_url_uses_no_budget(self) -> None:
+        with patch.object(NetworkPolicy, "connect") as connect:
+            with self.assertRaises(RequestDenied):
+                self.transport.get(self.root, allow=lambda url: False)
+            connect.assert_not_called()
+        self.assertEqual(self.transport.attempts, 0)
