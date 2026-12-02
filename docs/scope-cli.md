@@ -10,7 +10,7 @@ From the repository root:
 
 This validates TOML and scope without DNS, HTTP or output directory creation. The crawl subcommand is reserved and exits 2 until the release safety gate is closed. The internal run_crawl orchestration creates uniquely named atomic crawl-<id>.json snapshots, including partial results if a normal stop reason is returned. It never replaces a prior crawl snapshot. Exit 0 means frontier exhausted without recorded acquisition errors or budget omissions, not complete website coverage; 1 means a budget, recorded acquisition error, omission or other stop, 2 means configuration/operational error, and 130 means cancellation/interruption. Logs contain IDs, counts, stop reasons and error types rather than raw URLs or query values. Output must be kept in a private local directory. KeyboardInterrupt during an operation may prevent a partial snapshot from being written.
 
-No live-crawl command is enabled. Hard processing bounds, slow-peer tests, performance measurements, and controlled end-to-end security validation remain required.
+The general live-crawl command is not enabled. The restricted experimental pilot below is the only live acquisition CLI. Hard processing bounds, slow-peer tests, performance measurements, and controlled end-to-end security validation remain required.
 
 ## Restricted pilot
 
