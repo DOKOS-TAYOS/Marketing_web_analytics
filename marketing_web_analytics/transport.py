@@ -1,7 +1,12 @@
 """Bounded sequential HTTP acquisition over the public-site network policy."""
 
+import base64
+import binascii
 import http.client
+import json
 import math
+import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from time import monotonic, sleep
@@ -28,6 +33,10 @@ class RequestBudgetExceeded(TransportError):
 
 class SessionDeadlineExceeded(TransportError):
     """The session's elapsed-time budget has expired."""
+
+
+class AttemptDeadlineExceeded(TransportError):
+    """The isolated HTTP attempt exceeded its time budget."""
 
 
 class RequestDenied(TransportError):
@@ -144,6 +153,66 @@ class HttpTransport:
         self, url: str, media_types: frozenset[str]
     ) -> tuple[int, str | None, str | None, bytes | None, str | None]:
         deadline = self._begin_attempt()
+        return self._run_hop(url, media_types, deadline)
+
+    def _run_hop(
+        self, url: str, media_types: frozenset[str], deadline: float,
+    ) -> tuple[int, str | None, str | None, bytes | None, str | None]:
+        """Run one authorized hop in a child that can be killed on timeout."""
+        payload = json.dumps({
+            "seed": self.policy.start_url, "url": url,
+            "media_types": sorted(media_types),
+            "max_response_bytes": self.limits.max_response_bytes,
+            "timeout_seconds": self.limits.timeout_seconds,
+        }).encode("utf-8")
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise AttemptDeadlineExceeded("HTTP attempt deadline exceeded")
+        try:
+            completed = subprocess.run(
+                [sys.executable, "-m", "marketing_web_analytics._http_worker"],
+                input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=remaining, check=True,
+            )
+        except subprocess.TimeoutExpired as exc:
+            self.check_deadline()
+            raise AttemptDeadlineExceeded("HTTP attempt deadline exceeded") from exc
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise TransportError("HTTP worker failed") from exc
+        if monotonic() >= deadline:
+            self.check_deadline()
+            raise AttemptDeadlineExceeded("HTTP attempt deadline exceeded")
+        try:
+            message = json.loads(completed.stdout)
+            if message == {"error": "policy"}:
+                raise NetworkPolicyError("HTTP worker rejected network target")
+            if message == {"error": "transport"}:
+                raise TransportError("HTTP worker could not acquire response")
+            result = message["result"]
+            if not isinstance(result, list) or len(result) != 5:
+                raise TransportError("Invalid HTTP worker response")
+            status, media_type, charset, encoded, location = result
+            if type(status) is not int or not 100 <= status <= 599:
+                raise TransportError("Invalid HTTP worker status")
+            if any(value is not None and not isinstance(value, str)
+                   for value in (media_type, charset, encoded, location)):
+                raise TransportError("Invalid HTTP worker metadata")
+            if encoded is not None:
+                if len(encoded) > 4 * ((self.limits.max_response_bytes + 2) // 3):
+                    raise TransportError("HTTP worker body exceeds limit")
+                body = base64.b64decode(encoded, validate=True)
+                if len(body) > self.limits.max_response_bytes:
+                    raise TransportError("HTTP worker body exceeds limit")
+            else:
+                body = None
+        except (KeyError, TypeError, json.JSONDecodeError, UnicodeError, binascii.Error) as exc:
+            raise TransportError("Invalid HTTP worker response") from exc
+        return status, media_type, charset, body, location
+
+    def _fetch_once(
+        self, url: str, media_types: frozenset[str], deadline: float,
+    ) -> tuple[int, str | None, str | None, bytes | None, str | None]:
+        """Perform the actual HTTP I/O inside the isolated worker."""
         parts = urlsplit(url)
         connection = http.client.HTTPConnection(
             parts.hostname or "", port=443 if parts.scheme == "https" else 80,

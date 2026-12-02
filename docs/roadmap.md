@@ -14,9 +14,10 @@ This is the maintained development checklist. Update it in each implementation P
 - [x] Sequential HTTP transport, attempt budget, response body bound, redirects and authorization hook (PR #3).
 - [x] Implement conservative robots rules and origin-bound acquisition; parse bounded uncompressed XML sitemaps/indexes (PR #4).
 - [x] Verify robots and sitemap regression suite on Linux/Windows; integrate PR #4.
-- [x] Implement origin-bound site session, crawl-delay pacing, cooperative session duration and bounded sitemap traversal (current PR; CI pending).
+- [x] Implement origin-bound site session, crawl-delay pacing, cooperative session duration and bounded sitemap traversal (PR #5, integrated).
 - [ ] Review robots matching edge cases against RFC 9309; handle unsupported cases conservatively, crawl-delay and rate directives in execution.
-- [ ] Bound end-to-end DNS/connect/TLS/header/body time and crawl wall-clock; handle slow peers, framing overhead, cancellation and safe cleanup; test without public network.
+- [x] Isolate each HTTP hop in a time-bounded subprocess; terminate/reap blocked attempts (current PR; CI pending).
+- [ ] Bound wire bytes including headers/chunk framing; add hard crawl-level deadline/cancellation and real synthetic slow-peer coverage; verify process overhead and cleanup.
 - [ ] Integrate robots policy per origin, sitemap discovery/queue with caps, cycles, errors and coverage; no external host fetch.
 - [ ] Build deterministic crawl frontier, request/page/depth/discovery/link budgets, deduplication and error accounting.
 - [ ] Model requested/final/canonical URLs and redirect provenance; separate sitemap discoveries and real hyperlink edges; preserve query semantics.
@@ -66,4 +67,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #4 are merged. All three CI matrix jobs for PR #4 passed. The current increment adds origin-bound acquisition, pacing, a cooperative duration budget and sitemap traversal. It does not enable recursive page crawling. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
+PRs #1 through #5 are merged. All three CI matrix jobs for PR #5 passed. The current increment isolates HTTP attempts in bounded subprocesses; CI is pending. It does not enable recursive page crawling. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.

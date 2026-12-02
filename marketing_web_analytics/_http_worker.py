@@ -1,0 +1,37 @@
+"""Private single-hop HTTP worker; the parent owns authorization and deadlines."""
+
+import base64
+import json
+import sys
+from time import monotonic
+
+from .config import CrawlLimits
+from .network import NetworkPolicy, NetworkPolicyError
+from .transport import HttpTransport, TransportError
+
+
+def main() -> None:
+    data = json.load(sys.stdin)
+    try:
+        policy = NetworkPolicy(data["seed"])
+        url = policy.validate_url(data["url"])
+        limits = CrawlLimits(max_response_bytes=data["max_response_bytes"],
+                             timeout_seconds=data["timeout_seconds"])
+        transport = HttpTransport(policy, limits)
+        status, media_type, charset, body, location = transport._fetch_once(
+            url, frozenset(data["media_types"]), monotonic() + limits.timeout_seconds,
+        )
+        message = {"result": [
+            status, media_type, charset,
+            base64.b64encode(body).decode("ascii") if body is not None else None,
+            location,
+        ]}
+    except NetworkPolicyError:
+        message = {"error": "policy"}
+    except (TransportError, OSError):
+        message = {"error": "transport"}
+    json.dump(message, sys.stdout)
+
+
+if __name__ == "__main__":
+    main()

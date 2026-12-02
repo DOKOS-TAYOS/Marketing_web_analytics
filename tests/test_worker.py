@@ -1,0 +1,68 @@
+import json
+import subprocess
+import sys
+import unittest
+from time import monotonic
+from unittest.mock import patch
+
+from marketing_web_analytics.config import CrawlLimits
+from marketing_web_analytics.network import NetworkPolicy, NetworkPolicyError
+from marketing_web_analytics.transport import (
+    AttemptDeadlineExceeded, HttpTransport, TransportError,
+)
+
+
+class WorkerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = "https://example.com/"
+        self.transport = HttpTransport(NetworkPolicy(self.root), CrawlLimits(
+            max_response_bytes=1024))
+        self.types = frozenset({"text/html"})
+
+    def test_worker_validates_url_before_network_io(self) -> None:
+        # A real child process, but an invalid target that must never resolve.
+        with self.assertRaises(NetworkPolicyError):
+            self.transport._run_hop("https://other.example/", self.types, monotonic() + 10)
+
+    def test_worker_result_and_payload(self) -> None:
+        completed = subprocess.CompletedProcess([], 0, stdout=json.dumps(
+            {"result": [200, "text/html", "utf-8", "YWJj", None]}).encode())
+        with patch("marketing_web_analytics.transport.subprocess.run",
+                   return_value=completed) as run:
+            result = self.transport._run_hop(self.root, self.types, monotonic() + 5)
+        self.assertEqual(result, (200, "text/html", "utf-8", b"abc", None))
+        self.assertEqual(run.call_args.args[0],
+                         [sys.executable, "-m", "marketing_web_analytics._http_worker"])
+        payload = json.loads(run.call_args.kwargs["input"])
+        self.assertEqual(payload["url"], self.root)
+        self.assertEqual(payload["max_response_bytes"], 1024)
+        self.assertGreater(run.call_args.kwargs["timeout"], 0)
+
+    def test_worker_rejects_bad_response(self) -> None:
+        for output in (b"not json", b"{}", b'{"result":[]}',
+                       b'{"result":[200,null,null,"??",null]}',
+                       json.dumps({"result": [200, None, None, "A" * 1400, None]}).encode()):
+            with self.subTest(output=output[:40]), patch(
+                "marketing_web_analytics.transport.subprocess.run",
+                return_value=subprocess.CompletedProcess([], 0, stdout=output),
+            ), self.assertRaises(TransportError):
+                self.transport._run_hop(self.root, self.types, monotonic() + 5)
+
+    def test_real_blocking_child_is_terminated(self) -> None:
+        # Exercise subprocess timeout/cleanup without DNS, sockets or public sites.
+        real_run = subprocess.run
+
+        def blocked(_args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+            return real_run([sys.executable, "-c", "import time; time.sleep(60)"], **kwargs)
+
+        with patch("marketing_web_analytics.transport.subprocess.run", side_effect=blocked):
+            start = monotonic()
+            with self.assertRaises(AttemptDeadlineExceeded):
+                self.transport._run_hop(self.root, self.types, start + 0.5)
+            self.assertLess(monotonic() - start, 10.0)
+
+    def test_expired_deadline_does_not_spawn(self) -> None:
+        with patch("marketing_web_analytics.transport.subprocess.run") as run:
+            with self.assertRaises(AttemptDeadlineExceeded):
+                self.transport._run_hop(self.root, self.types, monotonic() - 1)
+            run.assert_not_called()

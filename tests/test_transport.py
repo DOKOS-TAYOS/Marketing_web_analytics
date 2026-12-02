@@ -30,6 +30,10 @@ class TransportTests(unittest.TestCase):
         self.limits = CrawlLimits(max_pages=1, max_requests=4,
                                   max_response_bytes=1024, download_delay=0.1)
         self.transport = HttpTransport(self.policy, self.limits)
+        # Exercise real HTTP parsing with synthetic sockets in this process.
+        patcher = patch.object(HttpTransport, "_run_hop", HttpTransport._fetch_once)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_request_and_response(self) -> None:
         stream = fake_socket(wire(headers=b"Content-Type: text/html; charset=utf-8\r\n"
