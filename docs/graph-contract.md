@@ -9,7 +9,7 @@ The first increment is a pure Python transformation of page observations and hyp
 - The snapshot includes schema_version, site, crawl_id, created_at (UTC), coverage counts, nodes and edges. Discovered counts include observed URLs and the seed; observed counts include errors. These counts do not estimate the fraction of the actual website covered.
 - Export builds the snapshot before writing a temporary file in the destination directory and replacing the previous output. The destination directory must already exist and be private.
 
-The schema is not yet a stable public release. The internal [crawl frontier](crawl.md) adds an optional crawl section and explicitly discovered URLs without creating fake hyperlink edges. Successful redirect provenance is separate from hyperlink edges. Future work includes scope, failed redirect provenance, additional metadata, hierarchy, standalone import validation and final schema stabilization.
+The schema is not yet a stable public release. The internal [crawl frontier](crawl.md) adds an optional crawl section and explicitly discovered URLs without creating fake hyperlink edges. Observed page redirect provenance, including partial chains on failed acquisitions, is separate from hyperlink edges. Node discovery_sources records seed, sitemap, hyperlink and redirect origins. Future work includes scope, sitemap error provenance, additional metadata, hierarchy, standalone import validation and final schema stabilization.
 
 ## HTML extraction
 

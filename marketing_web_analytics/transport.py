@@ -49,7 +49,7 @@ class RequestDenied(TransportError):
 @dataclass(frozen=True)
 class Redirect:
     source: str
-    target: str
+    target: str | None
     status: int
 
 
@@ -330,6 +330,7 @@ class HttpTransport:
         *,
         allow: Callable[[str], bool],
         media_types: frozenset[str] = _TEXT_TYPES,
+        on_redirect: Callable[[Redirect], None] | None = None,
     ) -> Response:
         """Fetch text resources, checking scope and caller authorization per hop."""
         url = self.policy.validate_url(url)
@@ -342,9 +343,14 @@ class HttpTransport:
             self.check_deadline()
             if location is None:
                 return Response(url, status, media_type, charset, body, tuple(redirects))
+            target = resolve_reference(url, location)
+            # Record an observed redirect before attempting or authorizing its target.
+            # Invalid targets remain null; an out-of-scope target is never fetched.
+            hop = Redirect(url, target, status)
+            if on_redirect is not None:
+                on_redirect(hop)
             if len(redirects) >= self.limits.max_redirects:
                 raise TransportError("Redirect limit exceeded")
-            target = resolve_reference(url, location)
             if target is None:
                 raise TransportError("Invalid or unsupported redirect Location")
             target = self.policy.validate_url(target)

@@ -189,7 +189,11 @@ def export_graph(
     links: Iterable[tuple[str, str]],
 ) -> None:
     """Build and atomically replace a JSON snapshot after successful validation."""
-    graph = build_graph(site, crawl_id, pages, links)
+    write_snapshot(destination, build_graph(site, crawl_id, pages, links))
+
+
+def write_snapshot(destination: Path, graph: dict) -> None:
+    """Atomically serialize a graph built by the internal graph constructors."""
     temporary: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(

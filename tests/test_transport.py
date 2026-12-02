@@ -218,3 +218,27 @@ class TransportTests(unittest.TestCase):
             with self.assertRaisesRegex(TransportError, "HTTP byte budget"):
                 self.transport.get(self.root, allow=permit)
         stream.close.assert_called()
+
+    def test_redirect_trace_precedes_authorization(self) -> None:
+        stream = fake_socket(wire("302 Found", b"Location: /denied\r\n"))
+        trace = []
+        with patch.object(NetworkPolicy, "connect", return_value=stream) as connect:
+            with self.assertRaises(RequestDenied):
+                self.transport.get(self.root, allow=lambda url: url == self.root,
+                                   on_redirect=trace.append)
+            connect.assert_called_once()
+        self.assertEqual(len(trace), 1)
+        self.assertEqual(trace[0].source, self.root)
+        self.assertEqual(trace[0].target, self.root + "denied")
+        self.assertEqual(trace[0].status, 302)
+
+    def test_redirect_trace_preserved_at_limit(self) -> None:
+        stream = fake_socket(wire("301 Moved", b"Location: /other\r\n"))
+        transport = HttpTransport(self.policy, CrawlLimits(max_redirects=0))
+        trace = []
+        with patch.object(NetworkPolicy, "connect", return_value=stream) as connect:
+            with self.assertRaises(TransportError):
+                transport.get(self.root, allow=permit, on_redirect=trace.append)
+            connect.assert_called_once()
+        self.assertEqual(len(trace), 1)
+        self.assertEqual(trace[0].status, 301)

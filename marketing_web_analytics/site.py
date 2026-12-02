@@ -1,11 +1,12 @@
 """Origin-bound acquisition with mandatory robots authorization."""
 
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from .config import Config
 from .network import NetworkPolicy
 from .robots import load_robots
-from .transport import HttpTransport, Response, RequestDenied, TransportError
+from .transport import HttpTransport, Redirect, Response, RequestDenied, TransportError
 
 
 class SiteSession:
@@ -18,7 +19,10 @@ class SiteSession:
             self.transport.require_delay(self.robots.crawl_delay)
         self._stopped = False
 
-    def get(self, url: str, *, media_types: frozenset[str]) -> Response:
+    def get(
+        self, url: str, *, media_types: frozenset[str],
+        on_redirect: Callable[[Redirect], None] | None = None,
+    ) -> Response:
         if self._stopped:
             raise TransportError("Site session stopped after server throttling")
         target = self.transport.policy.validate_url(url)
@@ -29,6 +33,7 @@ class SiteSession:
             raise RequestDenied("URL disallowed by robots.txt")
         response = self.transport.get(
             target, allow=self.robots.allows, media_types=media_types,
+            on_redirect=on_redirect,
         )
         if response.status in (429, 503):
             self._stopped = True

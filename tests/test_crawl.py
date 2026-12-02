@@ -1,4 +1,7 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from marketing_web_analytics.config import CrawlLimits
@@ -6,7 +9,7 @@ from marketing_web_analytics.crawl import CrawlResult, crawl_pages
 from marketing_web_analytics.discovery import SitemapDiscovery
 from marketing_web_analytics.network import NetworkPolicy
 from marketing_web_analytics.robots import parse_robots
-from marketing_web_analytics.transport import Redirect, RequestBudgetExceeded, Response, TransportError
+from marketing_web_analytics.transport import Redirect, RequestBudgetExceeded, RequestDenied, Response, TransportError
 
 
 ROOT = "https://example.com/"
@@ -114,3 +117,39 @@ class CrawlTests(unittest.TestCase):
         self.assertEqual(result.pages[0].error, "unsupported_charset")
         self.assertEqual(result.links, ())
         session.get.assert_called_once()
+
+    def test_partial_redirect_survives_denial(self) -> None:
+        session = self.session()
+
+        def denied(url: str, **kwargs: object) -> Response:
+            kwargs["on_redirect"](Redirect(url, ROOT + "private", 302))
+            raise RequestDenied("test")
+
+        session.get.side_effect = denied
+        result = self.crawl(session)
+        self.assertEqual(result.pages[0].status, 302)
+        self.assertIsNone(result.acquisitions[0].final)
+        self.assertEqual(result.acquisitions[0].redirects[0].target, ROOT + "private")
+        graph = result.graph("fixture")
+        self.assertEqual(graph["crawl"]["failed_acquisitions"], 1)
+        self.assertEqual(graph["crawl"]["http_observed_urls"], 1)
+        self.assertEqual(graph["edges"], [])
+
+    def test_complete_atomic_export_and_sources(self) -> None:
+        session = self.session(max_depth=0)
+        session.get.return_value = html("", '<a href="/private">P</a><a href="/a">A</a>')
+        result = self.crawl(session)
+        self.assertEqual(result.blocked_urls, 1)
+        self.assertEqual(result.depth_limited_urls, 1)
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "snapshot.json"
+            result.export(target, "fixture")
+            original = target.read_bytes()
+            graph = json.loads(original)
+            nodes = {node["url"]: node for node in graph["nodes"]}
+            self.assertEqual(nodes[ROOT]["discovery_sources"], ["seed"])
+            self.assertEqual(nodes[ROOT + "a"]["discovery_sources"], ["hyperlink"])
+            self.assertEqual(graph["crawl"]["blocked_urls"], 1)
+            with self.assertRaises(ValueError):
+                result.export(target, "")
+            self.assertEqual(target.read_bytes(), original)

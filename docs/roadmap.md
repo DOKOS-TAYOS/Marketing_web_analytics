@@ -20,10 +20,11 @@ This is the maintained development checklist. Update it in each implementation P
 - [x] Bound plaintext HTTP bytes including headers and chunk framing (PR #6, integrated).
 - [ ] Add hard crawl-level deadline/cancellation and real synthetic slow-peer coverage; verify process overhead and cleanup.
 - [ ] Integrate robots policy per origin, sitemap discovery/queue with caps, cycles, errors and coverage; no external host fetch.
-- [x] Implement internal deterministic page frontier with page/depth/discovery/link budgets, deduplication and basic error accounting (current PR; CI pending).
+- [x] Implement internal deterministic page frontier with page/depth/discovery/link budgets, deduplication and basic error accounting (PR #7, integrated).
 - [ ] Verify frontier regressions, CPU/cancellation and coverage semantics; integrate live CLI only after safety gates.
-- [x] Record successful redirect chains and separate sitemap discoveries from hyperlink edges in the draft graph (current PR; CI pending).
-- [ ] Preserve partial redirect chains on failure and complete provenance/coverage contract and export.
+- [x] Record successful redirect chains and separate sitemap discoveries from hyperlink edges in the draft graph (PR #7, integrated).
+- [x] Preserve observed redirect hops on failed page acquisitions, add node discovery sources and detailed coverage, and export complete snapshots atomically (current PR; CI pending).
+- [ ] Review remaining sitemap error provenance and graph schema/import validation.
 - [ ] Support explicitly authorized subdomains/routes/exclusions and tracking-parameter policy without weakening network checks; extend graph contract accordingly.
 - [ ] Implement CLI with validated config, atomic outputs, logs and exit codes.
 - [ ] Synthetic integration and security tests; authorized controlled end-to-end smoke test only after security gates pass.
@@ -70,4 +71,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #6 are merged; CI on main passed. The current increment introduces an internal page frontier and successful acquisition provenance; CI is pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
+PRs #1 through #7 are merged; all three PR #7 CI jobs passed. The current increment records partial page redirect provenance and exports complete crawl snapshots; CI is pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
