@@ -12,8 +12,9 @@ This is the maintained development checklist. Update it in each implementation P
 ## Phase 1: native crawler
 - [x] Exact-host URL policy, public IPv4/IPv6 DNS validation, pinned TCP, verified TLS (PR #2).
 - [x] Sequential HTTP transport, attempt budget, response body bound, redirects and authorization hook (PR #3).
-- [x] Implement conservative robots rules and origin-bound acquisition; parse bounded uncompressed XML sitemaps/indexes (this increment; integration and CI pending).
-- [ ] Verify robots and sitemap regression suite on Linux/Windows; integrate this increment.
+- [x] Implement conservative robots rules and origin-bound acquisition; parse bounded uncompressed XML sitemaps/indexes (PR #4).
+- [x] Verify robots and sitemap regression suite on Linux/Windows; integrate PR #4.
+- [x] Implement origin-bound site session, crawl-delay pacing, cooperative session duration and bounded sitemap traversal (current PR; CI pending).
 - [ ] Review robots matching edge cases against RFC 9309; handle unsupported cases conservatively, crawl-delay and rate directives in execution.
 - [ ] Bound end-to-end DNS/connect/TLS/header/body time and crawl wall-clock; handle slow peers, framing overhead, cancellation and safe cleanup; test without public network.
 - [ ] Integrate robots policy per origin, sitemap discovery/queue with caps, cycles, errors and coverage; no external host fetch.
@@ -65,4 +66,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PR #1 (graph/HTML), PR #2 (configuration/network) and PR #3 (HTTP transport) are merged. All three CI matrix jobs for PR #3 passed. The current increment introduces parsing and authorization components; it does not enable recursive crawling. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
+PRs #1 through #4 are merged. All three CI matrix jobs for PR #4 passed. The current increment adds origin-bound acquisition, pacing, a cooperative duration budget and sitemap traversal. It does not enable recursive page crawling. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
