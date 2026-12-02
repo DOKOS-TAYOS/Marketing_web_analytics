@@ -48,7 +48,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Define bounded validated structural graph import and legacy v1 compatibility (PR #11, integrated).
 - [x] Generate self-contained HTML with embedded structural graph and restrictive CSP (PR #11, integrated).
 - [x] Add real Chromium file:// smoke test in Linux CI (PR #11, integrated).
-- [x] Add real Chromium interaction coverage for search, filters, selection focus, language and analytics (current PR; CI pending).
+- [x] Add real Chromium interaction coverage for search, filters, selection focus, language and analytics (PR #14, integrated).
 - [ ] Extended keyboard/assistive-technology and asset/licensing verification.
 - [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (PR #11, integrated).
 - [x] Add bounded global depth distribution and filter navigation (PR #12, integrated).
@@ -58,9 +58,11 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Phase 3: Search Console and SQLite
 - [x] Verify current Google Search Analytics query, pagination, data limits and read-only scope; document credential boundary (PR #12, integrated).
-- [ ] Implement and validate OAuth setup, credential storage, bounded authenticated transport and quota policy.
+- [x] Implement optional desktop read-only OAuth with ephemeral tokens and bounded API responses (current PR; CI pending).
+- [ ] Validate real consent, optional dependency installation, property authorization and secure unattended credential policy.
 - [x] Implement injectable daily final web page/query collector with bounded pagination and coverage (PR #12, integrated).
-- [ ] Implement date-range collection, quota/retry and live authorized validation.
+- [x] Implement bounded sequential date-range collection, daily checkpoints and stop-on-quota policy (current PR; CI pending).
+- [ ] Validate live collection; evaluate quota-aware retry and scheduled incremental refresh.
 - [x] Implement SQLite v1 daily atomic replacement and missing-vs-zero semantics (PR #12, integrated).
 - [x] Preserve property and fixed aggregation provenance; exact raw URL joins and synthetic API/DB tests (PR #12, integrated).
 - [ ] Validate live collection and property selection.
@@ -68,7 +70,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 ## Phase 4: analytics viewer
 - [x] Embed application-produced SQLite page summaries in offline HTML with exact graph association and unmatched sample (PR #12, integrated).
 - [ ] Harden arbitrary external database import and interoperable export.
-- [x] Add opt-in bounded interactive date filtering, query drilldown, daily observations and unmatched coverage (current PR; CI pending).
+- [x] Add opt-in bounded interactive date filtering, query drilldown, daily observations and unmatched coverage (PR #14, integrated).
 - [x] Compute query-visible page CTR and impression-weighted position in local store (PR #12, integrated).
 - [x] Expose selected-page query-visible metrics, coverage and missing data in viewer (PR #12, integrated).
 - [ ] Validate offline operation, metric correctness, localization and larger datasets.
@@ -95,4 +97,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #13 are merged; PR #13 passed all CI jobs including Chromium. This increment adds bounded interactive analytics and browser interaction validation; CI pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
+PRs #1 through #14 are merged. PR #14 passed all CI jobs including real Chromium interaction tests. The current increment adds optional experimental Search Console desktop authentication and range collection; CI pending. No live websites or Google properties have been accessed during development. Live crawler CLI remains disabled pending the security and performance gates.

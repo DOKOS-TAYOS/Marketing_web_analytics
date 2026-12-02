@@ -9,6 +9,8 @@ from threading import Event
 from uuid import uuid4
 
 from .analytics import summarize_pages
+from .gsc_oauth import open_google_query
+from .gsc_runner import collect_range, validate_range
 from .config import Config, load_config
 from .crawl import crawl_pages
 from .site import SiteSession
@@ -58,9 +60,31 @@ def main(argv: list[str] | None = None) -> int:
     viewer.add_argument("--end", type=date.fromisoformat)
     viewer.add_argument("--interactive-analytics", action="store_true",
                         help="Include bounded sensitive query-level data for local date filters")
+    gsc = commands.add_parser("collect-gsc", help="Experimental authorized Search Console collection")
+    gsc.add_argument("--client-secrets", required=True, type=Path)
+    gsc.add_argument("--database", required=True, type=Path)
+    gsc.add_argument("--property", required=True)
+    gsc.add_argument("--start", required=True, type=date.fromisoformat)
+    gsc.add_argument("--end", required=True, type=date.fromisoformat)
+    gsc.add_argument("--max-requests", type=int, default=200)
+    gsc.add_argument("--confirm-authorized", action="store_true")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
+        if args.command == "collect-gsc":
+            if not args.confirm_authorized:
+                raise ValueError("Explicit property authorization required")
+            validate_range(args.property, args.start, args.end, args.max_requests, 25000, 0.5)
+            if (args.database.resolve() == args.client_secrets.resolve()
+                    or not args.database.parent.is_dir()):
+                raise ValueError("Invalid database destination")
+            with open_google_query(args.client_secrets) as query:
+                result = collect_range(query, args.database, args.property, args.start, args.end,
+                                       max_requests=args.max_requests)
+            _LOG.info("Collection: %d/%d days, %d capped, %d attempts, stop=%s",
+                      result.stored_days, result.requested_days, result.capped_days,
+                      result.requests, result.stop_reason)
+            return 0 if result.stop_reason == "finished" and not result.capped_days else 1
         if args.command == "render-graph":
             options = (args.analytics_db, args.property, args.start, args.end)
             if any(value is not None for value in options) and not all(value is not None for value in options):

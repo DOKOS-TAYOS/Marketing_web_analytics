@@ -15,3 +15,5 @@ token*.json
 site_graph.json
 *.sqlite
 *.sqlite-*
+client_secret*.json
+crawl-*.json
