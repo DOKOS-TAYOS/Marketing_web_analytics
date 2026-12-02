@@ -38,7 +38,8 @@ See [delivery plan](delivery-plan.md) for ordered blocks, dependencies and accep
 - [x] Record scope and configured budgets in complete crawl snapshots (PR #12, integrated).
 - [ ] Complete scope edge-case review.
 - [x] Implement offline configuration CLI and internal crawl orchestration with unique atomic outputs, logs and exit codes (PR #10, integrated).
-- [ ] Enable live CLI only after safety validation and finalize interruption behavior.
+- [x] Add an explicit restricted single-host HTTPS pilot CLI, with mandatory authorization and synthetic regressions (current PR; CI pending).
+- [ ] Enable general live CLI only after authorized real pilot and review of interruption behavior.
 - [x] Add synthetic full-pipeline integration tests for multiple origins, scope, robots and export (PR #10, integrated).
 - [ ] Complete security regressions and authorized controlled end-to-end smoke test only after security gates pass.
 
@@ -60,7 +61,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 ## Phase 3: Search Console and SQLite
 - [x] Verify current Google Search Analytics query, pagination, data limits and read-only scope; document credential boundary (PR #12, integrated).
 - [x] Implement optional desktop read-only OAuth with ephemeral tokens and bounded API responses (PR #15, integrated).
-- [x] Add real optional-library installation and constructor/signature checks without authorization (current PR; CI pending).
+- [x] Add real optional-library installation and constructor/signature checks without authorization (PR #17, integrated).
 - [ ] Validate real consent, property authorization and secure unattended credential policy.
 - [x] Implement injectable daily final web page/query collector with bounded pagination and coverage (PR #12, integrated).
 - [x] Implement bounded sequential date-range collection, daily checkpoints and stop-on-quota policy (PR #15, integrated).
@@ -81,7 +82,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Define initial explicit structural and query-visible CTR review signals (PR #16, integrated).
 - [x] Surface bounded review signals in the offline viewer with evidence and category filter (PR #16, integrated).
 - [x] Add offline demo and partial-coverage regression (PR #16, integrated).
-- [x] Add actual Chromium demo graph, review filter and navigation checks (current PR; CI pending).
+- [x] Add actual Chromium demo graph, review filter and navigation checks (PR #17, integrated).
 - [ ] Evaluate signal usefulness on an authorized pilot; adjust thresholds only from evidence.
 
 ## Phase 6: optional CrawlSEO adapter
@@ -91,7 +92,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Phase 7: automation and distribution
 - [ ] Local weekly refresh, safe scheduling and incremental collection with explicit configuration.
-- [x] Add local development package, CLI entry point, bundled template and installed-package smoke checks (current PR; CI pending).
+- [x] Add local development package, CLI entry point, bundled template and installed-package smoke checks (PR #17, integrated).
 - [ ] Distribution, upgrade, retention and credential hygiene.
 - [ ] Validate Windows/Linux x64; evaluate Linux ARM64 separately before claiming support.
 
@@ -102,4 +103,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #16 are merged; all three PR #16 CI jobs including Chromium passed. This increment verifies the installable development package, complete demo in Chromium and actual optional dependency contracts. CI pending. Real acquisition requires the controlled pilot described in pilot.md; the live crawler remains gated.
+PRs #1 through #17 are merged; all three PR #17 CI jobs passed, including installed-package smoke, Chromium and optional OAuth library checks where configured. This increment provides an experimental restricted pilot command with unchanged safety controls. Real website and property validation remain outstanding. The general live crawler stays gated.

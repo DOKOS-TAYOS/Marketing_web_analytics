@@ -3,9 +3,12 @@
 import argparse
 import logging
 import sqlite3
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from threading import Event
+from time import monotonic
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .analytics import summarize_pages
@@ -25,14 +28,42 @@ _LIVE_CRAWL_ENABLED = False
 _LOG = logging.getLogger(__name__)
 
 
-def run_crawl(config: Config, cancellation: Event | None = None) -> int:
-    """Internal orchestration for synthetic integration tests and future CLI."""
+def _pilot_config(config: Config) -> Config:
+    """Restrict the experimental pilot, preserving any stricter configured limit."""
+    if urlsplit(config.start_url).scheme != "https" or config.scope.additional_hosts:
+        raise ValueError("Pilot requires a single explicitly authorized HTTPS hostname")
+    limits = config.limits
+    ceilings = {
+        "max_pages": 25, "max_depth": 3, "max_requests": 80,
+        "max_response_bytes": 1_000_000, "max_total_response_bytes": 8 * 1024**2,
+        "max_redirects": 3, "max_duration_seconds": 120,
+        "max_sitemaps": 5, "max_sitemap_depth": 2, "max_discovered_urls": 500,
+        "max_links": 5000, "timeout_seconds": 10,
+    }
+    bounded = replace(limits, **{name: min(getattr(limits, name), ceiling)
+                                 for name, ceiling in ceilings.items()},
+                      download_delay=max(1.0, limits.download_delay))
+    return replace(config, limits=bounded)
+
+
+def run_crawl(config: Config, cancellation: Event | None = None, *,
+              render_report: bool = False) -> int:
+    """Run the existing acquisition pipeline and retain partial snapshots."""
+    if render_report:
+        # Reject unusable output directories before issuing any request.
+        config.output_directory.mkdir(parents=True, exist_ok=True)
+    started = monotonic()
     result = crawl_pages(SiteSession(config, cancellation=cancellation))
     config.output_directory.mkdir(parents=True, exist_ok=True)
     crawl_id = uuid4().hex
-    result.export(config.output_directory / f"crawl-{crawl_id}.json", crawl_id)
-    _LOG.info("Snapshot %s: %d requests, %d acquisitions, stop=%s",
-              crawl_id, result.requests, len(result.acquisitions), result.stop_reason)
+    graph = config.output_directory / f"crawl-{crawl_id}.json"
+    result.export(graph, crawl_id)
+    _LOG.info("Snapshot %s: %d requests, %d acquisitions, stop=%s, elapsed=%.2fs",
+              crawl_id, result.requests, len(result.acquisitions), result.stop_reason,
+              monotonic() - started)
+    if render_report and result.stop_reason != "cancelled":
+        export_viewer(graph, graph.with_suffix(".html"))
+        _LOG.info("Offline report written for snapshot %s", crawl_id)
     if result.stop_reason == "cancelled":
         return 130
     incomplete = (result.omitted_links or result.omitted_urls or result.depth_limited_urls
@@ -50,6 +81,9 @@ def main(argv: list[str] | None = None) -> int:
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("--config", type=Path, default=Path("config.toml"))
+    pilot = commands.add_parser("pilot-crawl", help="Experimental restricted authorized HTTPS pilot")
+    pilot.add_argument("--config", type=Path, default=Path("config.toml"))
+    pilot.add_argument("--confirm-authorized", action="store_true")
     validate = commands.add_parser("validate-graph", help="Validate a local JSON graph")
     validate.add_argument("graph", type=Path)
     viewer = commands.add_parser("render-graph", help="Generate a standalone HTML viewer")
@@ -115,6 +149,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "check-config":
             _LOG.info("Configuration valid; no network access performed")
             return 0
+        if args.command == "pilot-crawl":
+            if not args.confirm_authorized:
+                raise ValueError("Explicit site authorization required")
+            return run_crawl(_pilot_config(config), Event(), render_report=True)
         if not _LIVE_CRAWL_ENABLED:
             _LOG.error("Live crawl is disabled pending security validation")
             return 2

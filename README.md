@@ -25,7 +25,7 @@ See [viewer options](docs/viewer.md) for analytics and detailed-query export. Ke
 
 ## Native crawler
 
-The internal crawler implements bounded requests, authorized hosts, robots, sitemaps, redirects, metadata and graph export. The live CLI is disabled until the controlled pilot and remaining security checks are complete. Validate a copy of `config.example.toml` using:
+The internal crawler implements bounded requests, authorized hosts, robots, sitemaps, redirects, metadata and graph export. The general live-crawl CLI remains disabled. An experimental, tightly bounded single-host HTTPS pilot is available only with explicit operator authorization; see [pilot instructions](docs/pilot.md). No live pilot results are claimed. Validate a copy of `config.example.toml` using:
 
 ```sh
 python -m marketing_web_analytics check-config --config config.example.toml
