@@ -17,3 +17,4 @@ site_graph.json
 *.sqlite-*
 client_secret*.json
 crawl-*.json
+crawl-*.html

@@ -169,3 +169,56 @@ class IntegrationTests(unittest.TestCase):
         nodes = {node["url"]: node for node in result.graph("fixture")["nodes"]}
         self.assertIsNone(nodes[BLOG + "/orphan"]["depth"])
         self.assertEqual(nodes[BLOG + "/orphan"]["discovery_sources"], ["sitemap"])
+
+    def test_pilot_rejects_missing_authorization_and_extended_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.toml"
+            command = ["pilot-crawl", "--config", str(path)]
+            with patch("marketing_web_analytics.cli.SiteSession") as session:
+                for source, flags in (
+                    ('[site]\nstart_url="https://example.com/"\n', []),
+                    ('[site]\nstart_url="http://example.com/"\n', ["--confirm-authorized"]),
+                    ('[site]\nstart_url="https://example.com/"\n[scope]\n'
+                     'additional_hosts=["blog.example.com"]\n', ["--confirm-authorized"]),
+                ):
+                    path.write_text(source, encoding="utf-8")
+                    self.assertEqual(main(command + flags), 2)
+                session.assert_not_called()
+            self.assertFalse((Path(directory) / "data").exists())
+
+    def test_pilot_reuses_policy_budgets_and_exports_report(self) -> None:
+        seen: list[str] = []
+
+        def hop(transport: HttpTransport, url: str, _types: frozenset[str],
+                _deadline: float) -> tuple:
+            seen.append(url)
+            self.assertLessEqual(transport.limits.max_pages, 25)
+            self.assertLessEqual(transport.limits.max_requests, 80)
+            self.assertLessEqual(transport.limits.max_total_response_bytes, 8 * 1024**2)
+            self.assertGreaterEqual(transport._delay, 1)
+            if url.endswith("/robots.txt"):
+                return 200, "text/plain", None, b"User-agent: *\nDisallow: /private\n", None
+            self.assertEqual(url, ROOT + "/")
+            return 200, "text/html", "utf-8", (
+                b'<title>Pilot</title><a href="/private">Blocked</a>'
+                b'<a href="https://other.example.com/">Outside</a>'
+            ), None
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            HttpTransport, "_run_hop", hop
+        ), patch("marketing_web_analytics.transport.sleep"):
+            path = Path(directory) / "config.toml"
+            path.write_text('[site]\nstart_url="https://example.com/"\n'
+                            '[crawler]\nmax_pages=10\n', encoding="utf-8")
+            self.assertEqual(main(["pilot-crawl", "--config", str(path),
+                                   "--confirm-authorized"]), 0)
+            output = Path(directory) / "data" / "output"
+            snapshots = list(output.glob("crawl-*.json"))
+            self.assertEqual(len(snapshots), 1)
+            graph = json.loads(snapshots[0].read_text(encoding="utf-8"))
+            self.assertEqual(graph["crawl"]["limits"]["max_pages"], 10)
+            self.assertEqual(graph["crawl"]["limits"]["max_requests"], 80)
+            self.assertEqual(graph["crawl"]["blocked_urls"], 1)
+            report = snapshots[0].with_suffix(".html").read_text(encoding="utf-8")
+            self.assertIn("Pilot", report)
+            self.assertEqual(seen, [ROOT + "/robots.txt", ROOT + "/"])
