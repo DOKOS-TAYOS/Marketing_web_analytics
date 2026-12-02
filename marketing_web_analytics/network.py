@@ -76,10 +76,7 @@ def _network_url(url: str) -> str:
     else:
         raise NetworkPolicyError("Literal IP addresses are not supported")
     for component in (parts.path, parts.query):
-        if not re.fullmatch(r"[A-Za-z0-9._~!    if not re.fullmatch(r"[A-Za-z0-9._~!$&'()*+,;=:@/%?-]*", parts.path + parts.query):
-        raise NetworkPolicyError("Unsupported URL characters")
-    if re.search(r"%(?![0-9a-fA-F]{2})", parts.path + parts.query):
-        raise NetworkPolicyError("Invalid percent escape")'()*+,;=:@/%?-]*", component):
+        if not re.fullmatch(r"[A-Za-z0-9._~!$&'()*+,;=:@/%?-]*", component):
             raise NetworkPolicyError("Unsupported URL characters")
         if re.search(r"%(?![0-9a-fA-F]{2})", component):
             raise NetworkPolicyError("Invalid percent escape")
