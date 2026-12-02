@@ -22,6 +22,7 @@ See [delivery plan](delivery-plan.md) for ordered blocks, dependencies and accep
 - [x] Isolate each HTTP hop in a time-bounded subprocess; terminate/reap blocked attempts (PR #6, integrated).
 - [x] Bound plaintext HTTP bytes including headers and chunk framing (PR #6, integrated).
 - [x] Add cancellation of active HTTP workers and cooperative HTML/XML parsing checkpoints (PR #9, integrated).
+- [x] Add shared accepted-document body budget and record usage (current PR; CI pending).
 - [ ] Verify hard crawl-wide CPU/time bounds, extended slow-peer coverage and process startup overhead; cooperative checkpoints are not hard CPU limits.
 - [x] Integrate per-origin robots policy and shared-budget sitemap discovery for explicitly admitted hosts (PR #10, integrated).
 - [x] Queue additional-origin sitemap declarations lazily, sharing cumulative sitemap and discovery budgets (current PR; CI pending).

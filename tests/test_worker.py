@@ -9,7 +9,7 @@ from unittest.mock import patch
 from marketing_web_analytics.config import CrawlLimits
 from marketing_web_analytics.network import NetworkPolicy, NetworkPolicyError
 from marketing_web_analytics.transport import (
-    AttemptDeadlineExceeded, CrawlCancelled, HttpTransport, TransportError,
+    AttemptDeadlineExceeded, CrawlCancelled, HttpTransport, ResponseBudgetExceeded, TransportError,
 )
 
 
@@ -105,3 +105,22 @@ class WorkerTests(unittest.TestCase):
                 timer.join()
         self.assertEqual(len(children), 1)
         self.assertIsNotNone(children[0].poll())
+
+    def test_total_accepted_body_budget_clamps_worker_and_stops(self) -> None:
+        transport = HttpTransport(NetworkPolicy(self.root), CrawlLimits(
+            max_response_bytes=2048, max_total_response_bytes=1500))
+        completed = subprocess.CompletedProcess([], 0, stdout=json.dumps(
+            {"result": [200, "text/html", "utf-8", "YWJj", None]}).encode())
+        with patch("marketing_web_analytics.transport.subprocess.run", return_value=completed) as run:
+            transport.get(self.root, allow=lambda url: True)
+        self.assertEqual(json.loads(run.call_args.kwargs["input"])["max_response_bytes"], 1500)
+        self.assertEqual(transport.body_bytes, 3)
+        with patch.object(transport, "_run_hop", return_value=(200, "text/html", None,
+                                                               b"x" * 1000, None)):
+            transport.get(self.root, allow=lambda url: True)
+        self.assertEqual(transport.body_bytes, 1003)
+        with patch.object(transport, "_run_hop") as hop:
+            with self.assertRaises(ResponseBudgetExceeded):
+                transport.get(self.root, allow=lambda url: True)
+            hop.assert_not_called()
+        self.assertEqual(transport.attempts, 2)

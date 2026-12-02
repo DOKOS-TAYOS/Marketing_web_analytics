@@ -11,7 +11,7 @@ from .html import parse_html
 from .site import SiteSession
 from .scope import Scope
 from .transport import (
-    CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, SessionDeadlineExceeded,
+    CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, ResponseBudgetExceeded, SessionDeadlineExceeded,
     ServerThrottled, TransportError,
 )
 
@@ -54,6 +54,7 @@ class CrawlResult:
     allowed_hosts: tuple[str, ...] = ()
     limits: CrawlLimits | None = None
     scope: Scope | None = None
+    body_bytes: int = 0
 
     def graph(self, crawl_id: str) -> dict:
         graph = build_graph(self.seed, crawl_id, self.pages, self.links,
@@ -79,6 +80,7 @@ class CrawlResult:
             "limits": asdict(self.limits) if self.limits is not None else None,
             "scope": asdict(self.scope) if self.scope is not None else None,
             "requests": self.requests,
+            "accepted_body_bytes": self.body_bytes,
             "page_attempts": len(self.acquisitions),
             "rejected_links": self.rejected_links,
             "omitted_links": self.omitted_links,
@@ -182,9 +184,10 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
             transport.check_deadline()
             response = session.get(url, media_types=_HTML_TYPES, on_redirect=trace.append)
         except (TransportError, ValueError) as exc:
-            if isinstance(exc, (CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded, ServerThrottled)):
+            if isinstance(exc, (CrawlCancelled, RequestBudgetExceeded, ResponseBudgetExceeded, SessionDeadlineExceeded, ServerThrottled)):
                 stop = ("cancelled" if isinstance(exc, CrawlCancelled) else
                         "request_budget" if isinstance(exc, RequestBudgetExceeded)
+                        else "response_byte_budget" if isinstance(exc, ResponseBudgetExceeded)
                         else "server_throttling" if isinstance(exc, ServerThrottled)
                         else "session_duration")
                 if not trace and transport.attempts == attempts_before:
@@ -265,4 +268,4 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                        omitted_urls, pending_count, transport.attempts,
                        stop or "frontier_exhausted",
                        len(blocked - pages.keys()), len(depth_limited - pages.keys()),
-                       tuple(sorted(policy.allowed_hosts)), limits, session.scope)
+                       tuple(sorted(policy.allowed_hosts)), limits, session.scope, transport.body_bytes)

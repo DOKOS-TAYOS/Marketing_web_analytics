@@ -26,6 +26,7 @@ class CrawlTests(unittest.TestCase):
         session.transport.policy = NetworkPolicy(ROOT)
         session.transport.limits = CrawlLimits(**limits)
         session.transport.attempts = 0
+        session.transport.body_bytes = 0
         session.robots = parse_robots(ROOT, b"User-agent: *\nDisallow: /private")
         session.may_fetch.side_effect = session.robots.allows
         session.in_scope.return_value = True

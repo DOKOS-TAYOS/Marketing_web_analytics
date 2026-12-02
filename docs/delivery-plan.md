@@ -35,3 +35,5 @@ Begin with scope/limit provenance and graph validation, improve bounded structur
 - Block 19: daily injectable collector and transactional SQLite storage implemented; actual credential onboarding and authenticated execution remain gated.
 - Block 20: exact URL association, fixed-date export and selected-page metrics implemented; interactive dates, query/trend inspection and arbitrary DB import remain.
 - Blocks 16, 18 and 21–24: remaining acceptance criteria stay open; no production readiness claimed.
+
+Subsequent consolidation (PR pending): cumulative sitemap refresh after newly acquired origin policies and global accepted-document body budget. Hard whole-crawl CPU/time bounds and controlled live validation remain open.

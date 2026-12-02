@@ -11,3 +11,5 @@ Every authorized HTTP hop runs in a short-lived Python subprocess under the rema
 Tests use synthetic HTTP response bytes and mocked sockets, plus actual child process startup and timeout tests without external websites. The stdlib HTTP parser handles message framing; this increment does not implement a custom HTTP protocol parser.
 
 Local socket-pair regressions also exercise incomplete header and body timeouts without external connections. Global throttling is latched at the transport, including robots bootstrap for additional hosts.
+
+A shared max_total_response_bytes budget (128 MiB default) counts accepted document bodies across robots, sitemaps and pages. The worker's individual body cap is clamped to the remaining allowance; fewer than 1024 bytes remaining prevents another attempt. The snapshot records accepted_body_bytes and the configured limit. This is a conservative processing/memory bound, not an aggregate wire-byte or hard CPU bound: rejected bodies, headers, TLS/TCP overhead and parser allocations are not counted.

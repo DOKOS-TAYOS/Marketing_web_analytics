@@ -35,6 +35,10 @@ class RequestBudgetExceeded(TransportError):
     """The session has exhausted its request attempt budget."""
 
 
+class ResponseBudgetExceeded(TransportError):
+    """The accepted-document byte budget cannot accommodate another response."""
+
+
 class SessionDeadlineExceeded(TransportError):
     """The session's elapsed-time budget has expired."""
 
@@ -176,6 +180,7 @@ class HttpTransport:
         self.policy = policy
         self.limits = limits
         self._attempts = 0
+        self._body_bytes = 0
         self._last_start: float | None = None
         self._session_deadline: float | None = None
         self._delay = limits.download_delay
@@ -185,6 +190,14 @@ class HttpTransport:
     @property
     def attempts(self) -> int:
         return self._attempts
+
+    @property
+    def body_bytes(self) -> int:
+        return self._body_bytes
+
+    @property
+    def remaining_body_bytes(self) -> int:
+        return self.limits.max_total_response_bytes - self._body_bytes
 
     def require_delay(self, seconds: float) -> None:
         """Only increase pacing, never weaken the configured minimum."""
@@ -203,6 +216,8 @@ class HttpTransport:
             raise ServerThrottled("HTTP session stopped after server throttling")
         if self._cancellation is not None and self._cancellation.is_set():
             raise CrawlCancelled("Crawl cancelled")
+        if self.remaining_body_bytes < 1024:
+            raise ResponseBudgetExceeded("Accepted document byte budget exhausted")
         if self._attempts >= self.limits.max_requests:
             raise RequestBudgetExceeded("HTTP request budget exhausted")
         now = monotonic()
@@ -230,17 +245,26 @@ class HttpTransport:
         self, url: str, media_types: frozenset[str]
     ) -> tuple[int, str | None, str | None, bytes | None, str | None]:
         deadline = self._begin_attempt()
-        return self._run_hop(url, media_types, deadline)
+        result = self._run_hop(url, media_types, deadline)
+        body = result[3]
+        if body is not None:
+            if len(body) > self.remaining_body_bytes:
+                raise ResponseBudgetExceeded("Accepted document byte budget exceeded")
+            self._body_bytes += len(body)
+        return result
 
     def _run_hop(
         self, url: str, media_types: frozenset[str], deadline: float,
     ) -> tuple[int, str | None, str | None, bytes | None, str | None]:
         """Run one authorized hop in a child that can be killed on timeout."""
+        body_limit = min(self.limits.max_response_bytes, self.remaining_body_bytes)
+        if body_limit < 1024:
+            raise ResponseBudgetExceeded("Accepted document byte budget exhausted")
         payload = json.dumps({
             "seed": self.policy.start_url, "url": url,
             "additional_hosts": self.policy.additional_hosts,
             "media_types": sorted(media_types),
-            "max_response_bytes": self.limits.max_response_bytes,
+            "max_response_bytes": body_limit,
             "timeout_seconds": self.limits.timeout_seconds,
         }).encode("utf-8")
         remaining = deadline - monotonic()
@@ -274,10 +298,10 @@ class HttpTransport:
                    for value in (media_type, charset, encoded, location)):
                 raise TransportError("Invalid HTTP worker metadata")
             if encoded is not None:
-                if len(encoded) > 4 * ((self.limits.max_response_bytes + 2) // 3):
+                if len(encoded) > 4 * ((body_limit + 2) // 3):
                     raise TransportError("HTTP worker body exceeds limit")
                 body = base64.b64decode(encoded, validate=True)
-                if len(body) > self.limits.max_response_bytes:
+                if len(body) > body_limit:
                     raise TransportError("HTTP worker body exceeds limit")
             else:
                 body = None
