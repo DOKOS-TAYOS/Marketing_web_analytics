@@ -17,7 +17,8 @@ This is the maintained development checklist. Update it in each implementation P
 - [x] Implement origin-bound site session, crawl-delay pacing, cooperative session duration and bounded sitemap traversal (PR #5, integrated).
 - [ ] Review robots matching edge cases against RFC 9309; handle unsupported cases conservatively, crawl-delay and rate directives in execution.
 - [x] Isolate each HTTP hop in a time-bounded subprocess; terminate/reap blocked attempts (current PR; CI pending).
-- [ ] Bound wire bytes including headers/chunk framing; add hard crawl-level deadline/cancellation and real synthetic slow-peer coverage; verify process overhead and cleanup.
+- [x] Bound plaintext HTTP bytes including headers and chunk framing (current PR; CI pending).
+- [ ] Add hard crawl-level deadline/cancellation and real synthetic slow-peer coverage; verify process overhead and cleanup.
 - [ ] Integrate robots policy per origin, sitemap discovery/queue with caps, cycles, errors and coverage; no external host fetch.
 - [ ] Build deterministic crawl frontier, request/page/depth/discovery/link budgets, deduplication and error accounting.
 - [ ] Model requested/final/canonical URLs and redirect provenance; separate sitemap discoveries and real hyperlink edges; preserve query semantics.

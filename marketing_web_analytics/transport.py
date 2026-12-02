@@ -3,13 +3,16 @@
 import base64
 import binascii
 import http.client
+import io
 import json
 import math
+import socket
 import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from time import monotonic, sleep
+from typing import BinaryIO
 from urllib.parse import urlsplit
 
 from .config import CrawlLimits
@@ -58,6 +61,57 @@ class Response:
     charset: str | None
     body: bytes | None
     redirects: tuple[Redirect, ...]
+
+
+class _LimitedReader(io.RawIOBase):
+    """Count plaintext HTTP bytes before http.client parses message framing."""
+
+    def __init__(self, source: BinaryIO, limit: int) -> None:
+        super().__init__()
+        self._source = source
+        self._remaining = limit
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: bytearray) -> int:
+        if self.closed:
+            raise ValueError("Read from closed HTTP stream")
+        view = memoryview(buffer)
+        count = self._source.readinto(view[:self._remaining + 1])
+        if count is None:
+            raise TransportError("Unexpected nonblocking HTTP stream")
+        if count > self._remaining:
+            raise TransportError("HTTP byte budget exceeded")
+        self._remaining -= count
+        return count
+
+    def close(self) -> None:
+        if not self.closed:
+            try:
+                self._source.close()
+            finally:
+                super().close()
+
+
+class _LimitedSocket:
+    """Only the socket operations needed by the standard HTTP parser."""
+
+    def __init__(self, stream: socket.socket, limit: int) -> None:
+        self._stream = stream
+        self._limit = limit
+
+    def sendall(self, data: bytes) -> None:
+        self._stream.sendall(data)
+
+    def makefile(self, mode: str) -> BinaryIO:
+        if mode != "rb":
+            raise ValueError("Unsupported HTTP stream mode")
+        raw = self._stream.makefile("rb", buffering=0)
+        return io.BufferedReader(_LimitedReader(raw, self._limit))
+
+    def close(self) -> None:
+        self._stream.close()
 
 
 def _request_target(url: str) -> str:
@@ -207,6 +261,9 @@ class HttpTransport:
                 body = None
         except (KeyError, TypeError, json.JSONDecodeError, UnicodeError, binascii.Error) as exc:
             raise TransportError("Invalid HTTP worker response") from exc
+        if monotonic() >= deadline:
+            self.check_deadline()
+            raise AttemptDeadlineExceeded("HTTP attempt deadline exceeded")
         return status, media_type, charset, body, location
 
     def _fetch_once(
@@ -222,7 +279,11 @@ class HttpTransport:
         connection.auto_open = False
         response = None
         try:
-            connection.sock = self.policy.connect(url, self.limits.timeout_seconds)
+            stream = self.policy.connect(url, self.limits.timeout_seconds)
+            # Include HTTP headers and chunk framing, not just decoded body bytes.
+            connection.sock = _LimitedSocket(
+                stream, 8 * self.limits.max_response_bytes + 256 * 1024,
+            )
             if monotonic() >= deadline:
                 raise TransportError("HTTP connection deadline exceeded")
             connection.request(
