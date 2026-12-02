@@ -28,7 +28,8 @@ This is the maintained development checklist. Update it in each implementation P
 - [x] Record successful redirect chains and separate sitemap discoveries from hyperlink edges in the draft graph (PR #7, integrated).
 - [x] Preserve observed redirect hops on failed page acquisitions, add node discovery sources and detailed coverage, and export complete snapshots atomically (PR #8, integrated).
 - [x] Preserve sitemap acquisition and partial redirect provenance (PR #10, integrated).
-- [ ] Final graph schema and import validation.
+- [x] Implement bounded structural graph v1 import validation (current PR; CI pending).
+- [ ] Stabilize final graph schema and validate optional crawl diagnostics.
 - [x] Support explicit hosts, route exclusions and query-variant exclusion without URL rewriting; extend graph contract (PR #10, integrated).
 - [x] Reject ambiguous path traversal without rewriting URL identity and stop globally on secondary robots throttling (current PR; CI pending).
 - [ ] Complete scope edge-case review and configuration provenance.
@@ -40,7 +41,7 @@ This is the maintained development checklist. Update it in each implementation P
 Phase exit: reproducible bounded native crawl, truthful coverage/errors and versioned graph; no production claim before security review and tests.
 
 ## Phase 2: offline structural viewer
-- [ ] Define validated graph import and schema compatibility.
+- [x] Define bounded validated structural graph import and legacy v1 compatibility (current PR; CI pending).
 - [ ] Self-contained HTML file usable offline in Chromium via file://, with locally bundled assets and license notices if required.
 - [ ] Search, selection, directed links, filters, depth, metadata, coverage and error inspection; no inferred hierarchy masquerading as links.
 - [ ] ES/EN interface, safe rendering of untrusted website text and URLs, performance caps and browser tests.

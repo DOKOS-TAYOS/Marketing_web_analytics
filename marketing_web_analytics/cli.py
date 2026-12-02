@@ -9,6 +9,7 @@ from uuid import uuid4
 from .config import Config, load_config
 from .crawl import crawl_pages
 from .site import SiteSession
+from .snapshot import load_snapshot
 from .transport import CrawlCancelled, TransportError
 
 
@@ -41,9 +42,15 @@ def main(argv: list[str] | None = None) -> int:
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("--config", type=Path, default=Path("config.toml"))
+    validate = commands.add_parser("validate-graph", help="Validate a local JSON graph")
+    validate.add_argument("graph", type=Path)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
+        if args.command == "validate-graph":
+            graph = load_snapshot(args.graph)
+            _LOG.info("Graph valid: %d nodes, %d edges", len(graph["nodes"]), len(graph["edges"]))
+            return 0
         config = load_config(args.config)
         if args.command == "check-config":
             _LOG.info("Configuration valid; no network access performed")
