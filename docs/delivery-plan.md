@@ -27,3 +27,11 @@ Baseline: main at 1bea41f; PRs 1–11 merged and push CI passed. This plan compl
 ## Current round
 
 Begin with scope/limit provenance and graph validation, improve bounded structural overview and establish the independent Search Console data foundation. Full hard processing bounds, controlled live tests, OAuth onboarding and external adapter verification remain explicit release gates. Continue subsequent increments from the latest verified main.
+
+## Implementation in this increment
+
+- Block 15: scope and limit provenance recorded in snapshots; additional-origin sitemap discovery and hard processing bounds remain.
+- Block 17: global depth distribution implemented without a global force layout.
+- Block 19: daily injectable collector and transactional SQLite storage implemented; actual credential onboarding and authenticated execution remain gated.
+- Block 20: exact URL association, fixed-date export and selected-page metrics implemented; interactive dates, query/trend inspection and arbitrary DB import remain.
+- Blocks 16, 18 and 21–24: remaining acceptance criteria stay open; no production readiness claimed.

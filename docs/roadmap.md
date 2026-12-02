@@ -34,7 +34,8 @@ See [delivery plan](delivery-plan.md) for ordered blocks, dependencies and accep
 - [ ] Stabilize final graph schema and validate optional crawl diagnostics.
 - [x] Support explicit hosts, route exclusions and query-variant exclusion without URL rewriting; extend graph contract (PR #10, integrated).
 - [x] Reject ambiguous path traversal without rewriting URL identity and stop globally on secondary robots throttling (PR #11, integrated).
-- [ ] Complete scope edge-case review and configuration provenance.
+- [x] Record scope and configured budgets in complete crawl snapshots (current PR; CI pending).
+- [ ] Complete scope edge-case review.
 - [x] Implement offline configuration CLI and internal crawl orchestration with unique atomic outputs, logs and exit codes (PR #10, integrated).
 - [ ] Enable live CLI only after safety validation and finalize interruption behavior.
 - [x] Add synthetic full-pipeline integration tests for multiple origins, scope, robots and export (PR #10, integrated).
@@ -48,6 +49,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Add real Chromium file:// smoke test in Linux CI (PR #11, integrated).
 - [ ] Verify full browser interactions and asset/licensing requirements.
 - [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (PR #11, integrated).
+- [x] Add bounded global depth distribution and filter navigation (current PR; CI pending).
 - [ ] Evaluate global graph layout and remaining inspection features.
 - [x] Implement initial ES/EN interface, inert data embedding and render caps (PR #11, integrated).
 - [ ] Browser tests, accessibility review and larger-data performance validation.
@@ -58,13 +60,15 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Implement injectable daily final web page/query collector with bounded pagination and coverage (current PR; CI pending).
 - [ ] Implement date-range collection, quota/retry and live authorized validation.
 - [x] Implement SQLite v1 daily atomic replacement and missing-vs-zero semantics (current PR; CI pending).
-- [ ] Preserve property and aggregation provenance; normalize joins conservatively; synthetic API/DB tests.
+- [x] Preserve property and fixed aggregation provenance; exact raw URL joins and synthetic API/DB tests (current PR; CI pending).
+- [ ] Validate live collection and property selection.
 
 ## Phase 4: analytics viewer
-- [ ] Export interoperable local analytics data without mandatory server; safe SQLite/JSON loading and graph association.
+- [x] Embed application-produced SQLite page summaries in offline HTML with exact graph association and unmatched sample (current PR; CI pending).
+- [ ] Harden arbitrary external database import and interoperable export.
 - [ ] Date filters, page/query metrics, trends, coverage and unmatched records.
 - [x] Compute query-visible page CTR and impression-weighted position in local store (current PR; CI pending).
-- [ ] Expose metrics in viewer without mixing incompatible aggregations.
+- [x] Expose selected-page query-visible metrics, coverage and missing data in viewer (current PR; CI pending).
 - [ ] Validate offline operation, metric correctness, localization and larger datasets.
 
 ## Phase 5: explainable opportunities

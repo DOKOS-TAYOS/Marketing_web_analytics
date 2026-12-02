@@ -6,6 +6,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from .gsc import SearchDay, parse_row, validate_property
+from .snapshot import validate_snapshot
 
 
 _SCHEMA = """
@@ -106,3 +107,23 @@ def summarize_pages(path: Path, property_id: str, start: date, end: date) -> dic
                 {"day": day, "status": status, "row_count": count}
                 for day, status, count in coverage],
             "requested_days": (end-start).days+1, "pages": pages}
+
+def associate_pages(graph: dict, summary: dict) -> dict:
+    """Match exact raw page URL identities; never infer canonical equivalence."""
+    graph = validate_snapshot(graph)
+    nodes = {node["url"]: node["id"] for node in graph["nodes"]}
+    matched = {}
+    unmatched = []
+    for row in summary["pages"]:
+        for key in ("clicks", "impressions"):
+            if type(row[key]) is not int or not 0 <= row[key] <= 2**53 - 1:
+                raise ValueError("Analytics count outside safe display range")
+        node = nodes.get(row["page"])
+        if node is None:
+            unmatched.append(row)
+        else:
+            matched[node] = {key: row[key] for key in ("clicks", "impressions", "ctr", "position")}
+    return {**{key: summary[key] for key in ("property", "start", "end", "search_type",
+                "aggregation", "dimensions", "data_state", "coverage", "requested_days")},
+            "matched": matched, "unmatched_count": len(unmatched),
+            "unmatched_sample": unmatched[:100]}

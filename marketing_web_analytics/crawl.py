@@ -4,10 +4,12 @@ from collections import deque
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from .config import CrawlLimits
 from .discovery import SitemapDiscovery, discover_sitemaps
 from .graph import Page, build_graph, write_snapshot
 from .html import parse_html
 from .site import SiteSession
+from .scope import Scope
 from .transport import (
     CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, SessionDeadlineExceeded,
     ServerThrottled, TransportError,
@@ -50,6 +52,8 @@ class CrawlResult:
     blocked_urls: int = 0
     depth_limited_urls: int = 0
     allowed_hosts: tuple[str, ...] = ()
+    limits: CrawlLimits | None = None
+    scope: Scope | None = None
 
     def graph(self, crawl_id: str) -> dict:
         graph = build_graph(self.seed, crawl_id, self.pages, self.links,
@@ -72,6 +76,8 @@ class CrawlResult:
             node["discovery_sources"] = sorted(sources.get(node["url"], ()))
         graph["crawl"] = {
             "stop_reason": self.stop_reason,
+            "limits": asdict(self.limits) if self.limits is not None else None,
+            "scope": asdict(self.scope) if self.scope is not None else None,
             "requests": self.requests,
             "page_attempts": len(self.acquisitions),
             "rejected_links": self.rejected_links,
@@ -234,4 +240,4 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                        omitted_urls, pending_count, transport.attempts,
                        stop or "frontier_exhausted",
                        len(blocked - pages.keys()), len(depth_limited - pages.keys()),
-                       tuple(sorted(policy.allowed_hosts)))
+                       tuple(sorted(policy.allowed_hosts)), limits, session.scope)

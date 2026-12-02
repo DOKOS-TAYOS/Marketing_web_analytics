@@ -4,7 +4,9 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import Mock
 
-from marketing_web_analytics.analytics import store_day, summarize_pages
+from marketing_web_analytics.analytics import associate_pages, store_day, summarize_pages
+from marketing_web_analytics.graph import Page, build_graph
+from marketing_web_analytics.viewer import render_viewer
 from marketing_web_analytics.gsc import collect_day, SearchDay, SearchRow
 
 
@@ -77,3 +79,17 @@ class AnalyticsTests(unittest.TestCase):
             self.assertIsNone(summary["pages"][0]["position"])
             self.assertEqual(len(summary["coverage"]), 1)
             self.assertEqual(summarize_pages(path, "sc-domain:other.example", DAY, DAY)["pages"], [])
+
+    def test_exact_join_and_unmatched_rows(self) -> None:
+        graph = build_graph(PAGE, "fixture", [Page(PAGE, 200)], [(PAGE, PAGE+"missing")])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "data.sqlite"
+            store_day(path, SearchDay(PROPERTY, DAY, (SearchRow(PAGE, "a", 1, 2, 4),
+                SearchRow(PAGE+"?x=1", "b", 0, 3, 5)), 1, "visible_exhausted"))
+            summary = summarize_pages(path, PROPERTY, DAY, DAY)
+            result = associate_pages(graph, summary)
+            self.assertEqual(len(result["matched"]), 1)
+            self.assertEqual(result["unmatched_count"], 1)
+            self.assertEqual(result["unmatched_sample"][0]["page"], PAGE+"?x=1")
+            document = render_viewer(graph, summary=summary)
+            self.assertIn('"unmatched_count":1', document)
