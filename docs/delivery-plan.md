@@ -24,18 +24,20 @@ Baseline: main at 1bea41f; PRs 1–11 merged and push CI passed. This plan compl
 - Search Console final data is not a census: retain per-day collection status, do not impute zeros for absent rows, never combine incompatible aggregates. Distinguish query-visible metrics from total property traffic.
 - Do not infer completion percentages from line counts. A block can be implemented and still await validation.
 
-## Current round
+## Progress at verified baseline 231ee30
 
-Begin with scope/limit provenance and graph validation, improve bounded structural overview and establish the independent Search Console data foundation. Full hard processing bounds, controlled live tests, OAuth onboarding and external adapter verification remain explicit release gates. Continue subsequent increments from the latest verified main.
+- PR #12: crawl scope/limit provenance, structural overview, daily Search Console collector, transactional SQLite and exact page association.
+- PR #13: cumulative sitemap discovery and accepted-document budget.
+- PR #14: bounded interactive analytics, date filters, query drilldown, daily observations and Chromium interaction tests.
+- Current increment: optional desktop OAuth, sequential range collection and daily checkpointing; synthetic CI pending. No real credentials or authorized property used.
 
-## Implementation in this increment
+## Remaining acceptance work
 
-- Block 15: scope and limit provenance recorded in snapshots; additional-origin sitemap discovery and hard processing bounds remain.
-- Block 17: global depth distribution implemented without a global force layout.
-- Block 19: daily injectable collector and transactional SQLite storage implemented; actual credential onboarding and authenticated execution remain gated.
-- Block 20: exact URL association, fixed-date export and selected-page metrics implemented; interactive dates, query/trend inspection and arbitrary DB import remain.
-- Blocks 16, 18 and 21–24: remaining acceptance criteria stay open; no production readiness claimed.
+| Block | Remaining work |
+| --- | --- |
+| 15–16 | Hard crawl-wide processing limits, extended slow-peer and scope/robots tests, performance measurements, controlled authorized live smoke and CLI release. |
+| 17–18 | Evaluate global layout, larger inputs, manual accessibility, keyboard/assistive technology and assets/licensing. |
+| 19–20 | Install/test optional auth libraries, real authorized property validation, credential policy for scheduling, external DB import hardening and large-data checks. |
+| 21–24 | Explainable opportunities, verify CrawlSEO upstream and compatibility/license, scheduling/packaging, cross-platform installation and release consolidation. |
 
-Subsequent consolidation (PR pending): cumulative sitemap refresh after newly acquired origin policies and global accepted-document body budget. Hard whole-crawl CPU/time bounds and controlled live validation remain open.
-
-Interactive analytics increment: optional bounded detailed rows, local date filtering, query drilldown, daily observations and real Chromium interaction regressions. The crawler remains release-gated. Larger-dataset benchmarks, manual accessibility, OAuth onboarding, and release gates are not yet closed.
+Proceed with offline work independently; do not enable gated live crawling or claim production readiness without evidence. The license requires confirmation before distribution.

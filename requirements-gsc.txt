@@ -1,0 +1,2 @@
+# Optional desktop Search Console authentication; not needed by offline workflows.
+google-auth-oauthlib==1.5.0
