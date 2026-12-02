@@ -10,7 +10,7 @@ from .html import parse_html
 from .site import SiteSession
 from .transport import (
     CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, SessionDeadlineExceeded,
-    TransportError,
+    ServerThrottled, TransportError,
 )
 
 
@@ -153,9 +153,10 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
             transport.check_deadline()
             response = session.get(url, media_types=_HTML_TYPES, on_redirect=trace.append)
         except (TransportError, ValueError) as exc:
-            if isinstance(exc, (CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded)):
+            if isinstance(exc, (CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded, ServerThrottled)):
                 stop = ("cancelled" if isinstance(exc, CrawlCancelled) else
                         "request_budget" if isinstance(exc, RequestBudgetExceeded)
+                        else "server_throttling" if isinstance(exc, ServerThrottled)
                         else "session_duration")
                 if not trace and transport.attempts == attempts_before:
                     pending.appendleft((url, depth))

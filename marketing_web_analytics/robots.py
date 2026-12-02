@@ -97,11 +97,17 @@ class RobotsPolicy:
         matches = [rule for rule in self.rules if _matches(rule.pattern, target)]
         if not matches:
             return True
-        longest = max(len(rule.pattern) for rule in matches)
-        # Equivalent rules prefer Allow; ambiguous equal-length overlaps deny.
-        strongest = [rule for rule in matches if len(rule.pattern) == longest]
-        allowed = {rule.pattern for rule in strongest if rule.allow}
-        return all(rule.allow or rule.pattern in allowed for rule in strongest)
+        # Do not let a percent-encoded Allow outrank a Disallow solely because
+        # of its textual representation. Require permission under both measures.
+        def permits(length: Callable[[str], int]) -> bool:
+            longest = max(length(rule.pattern) for rule in matches)
+            strongest = [rule for rule in matches if length(rule.pattern) == longest]
+            allowed = {rule.pattern for rule in strongest if rule.allow}
+            return all(rule.allow or rule.pattern in allowed for rule in strongest)
+
+        return permits(len) and permits(
+            lambda pattern: len(re.sub(r"%[0-9A-F]{2}", "x", pattern))
+        )
 
 
 def parse_robots(origin: str, body: bytes, *,

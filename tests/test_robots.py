@@ -103,3 +103,7 @@ Sitemap: https://example.com/sitemap.xml
                               b"Sitemap: https://example.com/sitemap.xml\nDisallow: /two\n")
         self.assertFalse(policy.allows(ROOT + "/one"))
         self.assertFalse(policy.allows(ROOT + "/two"))
+
+    def test_encoded_allow_does_not_override_longer_octet_rule(self) -> None:
+        policy = parse_robots(ROOT, "User-agent: *\nDisallow: /café/priv\nAllow: /café/*\n".encode())
+        self.assertFalse(policy.allows(ROOT + "/caf%C3%A9/private"))

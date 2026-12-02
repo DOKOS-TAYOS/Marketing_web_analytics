@@ -27,7 +27,9 @@ def run_crawl(config: Config, cancellation: Event | None = None) -> int:
               crawl_id, result.requests, len(result.acquisitions), result.stop_reason)
     if result.stop_reason == "cancelled":
         return 130
-    return 0 if result.stop_reason == "frontier_exhausted" else 1
+    incomplete = (result.omitted_links or result.omitted_urls or result.sitemap.omitted
+                  or result.sitemap.errors or any(item.error for item in result.acquisitions))
+    return 0 if result.stop_reason == "frontier_exhausted" and not incomplete else 1
 
 
 def main(argv: list[str] | None = None) -> int:

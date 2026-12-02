@@ -15,25 +15,26 @@ This is the maintained development checklist. Update it in each implementation P
 - [x] Implement conservative robots rules and origin-bound acquisition; parse bounded uncompressed XML sitemaps/indexes (PR #4).
 - [x] Verify robots and sitemap regression suite on Linux/Windows; integrate PR #4.
 - [x] Implement origin-bound site session, crawl-delay pacing, cooperative session duration and bounded sitemap traversal (PR #5, integrated).
-- [x] Review robots matching against RFC 9309, add conservative overlap handling and parser checkpoints; unsupported request-rate still fails closed (current PR; CI pending).
+- [x] Review robots matching against RFC 9309, add conservative overlap handling and parser checkpoints; unsupported request-rate still fails closed (PR #10, integrated).
 - [ ] Full protocol compatibility review, including octet specificity and redirected robots resources.
 - [x] Isolate each HTTP hop in a time-bounded subprocess; terminate/reap blocked attempts (PR #6, integrated).
 - [x] Bound plaintext HTTP bytes including headers and chunk framing (PR #6, integrated).
 - [x] Add cancellation of active HTTP workers and cooperative HTML/XML parsing checkpoints (PR #9, integrated).
 - [ ] Verify hard crawl-wide CPU/time bounds, slow-peer coverage and process startup overhead; cooperative checkpoints are not hard CPU limits.
-- [x] Integrate per-origin robots policy and shared-budget sitemap discovery for explicitly admitted hosts (current PR; CI pending).
+- [x] Integrate per-origin robots policy and shared-budget sitemap discovery for explicitly admitted hosts (PR #10, integrated).
 - [ ] Queue sitemap declarations from additional origins discovered during page exploration.
 - [x] Implement internal deterministic page frontier with page/depth/discovery/link budgets, deduplication and basic error accounting (PR #7, integrated).
 - [ ] Verify frontier regressions, CPU/cancellation and coverage semantics; integrate live CLI only after safety gates.
 - [x] Record successful redirect chains and separate sitemap discoveries from hyperlink edges in the draft graph (PR #7, integrated).
 - [x] Preserve observed redirect hops on failed page acquisitions, add node discovery sources and detailed coverage, and export complete snapshots atomically (PR #8, integrated).
-- [x] Preserve sitemap acquisition and partial redirect provenance (current PR; CI pending).
+- [x] Preserve sitemap acquisition and partial redirect provenance (PR #10, integrated).
 - [ ] Final graph schema and import validation.
-- [x] Support explicit hosts, route exclusions and query-variant exclusion without URL rewriting; extend graph contract (current PR; CI pending).
-- [ ] Review scope edge cases and add configuration provenance to snapshots.
-- [x] Implement offline configuration CLI and internal crawl orchestration with unique atomic outputs, logs and exit codes (current PR; CI pending).
+- [x] Support explicit hosts, route exclusions and query-variant exclusion without URL rewriting; extend graph contract (PR #10, integrated).
+- [x] Reject ambiguous path traversal without rewriting URL identity and stop globally on secondary robots throttling (current PR; CI pending).
+- [ ] Complete scope edge-case review and configuration provenance.
+- [x] Implement offline configuration CLI and internal crawl orchestration with unique atomic outputs, logs and exit codes (PR #10, integrated).
 - [ ] Enable live CLI only after safety validation and finalize interruption behavior.
-- [x] Add synthetic full-pipeline integration tests for multiple origins, scope, robots and export (current PR; CI pending).
+- [x] Add synthetic full-pipeline integration tests for multiple origins, scope, robots and export (PR #10, integrated).
 - [ ] Complete security regressions and authorized controlled end-to-end smoke test only after security gates pass.
 
 Phase exit: reproducible bounded native crawl, truthful coverage/errors and versioned graph; no production claim before security review and tests.
@@ -78,4 +79,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #9 are merged; all three PR #9 CI jobs passed. The current increment extends robots, sitemap provenance, scope and CLI foundations; CI is pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
+PRs #1 through #10 are merged; CI on main passed. The current consolidation increment fixes throttling, path admission and incomplete-run exit codes; CI pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.

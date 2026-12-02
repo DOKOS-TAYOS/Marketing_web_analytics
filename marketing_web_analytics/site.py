@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from .config import Config
 from .robots import RobotsError, RobotsPolicy, load_robots
-from .transport import HttpTransport, Redirect, Response, RequestDenied, TransportError
+from .transport import HttpTransport, Redirect, Response, RequestDenied, ServerThrottled
 
 
 def _origin(url: str) -> str:
@@ -51,6 +51,8 @@ class SiteSession:
                 policy = load_robots(self.transport, url)
             except RobotsError:
                 self._unavailable.add(origin)
+                if self.transport.server_throttled:
+                    raise ServerThrottled("Robots acquisition was throttled")
                 return False
             self._policies[origin] = policy
             if policy.crawl_delay is not None:
@@ -62,8 +64,8 @@ class SiteSession:
         self, url: str, *, media_types: frozenset[str],
         on_redirect: Callable[[Redirect], None] | None = None,
     ) -> Response:
-        if self._stopped:
-            raise TransportError("Site session stopped after server throttling")
+        if self.stopped:
+            raise ServerThrottled("Site session stopped after server throttling")
         target = self.transport.policy.validate_url(url)
         if not self._authorize(target):
             raise RequestDenied("URL outside scope or denied by robots.txt")
@@ -77,4 +79,4 @@ class SiteSession:
 
     @property
     def stopped(self) -> bool:
-        return self._stopped
+        return self._stopped or self.transport.server_throttled

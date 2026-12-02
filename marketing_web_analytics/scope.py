@@ -50,6 +50,12 @@ class Scope:
         if target.scheme != urlsplit(policy.start_url).scheme:
             return False
         path = target.path
+        # Reject ambiguous path traversal even without optional route filters.
+        if re.search(r"%(?:2f|5c|25|00)", path, re.IGNORECASE):
+            return False
+        dot_path = re.sub(r"%2e", ".", path, flags=re.IGNORECASE)
+        if any(part in (".", "..") for part in dot_path.split("/")):
+            return False
         if self.include_paths or self.exclude_paths:
             # Encoded or ambiguous routes cannot safely be classified across servers.
             if "%" in path or ";" in path or "//" in path or any(
