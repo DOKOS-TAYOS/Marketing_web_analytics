@@ -52,7 +52,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [ ] Extended keyboard/assistive-technology and asset/licensing verification.
 - [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (PR #11, integrated).
 - [x] Add bounded global depth distribution and filter navigation (PR #12, integrated).
-- [x] Add bounded global directed graph sample with real edges and explicit truncation (current PR; CI pending).
+- [x] Add bounded global directed graph sample with real edges and explicit truncation (PR #16, integrated).
 - [ ] Evaluate large-graph layout only if the pilot demonstrates a need.
 - [x] Implement initial ES/EN interface, inert data embedding and render caps (PR #11, integrated).
 - [ ] Broader accessibility review and larger-data performance validation.
@@ -60,7 +60,8 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 ## Phase 3: Search Console and SQLite
 - [x] Verify current Google Search Analytics query, pagination, data limits and read-only scope; document credential boundary (PR #12, integrated).
 - [x] Implement optional desktop read-only OAuth with ephemeral tokens and bounded API responses (PR #15, integrated).
-- [ ] Validate real consent, optional dependency installation, property authorization and secure unattended credential policy.
+- [x] Add real optional-library installation and constructor/signature checks without authorization (current PR; CI pending).
+- [ ] Validate real consent, property authorization and secure unattended credential policy.
 - [x] Implement injectable daily final web page/query collector with bounded pagination and coverage (PR #12, integrated).
 - [x] Implement bounded sequential date-range collection, daily checkpoints and stop-on-quota policy (PR #15, integrated).
 - [ ] Validate live collection; evaluate quota-aware retry and scheduled incremental refresh.
@@ -77,9 +78,10 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [ ] Validate offline operation, metric correctness, localization and larger datasets.
 
 ## Phase 5: explainable opportunities
-- [x] Define initial explicit structural and query-visible CTR review signals (current PR; CI pending).
-- [x] Surface bounded review signals in the offline viewer with evidence and category filter (current PR; CI pending).
-- [x] Add offline demo and partial-coverage regression (current PR; CI pending).
+- [x] Define initial explicit structural and query-visible CTR review signals (PR #16, integrated).
+- [x] Surface bounded review signals in the offline viewer with evidence and category filter (PR #16, integrated).
+- [x] Add offline demo and partial-coverage regression (PR #16, integrated).
+- [x] Add actual Chromium demo graph, review filter and navigation checks (current PR; CI pending).
 - [ ] Evaluate signal usefulness on an authorized pilot; adjust thresholds only from evidence.
 
 ## Phase 6: optional CrawlSEO adapter
@@ -89,7 +91,8 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Phase 7: automation and distribution
 - [ ] Local weekly refresh, safe scheduling and incremental collection with explicit configuration.
-- [ ] Packaging, installation and upgrade instructions, retention and credential hygiene.
+- [x] Add local development package, CLI entry point, bundled template and installed-package smoke checks (current PR; CI pending).
+- [ ] Distribution, upgrade, retention and credential hygiene.
 - [ ] Validate Windows/Linux x64; evaluate Linux ARM64 separately before claiming support.
 
 ## Phase 8: consolidation
@@ -99,4 +102,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #15 are merged; all three PR #15 CI jobs including Chromium passed. The current increment prioritizes a usable offline product path, a bounded global graph and explainable signals. Live crawler remains gated; desktop Search Console remains experimental. See delivery-plan.md for pilot-first sequencing.
+PRs #1 through #16 are merged; all three PR #16 CI jobs including Chromium passed. This increment verifies the installable development package, complete demo in Chromium and actual optional dependency contracts. CI pending. Real acquisition requires the controlled pilot described in pilot.md; the live crawler remains gated.

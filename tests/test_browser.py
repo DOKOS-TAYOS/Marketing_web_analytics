@@ -10,6 +10,7 @@ from pathlib import Path
 
 from marketing_web_analytics.analytics import store_day, summarize_pages
 from marketing_web_analytics.graph import Page, build_graph
+from marketing_web_analytics.demo import create_demo
 from marketing_web_analytics.gsc import SearchDay, SearchRow
 from marketing_web_analytics.viewer import _hash, render_viewer
 
@@ -97,3 +98,33 @@ class BrowserTests(unittest.TestCase):
         document = document.replace("</body>", "<script>" + script + "</script></body>", 1)
         output = self.dump_dom(document)
         self.assertIn('<p id="browser-test-result">PASS</p>', output[-3000:])
+
+    def test_complete_demo_global_graph_and_review_signals(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = create_demo(Path(directory) / "demo")
+            document = path.read_text(encoding="utf-8")
+        script = """
+(() => {
+ const e=id=>document.getElementById(id);
+ const check=(condition,message)=>{if(!condition)throw Error(message);};
+ const result=document.createElement("p");result.id="demo-browser-test";
+ try {
+  check(e("global-map").querySelectorAll("circle").length===6,"global nodes");
+  check(e("global-map").querySelectorAll('path[marker-end]').length===4,"actual edges");
+  check(e("signal-list").children.length===3,"three review signals");
+  e("signal-kind").value="review_ctr";
+  e("signal-kind").dispatchEvent(new Event("change"));
+  check(e("signal-list").children.length===1,"signal filter");
+  e("signal-list").querySelector("button").click();
+  check(e("detail").textContent.includes("Title: Products"),"signal navigation");
+  check(e("metrics").textContent.includes("0.86%"),"weighted demo CTR");
+  check(e("global-map").querySelectorAll('circle[data-active="true"]').length===1,"graph selection");
+  result.textContent="PASS";
+ }catch(error){result.textContent="FAIL: "+error.message;}
+ document.body.append(result);
+})();
+"""
+        document = document.replace("'; style-src", "' 'sha256-" + _hash(script) + "'; style-src", 1)
+        document = document.replace("</body>", "<script>" + script + "</script></body>", 1)
+        output = self.dump_dom(document)
+        self.assertIn('<p id="demo-browser-test">PASS</p>', output[-3000:])

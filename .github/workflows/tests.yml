@@ -36,3 +36,14 @@ jobs:
         env:
           MWA_REQUIRE_BROWSER: '1'
         run: python -m unittest discover -s tests -p test_browser.py -v
+
+      - name: Install development package
+        run: python -m pip install .
+      - name: Installed offline CLI smoke
+        run: python tests/verify_install.py
+      - name: Install optional Search Console libraries
+        if: ${{ matrix.python == '3.13' }}
+        run: python -m pip install -r requirements-gsc.txt
+      - name: Verify installed OAuth library contracts
+        if: ${{ matrix.python == '3.13' }}
+        run: python tests/verify_oauth_install.py
