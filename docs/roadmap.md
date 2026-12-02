@@ -52,16 +52,17 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [ ] Extended keyboard/assistive-technology and asset/licensing verification.
 - [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (PR #11, integrated).
 - [x] Add bounded global depth distribution and filter navigation (PR #12, integrated).
-- [ ] Evaluate global graph layout and remaining inspection features.
+- [x] Add bounded global directed graph sample with real edges and explicit truncation (current PR; CI pending).
+- [ ] Evaluate large-graph layout only if the pilot demonstrates a need.
 - [x] Implement initial ES/EN interface, inert data embedding and render caps (PR #11, integrated).
 - [ ] Broader accessibility review and larger-data performance validation.
 
 ## Phase 3: Search Console and SQLite
 - [x] Verify current Google Search Analytics query, pagination, data limits and read-only scope; document credential boundary (PR #12, integrated).
-- [x] Implement optional desktop read-only OAuth with ephemeral tokens and bounded API responses (current PR; CI pending).
+- [x] Implement optional desktop read-only OAuth with ephemeral tokens and bounded API responses (PR #15, integrated).
 - [ ] Validate real consent, optional dependency installation, property authorization and secure unattended credential policy.
 - [x] Implement injectable daily final web page/query collector with bounded pagination and coverage (PR #12, integrated).
-- [x] Implement bounded sequential date-range collection, daily checkpoints and stop-on-quota policy (current PR; CI pending).
+- [x] Implement bounded sequential date-range collection, daily checkpoints and stop-on-quota policy (PR #15, integrated).
 - [ ] Validate live collection; evaluate quota-aware retry and scheduled incremental refresh.
 - [x] Implement SQLite v1 daily atomic replacement and missing-vs-zero semantics (PR #12, integrated).
 - [x] Preserve property and fixed aggregation provenance; exact raw URL joins and synthetic API/DB tests (PR #12, integrated).
@@ -76,9 +77,10 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [ ] Validate offline operation, metric correctness, localization and larger datasets.
 
 ## Phase 5: explainable opportunities
-- [ ] Define transparent evidence-based heuristics and thresholds; distinguish missing data and uncertainty.
-- [ ] Surface SEO/structural opportunities with supporting metrics, filters and explanations.
-- [ ] Test false positives, edge cases and repeatability; avoid opaque scores or causal claims.
+- [x] Define initial explicit structural and query-visible CTR review signals (current PR; CI pending).
+- [x] Surface bounded review signals in the offline viewer with evidence and category filter (current PR; CI pending).
+- [x] Add offline demo and partial-coverage regression (current PR; CI pending).
+- [ ] Evaluate signal usefulness on an authorized pilot; adjust thresholds only from evidence.
 
 ## Phase 6: optional CrawlSEO adapter
 - [ ] Verify the actual upstream project, API/version, license and data contracts.
@@ -97,4 +99,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #14 are merged. PR #14 passed all CI jobs including real Chromium interaction tests. The current increment adds optional experimental Search Console desktop authentication and range collection; CI pending. No live websites or Google properties have been accessed during development. Live crawler CLI remains disabled pending the security and performance gates.
+PRs #1 through #15 are merged; all three PR #15 CI jobs including Chromium passed. The current increment prioritizes a usable offline product path, a bounded global graph and explainable signals. Live crawler remains gated; desktop Search Console remains experimental. See delivery-plan.md for pilot-first sequencing.
