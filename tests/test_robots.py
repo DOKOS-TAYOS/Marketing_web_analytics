@@ -64,6 +64,7 @@ Sitemap: https://example.com/sitemap.xml
     def test_invalid_or_unsupported_policy_fails_closed(self) -> None:
         for body in (b"\xff", b"x" * (512 * 1024 + 1), b"Disallow: /",
                      b"User-agent: *\nDisallow: /bad%",
+                     b"User-agent: *\nDisallow: /x\x00",
                      b"User-agent: *\nRequest-rate: 1/5",
                      b"User-agent: *\nCrawl-delay: -1"):
             with self.subTest(body=body[:40]), self.assertRaises(RobotsError):

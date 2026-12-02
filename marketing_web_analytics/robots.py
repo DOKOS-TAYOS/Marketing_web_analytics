@@ -108,11 +108,14 @@ def parse_robots(origin: str, body: bytes) -> RobotsPolicy:
         text = body.decode("utf-8-sig")
     except UnicodeError as exc:
         raise RobotsError("robots.txt is not UTF-8") from exc
+    if any((ord(char) < 32 and char not in "\t\r\n") or ord(char) == 127
+           for char in text):
+        raise RobotsError("Unsupported control character in robots.txt")
     groups: list[tuple[list[str], list[tuple[str, str]]]] = []
     agents: list[str] = []
     directives: list[tuple[str, str]] = []
     sitemaps: list[str] = []
-    for line in text.splitlines():
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         content = line.split("#", 1)[0].strip()
         if not content:
             continue
@@ -179,6 +182,8 @@ def load_robots(transport: HttpTransport, url: str) -> RobotsPolicy:
         )
     except (TransportError, ValueError) as exc:
         raise RobotsError("Could not retrieve robots.txt safely") from exc
+    if response.url != robots_url or response.redirects:
+        raise RobotsError("Unexpected robots.txt origin or redirect")
     if response.status in (404, 410):
         return RobotsPolicy(origin)
     if response.status != 200 or response.body is None:
