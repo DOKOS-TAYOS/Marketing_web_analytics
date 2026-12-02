@@ -9,6 +9,7 @@ from marketing_web_analytics.crawl import CrawlResult, crawl_pages
 from marketing_web_analytics.discovery import SitemapDiscovery
 from marketing_web_analytics.network import NetworkPolicy
 from marketing_web_analytics.robots import parse_robots
+from marketing_web_analytics.scope import Scope
 from marketing_web_analytics.transport import CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, Response, TransportError
 
 
@@ -29,6 +30,7 @@ class CrawlTests(unittest.TestCase):
         session.may_fetch.side_effect = session.robots.allows
         session.in_scope.return_value = True
         session.stopped = False
+        session.scope = Scope()
         return session
 
     def crawl(self, session: Mock, sitemap_pages: tuple[str, ...] = ()) -> CrawlResult:
@@ -152,6 +154,8 @@ class CrawlTests(unittest.TestCase):
             self.assertEqual(nodes[ROOT]["discovery_sources"], ["seed"])
             self.assertEqual(nodes[ROOT + "a"]["discovery_sources"], ["hyperlink"])
             self.assertEqual(graph["crawl"]["blocked_urls"], 1)
+            self.assertEqual(graph["crawl"]["limits"]["max_depth"], 0)
+            self.assertEqual(graph["crawl"]["scope"]["additional_hosts"], [])
             with self.assertRaises(ValueError):
                 result.export(target, "")
             self.assertEqual(target.read_bytes(), original)

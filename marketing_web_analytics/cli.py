@@ -2,10 +2,13 @@
 
 import argparse
 import logging
+import sqlite3
+from datetime import date
 from pathlib import Path
 from threading import Event
 from uuid import uuid4
 
+from .analytics import summarize_pages
 from .config import Config, load_config
 from .crawl import crawl_pages
 from .site import SiteSession
@@ -48,11 +51,23 @@ def main(argv: list[str] | None = None) -> int:
     viewer = commands.add_parser("render-graph", help="Generate a standalone HTML viewer")
     viewer.add_argument("graph", type=Path)
     viewer.add_argument("--output", type=Path, required=True)
+    viewer.add_argument("--analytics-db", type=Path)
+    viewer.add_argument("--property")
+    viewer.add_argument("--start", type=date.fromisoformat)
+    viewer.add_argument("--end", type=date.fromisoformat)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
         if args.command == "render-graph":
-            export_viewer(args.graph, args.output)
+            options = (args.analytics_db, args.property, args.start, args.end)
+            if any(value is not None for value in options) and not all(value is not None for value in options):
+                raise ValueError("All analytics options must be provided together")
+            summary = None
+            if args.analytics_db is not None:
+                if args.output.resolve() == args.analytics_db.resolve():
+                    raise ValueError("Viewer cannot replace analytics database")
+                summary = summarize_pages(args.analytics_db, args.property, args.start, args.end)
+            export_viewer(args.graph, args.output, summary=summary)
             _LOG.info("Offline viewer written")
             return 0
         if args.command == "validate-graph":
@@ -67,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
             _LOG.error("Live crawl is disabled pending security validation")
             return 2
         return run_crawl(config, Event())
-    except (OSError, ValueError, TransportError) as exc:
+    except (OSError, ValueError, TransportError, sqlite3.Error) as exc:
         # Exceptions can include website URLs, paths or query parameters.
         _LOG.error("Operation failed (%s)", type(exc).__name__)
         return 130 if isinstance(exc, CrawlCancelled) else 2

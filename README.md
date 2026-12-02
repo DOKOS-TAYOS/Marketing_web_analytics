@@ -11,7 +11,7 @@ Local-first web structure and organic search analytics for authorized websites.
 
 ## Status and development
 
-See the [implementation roadmap](docs/roadmap.md) for completed and remaining work.
+See the [implementation roadmap](docs/roadmap.md) for completed and remaining work, and the [delivery plan](docs/delivery-plan.md) for ordered milestones and acceptance criteria.
 
 Early development. The network-independent graph foundation and static HTML metadata extraction are available in Python 3.11+ and use only the standard library. From the repository root, run:
 
