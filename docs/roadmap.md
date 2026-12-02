@@ -2,6 +2,8 @@
 
 This is the maintained development checklist. Update it in each implementation PR, record what actually passed, and never mark a gate complete merely because code exists. Unchecked items are remaining work; a PR containing checked items is not integrated until merged and verified on main.
 
+See [delivery plan](delivery-plan.md) for ordered blocks, dependencies and acceptance gates.
+
 ## Phase 0: foundations
 - [x] Initialize repository, documentation, ignore rules and synthetic CI on Linux and Windows.
 - [x] Stable URL identity, directed hyperlink graph, observed/discovered nodes, shortest navigation depth, atomic JSON export.
@@ -28,10 +30,10 @@ This is the maintained development checklist. Update it in each implementation P
 - [x] Record successful redirect chains and separate sitemap discoveries from hyperlink edges in the draft graph (PR #7, integrated).
 - [x] Preserve observed redirect hops on failed page acquisitions, add node discovery sources and detailed coverage, and export complete snapshots atomically (PR #8, integrated).
 - [x] Preserve sitemap acquisition and partial redirect provenance (PR #10, integrated).
-- [x] Implement bounded structural graph v1 import validation (current PR; CI pending).
+- [x] Implement bounded structural graph v1 import validation (PR #11, integrated).
 - [ ] Stabilize final graph schema and validate optional crawl diagnostics.
 - [x] Support explicit hosts, route exclusions and query-variant exclusion without URL rewriting; extend graph contract (PR #10, integrated).
-- [x] Reject ambiguous path traversal without rewriting URL identity and stop globally on secondary robots throttling (current PR; CI pending).
+- [x] Reject ambiguous path traversal without rewriting URL identity and stop globally on secondary robots throttling (PR #11, integrated).
 - [ ] Complete scope edge-case review and configuration provenance.
 - [x] Implement offline configuration CLI and internal crawl orchestration with unique atomic outputs, logs and exit codes (PR #10, integrated).
 - [ ] Enable live CLI only after safety validation and finalize interruption behavior.
@@ -41,13 +43,13 @@ This is the maintained development checklist. Update it in each implementation P
 Phase exit: reproducible bounded native crawl, truthful coverage/errors and versioned graph; no production claim before security review and tests.
 
 ## Phase 2: offline structural viewer
-- [x] Define bounded validated structural graph import and legacy v1 compatibility (current PR; CI pending).
-- [x] Generate self-contained HTML with embedded structural graph and restrictive CSP (current PR; CI pending).
-- [x] Add real Chromium file:// smoke test in Linux CI (current PR; CI pending).
+- [x] Define bounded validated structural graph import and legacy v1 compatibility (PR #11, integrated).
+- [x] Generate self-contained HTML with embedded structural graph and restrictive CSP (PR #11, integrated).
+- [x] Add real Chromium file:// smoke test in Linux CI (PR #11, integrated).
 - [ ] Verify full browser interactions and asset/licensing requirements.
-- [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (current PR; CI pending).
+- [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (PR #11, integrated).
 - [ ] Evaluate global graph layout and remaining inspection features.
-- [x] Implement initial ES/EN interface, inert data embedding and render caps (current PR; CI pending).
+- [x] Implement initial ES/EN interface, inert data embedding and render caps (PR #11, integrated).
 - [ ] Browser tests, accessibility review and larger-data performance validation.
 
 ## Phase 3: Search Console and SQLite
@@ -84,4 +86,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #10 are merged; CI on main passed. The current consolidation increment fixes throttling, path admission and incomplete-run exit codes, adds structural import and an initial offline viewer with Chromium smoke coverage; CI pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
+PRs #1 through #11 are merged; push CI on main passed, including the Chromium smoke test. The next delivery blocks are tracked in delivery-plan.md. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.

@@ -1,0 +1,29 @@
+# Delivery plan
+
+Baseline: main at 1bea41f; PRs 1–11 merged and push CI passed. This plan complements roadmap.md; that checklist is the authoritative evidence of completed gates. Update both when scope or sequencing changes. Independent offline work may proceed while live acquisition remains gated. Never equate implementation with validated release readiness.
+
+| Block | Deliverables | Acceptance / dependencies |
+| --- | --- | --- |
+| 15 | Crawl budget and provenance; additional-origin sitemap discovery | Shared request, time, discovery and sitemap limits across origins; partial outcomes; synthetic cancellation and cycle tests; no unauthorized bootstrap. |
+| 16 | Security consolidation and live CLI | Review DNS/TLS/redirect/robots, bounded processing and slow peers; measure startup cost, check Windows/Linux, and execute an explicitly authorized controlled smoke. Enable live CLI only after these gates. |
+| 17 | Structural viewer overview | Bounded global depth summary, real directed neighborhood, coverage and selection; no inferred hyperlink hierarchy. |
+| 18 | Browser interaction and accessibility | Test search, selection, filters, language, pagination, keyboard and malicious payloads in real Chromium via file://; measure large inputs and document limits. |
+| 19 | Search Console collection and SQLite | Read-only OAuth, final daily web page/query rows, bounded pagination and explicit coverage, atomic per-day replacement, synthetic API and database tests; real OAuth/authorized property test before release. |
+| 20 | Analytics association and viewer | Separate property and page/query aggregation, exact conservative joins, weighted metrics, unmatched URLs, date filters, missing versus zero, offline browser tests. |
+| 21 | Explainable SEO opportunities | Transparent thresholds and evidence, no causal claims; tests for missing data, partial coverage and false positives. |
+| 22 | Optional CrawlSEO adapter | Identify actual upstream and verify API/version/license; map supported fields and provenance; native mode independent of external tooling. |
+| 23 | Scheduling and packaging | Weekly local refresh with bounded retention, safe failure/recovery, credential isolation and platform installation tests. |
+| 24 | Release consolidation | License confirmation, dependency review, security and performance evidence, Windows/Linux x64 and explicit ARM64 evaluation, documented supported scope. |
+
+## Execution principles
+
+- Use standard library and small explicit contracts where they meet requirements; add dependencies only for measured or functional need.
+- Use small logical commits, review complete diffs, run CI on exact heads, merge only validated PRs, and verify main afterwards. Update roadmap with actual results and blockers.
+- Keep user data, URLs containing sensitive parameters, tokens and credentials out of Git and logs; no real website or property access without authorization.
+- No production claim for the crawler until remaining security gates pass. Offline structural and analytics fixtures are independent of live acquisition.
+- Search Console final data is not a census: retain per-day collection status, do not impute zeros for absent rows, never combine incompatible aggregates. Distinguish query-visible metrics from total property traffic.
+- Do not infer completion percentages from line counts. A block can be implemented and still await validation.
+
+## Current round
+
+Begin with scope/limit provenance and graph validation, improve bounded structural overview and establish the independent Search Console data foundation. Full hard processing bounds, controlled live tests, OAuth onboarding and external adapter verification remain explicit release gates. Continue subsequent increments from the latest verified main.
