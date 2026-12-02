@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from .network import NetworkPolicy
 from .transport import (
     USER_AGENT, CrawlCancelled, HttpTransport, RequestBudgetExceeded,
-    SessionDeadlineExceeded, TransportError,
+    ResponseBudgetExceeded, SessionDeadlineExceeded, TransportError,
 )
 
 
@@ -197,7 +197,7 @@ def load_robots(transport: HttpTransport, url: str) -> RobotsPolicy:
             robots_url, allow=lambda target: target == robots_url,
             media_types=frozenset({"text/plain"}),
         )
-    except (CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded):
+    except (CrawlCancelled, RequestBudgetExceeded, ResponseBudgetExceeded, SessionDeadlineExceeded):
         raise
     except (TransportError, ValueError) as exc:
         raise RobotsError("Could not retrieve robots.txt safely") from exc

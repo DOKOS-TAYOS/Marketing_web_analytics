@@ -5,13 +5,13 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from .config import CrawlLimits
-from .discovery import SitemapDiscovery, discover_sitemaps
+from .discovery import SitemapDiscovery, SitemapTraversal, discover_sitemaps
 from .graph import Page, build_graph, write_snapshot
 from .html import parse_html
 from .site import SiteSession
 from .scope import Scope
 from .transport import (
-    CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, SessionDeadlineExceeded,
+    CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, ResponseBudgetExceeded, SessionDeadlineExceeded,
     ServerThrottled, TransportError,
 )
 
@@ -54,6 +54,7 @@ class CrawlResult:
     allowed_hosts: tuple[str, ...] = ()
     limits: CrawlLimits | None = None
     scope: Scope | None = None
+    body_bytes: int = 0
 
     def graph(self, crawl_id: str) -> dict:
         graph = build_graph(self.seed, crawl_id, self.pages, self.links,
@@ -79,6 +80,7 @@ class CrawlResult:
             "limits": asdict(self.limits) if self.limits is not None else None,
             "scope": asdict(self.scope) if self.scope is not None else None,
             "requests": self.requests,
+            "accepted_body_bytes": self.body_bytes,
             "page_attempts": len(self.acquisitions),
             "rejected_links": self.rejected_links,
             "omitted_links": self.omitted_links,
@@ -108,7 +110,9 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
     limits = transport.limits
     policy = transport.policy
     seed = policy.start_url
-    sitemap = discover_sitemaps(session)
+    traversal = SitemapTraversal()
+    sitemap = discover_sitemaps(session, traversal)
+    sitemap_revision = session.robots_revision
     known: dict[str, int] = {}
     pending: deque[tuple[str, int]] = deque()
     pages: dict[str, Page] = {}
@@ -121,6 +125,14 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
     def discover(url: str, depth: int) -> bool:
         nonlocal omitted_urls
         if url in known:
+            if depth < known[url] and url not in pages:
+                known[url] = depth
+                if url in depth_limited and depth <= limits.max_depth:
+                    depth_limited.remove(url)
+                    if session.may_fetch(url):
+                        pending.append((url, depth))
+                    else:
+                        blocked.add(url)
             return True
         if len(known) >= limits.max_discovered_urls:
             omitted_urls += 1
@@ -139,10 +151,23 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
         discover(url, 0)
 
     stop = sitemap.stop_reason
+
+    def refresh_sitemaps() -> None:
+        nonlocal sitemap, sitemap_revision, stop
+        if session.robots_revision == sitemap_revision or stop is not None:
+            return
+        before = len(sitemap.pages)
+        sitemap = discover_sitemaps(session, traversal)
+        sitemap_revision = session.robots_revision
+        for url in sitemap.pages[before:]:
+            discover(url, 0)
+        stop = sitemap.stop_reason
+
     if not session.may_fetch(seed) and not pending and stop is None:
         stop = "robots_denied"
     while pending and stop is None:
         url, depth = pending.popleft()
+        depth = known[url]
         if url in pages:
             continue
         if len(acquisitions) >= limits.max_pages:
@@ -159,9 +184,10 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
             transport.check_deadline()
             response = session.get(url, media_types=_HTML_TYPES, on_redirect=trace.append)
         except (TransportError, ValueError) as exc:
-            if isinstance(exc, (CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded, ServerThrottled)):
+            if isinstance(exc, (CrawlCancelled, RequestBudgetExceeded, ResponseBudgetExceeded, SessionDeadlineExceeded, ServerThrottled)):
                 stop = ("cancelled" if isinstance(exc, CrawlCancelled) else
                         "request_budget" if isinstance(exc, RequestBudgetExceeded)
+                        else "response_byte_budget" if isinstance(exc, ResponseBudgetExceeded)
                         else "server_throttling" if isinstance(exc, ServerThrottled)
                         else "session_duration")
                 if not trace and transport.attempts == attempts_before:
@@ -177,6 +203,7 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                 pages[url] = Page(url, error=error)
             if stop is not None:
                 break
+            refresh_sitemaps()
             continue
 
         final = response.url
@@ -232,6 +259,7 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                     omitted_links += 1
         if session.stopped and stop is None:
             stop = "server_throttling"
+        refresh_sitemaps()
 
     # Count retained but unobserved discoveries (including robots/depth skips).
     pending_count = sum(url not in pages for url in known)
@@ -240,4 +268,4 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                        omitted_urls, pending_count, transport.attempts,
                        stop or "frontier_exhausted",
                        len(blocked - pages.keys()), len(depth_limited - pages.keys()),
-                       tuple(sorted(policy.allowed_hosts)), limits, session.scope)
+                       tuple(sorted(policy.allowed_hosts)), limits, session.scope, transport.body_bytes)

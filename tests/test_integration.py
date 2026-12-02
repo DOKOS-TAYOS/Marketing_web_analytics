@@ -138,3 +138,34 @@ class IntegrationTests(unittest.TestCase):
             result = crawl_pages(SiteSession(self.config(Path("data"))))
         self.assertEqual(seen, [ROOT + "/robots.txt", ROOT + "/", BLOG + "/robots.txt"])
         self.assertEqual(result.stop_reason, "server_throttling")
+
+    def test_new_origin_sitemap_uses_shared_budget_and_no_fake_links(self) -> None:
+        seen = []
+
+        def hop(_transport: HttpTransport, url: str, _types: frozenset[str],
+                _deadline: float) -> tuple:
+            seen.append(url)
+            return {
+                ROOT + "/robots.txt": (404, None, None, None, None),
+                ROOT + "/": (200, "text/html", None,
+                    b'<a href="https://blog.example.com/post">Blog</a>', None),
+                BLOG + "/robots.txt": (200, "text/plain", None,
+                    b"Sitemap: https://blog.example.com/map.xml\n", None),
+                BLOG + "/post": (200, "text/html", None, b"<title>Post</title>", None),
+                BLOG + "/map.xml": (200, "text/xml", None,
+                    b'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                    b'<url><loc>https://blog.example.com/orphan</loc></url></urlset>', None),
+                BLOG + "/orphan": (200, "text/html", None, b"<title>Orphan</title>", None),
+            }[url]
+
+        with patch.object(HttpTransport, "_run_hop", hop), patch(
+            "marketing_web_analytics.transport.sleep"
+        ):
+            result = crawl_pages(SiteSession(self.config(Path("data"))))
+        self.assertEqual(seen, [ROOT + "/robots.txt", ROOT + "/", BLOG + "/robots.txt",
+                                BLOG + "/post", BLOG + "/map.xml", BLOG + "/orphan"])
+        self.assertEqual(result.sitemap.pages, (BLOG + "/orphan",))
+        self.assertEqual(len(result.links), 1)
+        nodes = {node["url"]: node for node in result.graph("fixture")["nodes"]}
+        self.assertIsNone(nodes[BLOG + "/orphan"]["depth"])
+        self.assertEqual(nodes[BLOG + "/orphan"]["discovery_sources"], ["sitemap"])

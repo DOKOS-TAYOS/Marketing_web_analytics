@@ -28,6 +28,15 @@ class SiteSession:
             self.transport.require_delay(self.robots.crawl_delay)
         self._stopped = False
 
+    @property
+    def robots_revision(self) -> int:
+        return len(self._policies)
+
+    @property
+    def sitemap_hints(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(url for policy in self._policies.values()
+                                   for url in policy.sitemaps))
+
     def in_scope(self, url: str) -> bool:
         return self.scope.allows(self.transport.policy, url)
 

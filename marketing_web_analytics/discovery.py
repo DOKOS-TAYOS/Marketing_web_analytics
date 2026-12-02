@@ -1,12 +1,12 @@
 """Bounded deterministic sitemap traversal through a robots-aware site session."""
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .sitemap import parse_sitemap
 from .site import SiteSession
 from .transport import (
-    CrawlCancelled, Redirect, RequestBudgetExceeded, SessionDeadlineExceeded, ServerThrottled, TransportError,
+    CrawlCancelled, Redirect, RequestBudgetExceeded, ResponseBudgetExceeded, SessionDeadlineExceeded, ServerThrottled, TransportError,
 )
 
 
@@ -34,18 +34,35 @@ class SitemapDiscovery:
     acquisitions: tuple[SitemapAcquisition, ...] = ()
 
 
-def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
-    """Use only advertised sitemaps; discoveries are not hyperlink edges."""
+@dataclass
+class SitemapTraversal:
+    """Shared traversal state for a single site session."""
+
+    scheduled: set[str] = field(default_factory=set)
+    resolved: set[str] = field(default_factory=set)
+    hints: set[str] = field(default_factory=set)
+    revision: int = -1
+    result: SitemapDiscovery = field(default_factory=lambda: SitemapDiscovery(
+        (), 0, 0, 0, 0, (), None))
+
+
+def discover_sitemaps(session: SiteSession,
+                      state: SitemapTraversal | None = None) -> SitemapDiscovery:
+    """Drain newly advertised sitemaps with cumulative budgets and deduplication."""
+    state = state if state is not None else SitemapTraversal()
+    previous = state.result
+    if previous.stop_reason is not None:
+        return previous
     limits = session.transport.limits
     policy = session.transport.policy
     pending: deque[tuple[str, int]] = deque()
-    scheduled: set[str] = set()
-    resolved: set[str] = set()
-    pages: dict[str, None] = {}
-    fetched = rejected = duplicates = omitted = 0
-    errors: list[tuple[str, str]] = []
+    scheduled, resolved = state.scheduled, state.resolved
+    pages: dict[str, None] = dict.fromkeys(previous.pages)
+    fetched, rejected = previous.fetched, previous.rejected
+    duplicates, omitted = previous.duplicates, previous.omitted
+    errors = list(previous.errors)
     stop_reason = None
-    acquisitions: list[SitemapAcquisition] = []
+    acquisitions = list(previous.acquisitions)
 
     def schedule(raw_url: str, depth: int) -> None:
         nonlocal rejected, duplicates, omitted
@@ -66,10 +83,15 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
         scheduled.add(url)
         pending.append((url, depth))
 
-    for raw_url in session.robots.sitemaps:
-        schedule(raw_url, 0)
-
-    while pending:
+    while True:
+        if state.revision != session.robots_revision:
+            state.revision = session.robots_revision
+            for raw_url in session.sitemap_hints:
+                if raw_url not in state.hints:
+                    state.hints.add(raw_url)
+                    schedule(raw_url, 0)
+        if not pending:
+            break
         url, depth = pending.popleft()
         if url in resolved:
             duplicates += 1
@@ -101,10 +123,11 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
             resolved.add(response.url)
             document = parse_sitemap(response.body, policy,
                                      checkpoint=session.transport.check_deadline)
-        except (CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded, ServerThrottled) as exc:
+        except (CrawlCancelled, RequestBudgetExceeded, ResponseBudgetExceeded, SessionDeadlineExceeded, ServerThrottled) as exc:
             stop_reason = ("cancelled" if isinstance(exc, CrawlCancelled) else
                            "request_budget" if isinstance(exc, RequestBudgetExceeded)
-                           else "server_throttling" if isinstance(exc, ServerThrottled)
+                           else "response_byte_budget" if isinstance(exc, ResponseBudgetExceeded)
+                        else "server_throttling" if isinstance(exc, ServerThrottled)
                         else "session_duration")
             if trace or response is not None:
                 acquisitions.append(SitemapAcquisition(url, response.url if response else None,
@@ -147,5 +170,6 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
             break
 
     omitted += len(pending)
-    return SitemapDiscovery(tuple(pages), fetched, rejected, duplicates, omitted,
-                            tuple(errors), stop_reason, tuple(acquisitions))
+    state.result = SitemapDiscovery(tuple(pages), fetched, rejected, duplicates, omitted,
+                                    tuple(errors), stop_reason, tuple(acquisitions))
+    return state.result

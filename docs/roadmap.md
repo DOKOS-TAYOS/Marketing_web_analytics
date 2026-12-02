@@ -22,9 +22,10 @@ See [delivery plan](delivery-plan.md) for ordered blocks, dependencies and accep
 - [x] Isolate each HTTP hop in a time-bounded subprocess; terminate/reap blocked attempts (PR #6, integrated).
 - [x] Bound plaintext HTTP bytes including headers and chunk framing (PR #6, integrated).
 - [x] Add cancellation of active HTTP workers and cooperative HTML/XML parsing checkpoints (PR #9, integrated).
+- [x] Add shared accepted-document body budget and record usage (current PR; CI pending).
 - [ ] Verify hard crawl-wide CPU/time bounds, extended slow-peer coverage and process startup overhead; cooperative checkpoints are not hard CPU limits.
 - [x] Integrate per-origin robots policy and shared-budget sitemap discovery for explicitly admitted hosts (PR #10, integrated).
-- [ ] Queue sitemap declarations from additional origins discovered during page exploration.
+- [x] Queue additional-origin sitemap declarations lazily, sharing cumulative sitemap and discovery budgets (current PR; CI pending).
 - [x] Implement internal deterministic page frontier with page/depth/discovery/link budgets, deduplication and basic error accounting (PR #7, integrated).
 - [ ] Verify frontier regressions, CPU/cancellation and coverage semantics; integrate live CLI only after safety gates.
 - [x] Record successful redirect chains and separate sitemap discoveries from hyperlink edges in the draft graph (PR #7, integrated).
@@ -34,7 +35,7 @@ See [delivery plan](delivery-plan.md) for ordered blocks, dependencies and accep
 - [ ] Stabilize final graph schema and validate optional crawl diagnostics.
 - [x] Support explicit hosts, route exclusions and query-variant exclusion without URL rewriting; extend graph contract (PR #10, integrated).
 - [x] Reject ambiguous path traversal without rewriting URL identity and stop globally on secondary robots throttling (PR #11, integrated).
-- [x] Record scope and configured budgets in complete crawl snapshots (current PR; CI pending).
+- [x] Record scope and configured budgets in complete crawl snapshots (PR #12, integrated).
 - [ ] Complete scope edge-case review.
 - [x] Implement offline configuration CLI and internal crawl orchestration with unique atomic outputs, logs and exit codes (PR #10, integrated).
 - [ ] Enable live CLI only after safety validation and finalize interruption behavior.
@@ -49,26 +50,26 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Add real Chromium file:// smoke test in Linux CI (PR #11, integrated).
 - [ ] Verify full browser interactions and asset/licensing requirements.
 - [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (PR #11, integrated).
-- [x] Add bounded global depth distribution and filter navigation (current PR; CI pending).
+- [x] Add bounded global depth distribution and filter navigation (PR #12, integrated).
 - [ ] Evaluate global graph layout and remaining inspection features.
 - [x] Implement initial ES/EN interface, inert data embedding and render caps (PR #11, integrated).
 - [ ] Browser tests, accessibility review and larger-data performance validation.
 
 ## Phase 3: Search Console and SQLite
-- [x] Verify current Google Search Analytics query, pagination, data limits and read-only scope; document credential boundary (current PR; CI pending).
+- [x] Verify current Google Search Analytics query, pagination, data limits and read-only scope; document credential boundary (PR #12, integrated).
 - [ ] Implement and validate OAuth setup, credential storage, bounded authenticated transport and quota policy.
-- [x] Implement injectable daily final web page/query collector with bounded pagination and coverage (current PR; CI pending).
+- [x] Implement injectable daily final web page/query collector with bounded pagination and coverage (PR #12, integrated).
 - [ ] Implement date-range collection, quota/retry and live authorized validation.
-- [x] Implement SQLite v1 daily atomic replacement and missing-vs-zero semantics (current PR; CI pending).
-- [x] Preserve property and fixed aggregation provenance; exact raw URL joins and synthetic API/DB tests (current PR; CI pending).
+- [x] Implement SQLite v1 daily atomic replacement and missing-vs-zero semantics (PR #12, integrated).
+- [x] Preserve property and fixed aggregation provenance; exact raw URL joins and synthetic API/DB tests (PR #12, integrated).
 - [ ] Validate live collection and property selection.
 
 ## Phase 4: analytics viewer
-- [x] Embed application-produced SQLite page summaries in offline HTML with exact graph association and unmatched sample (current PR; CI pending).
+- [x] Embed application-produced SQLite page summaries in offline HTML with exact graph association and unmatched sample (PR #12, integrated).
 - [ ] Harden arbitrary external database import and interoperable export.
 - [ ] Date filters, page/query metrics, trends, coverage and unmatched records.
-- [x] Compute query-visible page CTR and impression-weighted position in local store (current PR; CI pending).
-- [x] Expose selected-page query-visible metrics, coverage and missing data in viewer (current PR; CI pending).
+- [x] Compute query-visible page CTR and impression-weighted position in local store (PR #12, integrated).
+- [x] Expose selected-page query-visible metrics, coverage and missing data in viewer (PR #12, integrated).
 - [ ] Validate offline operation, metric correctness, localization and larger datasets.
 
 ## Phase 5: explainable opportunities
@@ -93,4 +94,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #11 are merged; push CI on main passed, including the Chromium smoke test. The next delivery blocks are tracked in delivery-plan.md. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.
+PRs #1 through #12 are merged; PR #12 passed all CI jobs including Chromium. This increment extends cumulative sitemap discovery and processing budgets; CI pending. It does not expose a live-crawl CLI. No live websites have been contacted during development tests. The roadmap reflects the initial handoff; details may evolve based on measured needs, not speculative abstractions.

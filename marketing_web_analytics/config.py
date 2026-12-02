@@ -27,6 +27,7 @@ class CrawlLimits:
     max_depth: int = 20
     max_requests: int = 2000
     max_response_bytes: int = 2_000_000
+    max_total_response_bytes: int = 128 * 1024**2
     max_redirects: int = 5
     max_duration_seconds: float = 1800.0
     max_sitemaps: int = 100
@@ -42,6 +43,7 @@ class CrawlLimits:
         _integer("max_depth", self.max_depth, 0, 1000)
         _integer("max_requests", self.max_requests, 1, 1_000_000)
         _integer("max_response_bytes", self.max_response_bytes, 1024, 32 * 1024**2)
+        _integer("max_total_response_bytes", self.max_total_response_bytes, 1024, 8 * 1024**3)
         _integer("max_redirects", self.max_redirects, 0, 20)
         _number("max_duration_seconds", self.max_duration_seconds, 1.0, 86400.0)
         _integer("max_sitemaps", self.max_sitemaps, 1, 1000)
