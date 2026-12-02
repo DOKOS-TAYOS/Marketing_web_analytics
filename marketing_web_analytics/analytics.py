@@ -1,0 +1,108 @@
+"""Versioned local SQLite store for final web page/query observations."""
+
+import sqlite3
+from contextlib import closing
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+from .gsc import SearchDay, parse_row, validate_property
+
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS collection (
+    property TEXT NOT NULL, day TEXT NOT NULL,
+    coverage TEXT NOT NULL CHECK(coverage IN ('visible_exhausted','row_cap')),
+    requests INTEGER NOT NULL, row_count INTEGER NOT NULL, collected_at TEXT NOT NULL,
+    PRIMARY KEY(property, day)
+);
+CREATE TABLE IF NOT EXISTS observation (
+    property TEXT NOT NULL, day TEXT NOT NULL, page TEXT NOT NULL, query TEXT NOT NULL,
+    clicks INTEGER NOT NULL, impressions INTEGER NOT NULL, position REAL NOT NULL,
+    PRIMARY KEY(property, day, page, query),
+    FOREIGN KEY(property, day) REFERENCES collection(property, day) ON DELETE CASCADE
+);
+"""
+
+
+def _connect(path: Path) -> sqlite3.Connection:
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("PRAGMA foreign_keys=ON")
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version == 0:
+            tables = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            ).fetchall()
+            if tables:
+                raise ValueError("Refusing to initialize an unrelated database")
+            connection.executescript("BEGIN;\n" + _SCHEMA + "\nPRAGMA user_version=1;\nCOMMIT;")
+        elif version != 1:
+            raise ValueError("Unsupported analytics schema version")
+        return connection
+    except BaseException:
+        connection.close()
+        raise
+
+
+def store_day(path: Path, day: SearchDay) -> None:
+    """Replace one property/day atomically; failed collection never writes."""
+    validate_property(day.property)
+    if (type(day.day) is not date or day.coverage not in ("visible_exhausted", "row_cap")
+            or type(day.requests) is not int or not 1 <= day.requests <= 100
+            or len(day.rows) > 50_000):
+        raise ValueError("Invalid collection metadata")
+    rows = [parse_row({"keys": [row.page, row.query], "clicks": row.clicks,
+                       "impressions": row.impressions, "position": row.position})
+            for row in day.rows]
+    if len({(row.page, row.query) for row in rows}) != len(rows):
+        raise ValueError("Duplicate observation")
+    key = day.property, day.day.isoformat()
+    with closing(_connect(path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        old = connection.execute(
+            "SELECT coverage FROM collection WHERE property=? AND day=?", key
+        ).fetchone()
+        if old == ("visible_exhausted",) and day.coverage == "row_cap":
+            raise ValueError("Refusing to replace exhausted visible data with capped data")
+        connection.execute("DELETE FROM collection WHERE property=? AND day=?", key)
+        connection.execute("INSERT INTO collection VALUES(?,?,?,?,?,?)",
+                           (*key, day.coverage, day.requests, len(rows),
+                            datetime.now(timezone.utc).isoformat()))
+        connection.executemany("INSERT INTO observation VALUES(?,?,?,?,?,?,?)",
+                               ((*key, row.page, row.query, row.clicks,
+                                 row.impressions, row.position) for row in rows))
+
+
+def summarize_pages(path: Path, property_id: str, start: date, end: date) -> dict:
+    """Read-only aggregation over returned query-visible rows, never property totals."""
+    validate_property(property_id)
+    if type(start) is not date or type(end) is not date or not 0 <= (end-start).days <= 365:
+        raise ValueError("Invalid date range")
+    uri = path.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as connection:
+        connection.execute("PRAGMA trusted_schema=OFF")
+        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
+            raise ValueError("Unsupported analytics schema version")
+        connection.execute("BEGIN")
+        args = property_id, start.isoformat(), end.isoformat()
+        coverage = connection.execute(
+            "SELECT day, coverage, row_count FROM collection "
+            "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day", args
+        ).fetchall()
+        raw = connection.execute(
+            "SELECT page, SUM(clicks), SUM(impressions), SUM(position*impressions) "
+            "FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY page "
+            "ORDER BY page LIMIT 100001", args
+        ).fetchall()
+        if len(raw) > 100_000:
+            raise ValueError("Analytics page limit exceeded")
+    pages = [{"page": page, "clicks": clicks, "impressions": impressions,
+              "ctr": clicks / impressions if impressions else None,
+              "position": weighted / impressions if impressions else None}
+             for page, clicks, impressions, weighted in raw]
+    return {"property": property_id, "start": start.isoformat(), "end": end.isoformat(),
+            "search_type": "web", "aggregation": "byPage", "dimensions": ["page", "query"],
+            "data_state": "final", "coverage": [
+                {"day": day, "status": status, "row_count": count}
+                for day, status, count in coverage],
+            "requested_days": (end-start).days+1, "pages": pages}

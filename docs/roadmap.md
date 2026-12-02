@@ -53,15 +53,18 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [ ] Browser tests, accessibility review and larger-data performance validation.
 
 ## Phase 3: Search Console and SQLite
-- [ ] Verify current Google API, read-only OAuth scope and credential handling.
-- [ ] Configure property, date range and dimensions; collect day/page/query with pagination, quota/retry and coverage metadata.
-- [ ] Versioned SQLite schema, transactions, idempotent imports and missing-vs-zero semantics.
+- [x] Verify current Google Search Analytics query, pagination, data limits and read-only scope; document credential boundary (current PR; CI pending).
+- [ ] Implement and validate OAuth setup, credential storage, bounded authenticated transport and quota policy.
+- [x] Implement injectable daily final web page/query collector with bounded pagination and coverage (current PR; CI pending).
+- [ ] Implement date-range collection, quota/retry and live authorized validation.
+- [x] Implement SQLite v1 daily atomic replacement and missing-vs-zero semantics (current PR; CI pending).
 - [ ] Preserve property and aggregation provenance; normalize joins conservatively; synthetic API/DB tests.
 
 ## Phase 4: analytics viewer
 - [ ] Export interoperable local analytics data without mandatory server; safe SQLite/JSON loading and graph association.
 - [ ] Date filters, page/query metrics, trends, coverage and unmatched records.
-- [ ] CTR from total clicks/impressions and position weighted by impressions; avoid mixing incompatible aggregations.
+- [x] Compute query-visible page CTR and impression-weighted position in local store (current PR; CI pending).
+- [ ] Expose metrics in viewer without mixing incompatible aggregations.
 - [ ] Validate offline operation, metric correctness, localization and larger datasets.
 
 ## Phase 5: explainable opportunities
