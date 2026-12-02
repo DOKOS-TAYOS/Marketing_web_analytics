@@ -117,6 +117,7 @@ class TransportTests(unittest.TestCase):
             (b"Content-Length: 2\r\nContent-Length: 2\r\n", b"ab"),
             (b"Content-Encoding: gzip\r\n", b"compressed"),
             (b"Transfer-Encoding: chunked\r\nContent-Length: 2\r\n", b""),
+            (b"Transfer-Encoding: chunked \r\n", b"3\r\nabc\r\n0\r\n\r\n"),
             (b"Transfer-Encoding: chunked\r\n", b"401\r\n" + b"x" * 1025 + b"\r\n0\r\n\r\n"),
         )
         for headers, body in cases:
@@ -160,3 +161,38 @@ class TransportTests(unittest.TestCase):
                 self.transport.get(self.root, allow=lambda url: False)
             connect.assert_not_called()
         self.assertEqual(self.transport.attempts, 0)
+
+    def test_https_redirect_cannot_downgrade_http_seed(self) -> None:
+        transport = HttpTransport(NetworkPolicy("http://example.com/"), self.limits)
+        first = fake_socket(wire("301 Moved", b"Location: https://example.com/\r\n"))
+        second = fake_socket(wire("302 Found", b"Location: http://example.com/again\r\n"))
+        with patch.object(NetworkPolicy, "connect", side_effect=[first, second]) as connect:
+            with self.assertRaises(NetworkPolicyError):
+                transport.get("http://example.com/", allow=permit)
+            self.assertEqual(connect.call_count, 2)
+
+    def test_malformed_headers_and_redirect_location(self) -> None:
+        for data in (
+            wire(headers=b"Malformed header\r\nContent-Type: text/html\r\n"),
+            wire("302 Found", b"Location: /first\r\n /second\r\n"),
+            wire("302 Found", b"Location: /one\r\nLocation: /two\r\n"),
+        ):
+            transport = HttpTransport(self.policy, self.limits)
+            stream = fake_socket(data)
+            with self.subTest(data=data), patch.object(
+                NetworkPolicy, "connect", return_value=stream
+            ) as connect:
+                with self.assertRaises(TransportError):
+                    transport.get(self.root, allow=permit)
+                connect.assert_called_once()
+
+    def test_deadline_checked_after_headers(self) -> None:
+        stream = fake_socket(wire(headers=b"Content-Type: text/html\r\n"))
+        with (
+            patch.object(NetworkPolicy, "connect", return_value=stream),
+            patch("marketing_web_analytics.transport.monotonic",
+                  side_effect=[0.0, 0.0, 20.0]),
+        ):
+            with self.assertRaisesRegex(TransportError, "header deadline"):
+                self.transport.get(self.root, allow=permit)
+            stream.close.assert_called()

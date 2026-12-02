@@ -59,7 +59,7 @@ def _body(response: http.client.HTTPResponse, limit: int, deadline: float) -> by
     if encodings and (len(encodings) != 1 or encodings[0].strip().lower() != "identity"):
         raise TransportError("Compressed or unsupported content encoding")
     if transfer and (
-        len(transfer) != 1 or transfer[0].strip().lower() != "chunked" or lengths
+        len(transfer) != 1 or not response.chunked or lengths
     ):
         raise TransportError("Unsupported or ambiguous transfer framing")
     expected = None
@@ -145,9 +145,12 @@ class HttpTransport:
                 raise TransportError("HTTP header deadline exceeded")
             status = response.status
             headers = response.headers
+            if headers.defects:
+                raise TransportError("Malformed HTTP headers")
             if status in _REDIRECTS:
                 locations = headers.get_all("Location", [])
-                if len(locations) != 1 or not locations[0].strip():
+                if (len(locations) != 1 or not locations[0].strip()
+                        or any(ord(char) < 32 or ord(char) == 127 for char in locations[0])):
                     raise TransportError("Missing or ambiguous redirect Location")
                 return status, None, None, None, locations[0]
             content_types = headers.get_all("Content-Type", [])
