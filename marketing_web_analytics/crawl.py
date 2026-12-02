@@ -2,9 +2,10 @@
 
 from collections import deque
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 from .discovery import SitemapDiscovery, discover_sitemaps
-from .graph import Page, build_graph
+from .graph import Page, build_graph, write_snapshot
 from .html import parse_html
 from .site import SiteSession
 from .transport import (
@@ -46,10 +47,28 @@ class CrawlResult:
     pending_urls: int
     requests: int
     stop_reason: str
+    blocked_urls: int = 0
+    depth_limited_urls: int = 0
 
     def graph(self, crawl_id: str) -> dict:
         graph = build_graph(self.seed, crawl_id, self.pages, self.links,
                             discovered=self.discoveries)
+        sources: dict[str, set[str]] = {}
+
+        def mark(url: str, source: str) -> None:
+            sources.setdefault(url, set()).add(source)
+
+        mark(self.seed, "seed")
+        for url in self.sitemap.pages:
+            mark(url, "sitemap")
+        for _, target in self.links:
+            mark(target, "hyperlink")
+        for acquisition in self.acquisitions:
+            for hop in acquisition.redirects:
+                if hop.target is not None:
+                    mark(hop.target, "redirect")
+        for node in graph["nodes"]:
+            node["discovery_sources"] = sorted(sources.get(node["url"], ()))
         graph["crawl"] = {
             "stop_reason": self.stop_reason,
             "requests": self.requests,
@@ -58,10 +77,18 @@ class CrawlResult:
             "omitted_links": self.omitted_links,
             "omitted_urls": self.omitted_urls,
             "pending_urls": self.pending_urls,
+            "blocked_urls": self.blocked_urls,
+            "depth_limited_urls": self.depth_limited_urls,
+            "http_observed_urls": sum(page.status is not None for page in self.pages),
+            "failed_acquisitions": sum(item.error is not None for item in self.acquisitions),
             "sitemap": asdict(self.sitemap),
             "acquisitions": [asdict(item) for item in self.acquisitions],
         }
         return graph
+
+    def export(self, destination: Path, crawl_id: str) -> None:
+        """Write the complete snapshot without replacing prior output on failure."""
+        write_snapshot(destination, self.graph(crawl_id))
 
 
 def crawl_pages(session: SiteSession) -> CrawlResult:
@@ -81,6 +108,8 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
     links: list[tuple[str, str]] = []
     acquisitions: list[Acquisition] = []
     rejected_links = omitted_links = omitted_urls = 0
+    blocked: set[str] = set()
+    depth_limited: set[str] = set()
 
     def discover(url: str, depth: int) -> bool:
         nonlocal omitted_urls
@@ -90,7 +119,11 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
             omitted_urls += 1
             return False
         known[url] = depth
-        if depth <= limits.max_depth and session.robots.allows(url):
+        if not session.robots.allows(url):
+            blocked.add(url)
+        elif depth > limits.max_depth:
+            depth_limited.add(url)
+        else:
             pending.append((url, depth))
         return True
 
@@ -113,18 +146,28 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
             pending.appendleft((url, depth))
             stop = "server_throttling"
             break
+        trace: list[Redirect] = []
+        attempts_before = transport.attempts
         try:
             transport.check_deadline()
-            response = session.get(url, media_types=_HTML_TYPES)
-        except (RequestBudgetExceeded, SessionDeadlineExceeded) as exc:
-            pending.appendleft((url, depth))
-            stop = ("request_budget" if isinstance(exc, RequestBudgetExceeded)
-                    else "session_duration")
-            break
-        except (RequestDenied, TransportError, ValueError) as exc:
-            error = "robots_denied" if isinstance(exc, RequestDenied) else "acquisition_failed"
-            acquisitions.append(Acquisition(url, None, None, error))
-            pages[url] = Page(url, error=error)
+            response = session.get(url, media_types=_HTML_TYPES, on_redirect=trace.append)
+        except (TransportError, ValueError) as exc:
+            if isinstance(exc, (RequestBudgetExceeded, SessionDeadlineExceeded)):
+                stop = ("request_budget" if isinstance(exc, RequestBudgetExceeded)
+                        else "session_duration")
+                if not trace and transport.attempts == attempts_before:
+                    pending.appendleft((url, depth))
+                    break
+                error = stop
+            else:
+                error = "robots_denied" if isinstance(exc, RequestDenied) else "acquisition_failed"
+            acquisitions.append(Acquisition(url, None, None, error, tuple(trace)))
+            for hop in trace:
+                pages.setdefault(hop.source, Page(hop.source, hop.status))
+            if url not in pages:
+                pages[url] = Page(url, error=error)
+            if stop is not None:
+                break
             continue
 
         final = response.url
@@ -172,4 +215,5 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
     return CrawlResult(seed, tuple(pages.values()), tuple(links), tuple(known),
                        sitemap, tuple(acquisitions), rejected_links, omitted_links,
                        omitted_urls, pending_count, transport.attempts,
-                       stop or "frontier_exhausted")
+                       stop or "frontier_exhausted",
+                       len(blocked - pages.keys()), len(depth_limited - pages.keys()))
