@@ -24,20 +24,21 @@ Baseline: main at 1bea41f; PRs 1–11 merged and push CI passed. This plan compl
 - Search Console final data is not a census: retain per-day collection status, do not impute zeros for absent rows, never combine incompatible aggregates. Distinguish query-visible metrics from total property traffic.
 - Do not infer completion percentages from line counts. A block can be implemented and still await validation.
 
-## Progress at verified baseline 231ee30
+## Reprioritization after PR #15
 
-- PR #12: crawl scope/limit provenance, structural overview, daily Search Console collector, transactional SQLite and exact page association.
-- PR #13: cumulative sitemap discovery and accepted-document budget.
-- PR #14: bounded interactive analytics, date filters, query drilldown, daily observations and Chromium interaction tests.
-- Current increment: optional desktop OAuth, sequential range collection and daily checkpointing; synthetic CI pending. No real credentials or authorized property used.
+The foundations are substantial, but repeated crawler hardening without a user-visible end-to-end milestone risks overengineering. README status has drifted. Do not equate PR or test counts with product readiness. Prioritize a small usable vertical slice over expanding isolated infrastructure.
 
-## Remaining acceptance work
+| Priority | Deliverable | Exit evidence |
+| --- | --- | --- |
+| P0 offline MVP | One-command fictional example: HTML metadata → graph → SQLite → interactive standalone report; global directed overview and review signals | New user can generate and open the demo without credentials, network or extra runtime dependencies. CI tests the workflow. |
+| P1 controlled acquisition pilot | Existing crawler, measured request/processing behavior, minimal documented operational scope | Authorized small site, recorded limits, observed results, fail-closed behavior and no unsafe requests. Close concrete defects, not theoretical completeness. |
+| P1 real Search Console | Install optional libraries, complete explicit read-only consent, retrieve historical data for authorized property | Actual API response and database/viewer verification. No tokens in logs or Git. |
+| P2 usable installation | Reproducible source or package install on Windows/Linux, local refresh procedure and measured performance | Verified user workflow and recovery; no extra orchestration unless necessary. |
+| P3 optional features | CrawlSEO adapter, unattended scheduling, larger graph layout, advanced heuristics | Verify upstream and license, demonstrate need and validate contracts. Do not block native pilot on optional features. |
+| Release | Resolve distribution license, document supported platforms and limits, audit real pilot | No production claim until evidence exists. |
 
-| Block | Remaining work |
-| --- | --- |
-| 15–16 | Hard crawl-wide processing limits, extended slow-peer and scope/robots tests, performance measurements, controlled authorized live smoke and CLI release. |
-| 17–18 | Evaluate global layout, larger inputs, manual accessibility, keyboard/assistive technology and assets/licensing. |
-| 19–20 | Install/test optional auth libraries, real authorized property validation, credential policy for scheduling, external DB import hardening and large-data checks. |
-| 21–24 | Explainable opportunities, verify CrawlSEO upstream and compatibility/license, scheduling/packaging, cross-platform installation and release consolidation. |
+## Stop conditions and decisions
 
-Proceed with offline work independently; do not enable gated live crawling or claim production readiness without evidence. The license requires confirmation before distribution.
+Preserve DNS pinning, verified TLS, explicit scope, robots enforcement, request and byte limits, cancellation and safe offline rendering. Do not add a new generalized abstraction or security mechanism without a concrete failure, a documented threat, or a measured operational requirement. Conservative unsupported cases may be documented instead of implementing every protocol variant. Do not enable live crawling by removing its release gate without an authorized controlled pilot. OAuth and pilot require explicit access; no invented external results. Global graph sampling is an initial implementation, not a replacement for full graph exploration at scale. Keep the roadmap as acceptance checklist, and this plan as delivery order.
+
+Current increment: offline demo, global sample and review opportunities; CI pending. Baseline PR #15 passed all matrix jobs including Chromium and is merged. Optional auth dependencies still require installation verification; no real website/property used. Historical block numbers above remain traceable, but this priority order supersedes their execution sequence.

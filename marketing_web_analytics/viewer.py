@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .snapshot import load_snapshot, validate_snapshot
 from .analytics import associate_pages
+from .opportunities import review_signals
 
 
 _TEMPLATE = Path(__file__).with_name("viewer.html")
@@ -25,11 +26,14 @@ def render_viewer(graph: dict, *, summary: dict | None = None) -> str:
               "h1", "language", "canonical", "robots", "depth", "discovery_sources")
     diagnostic = graph.get("crawl", {})
     stop = diagnostic.get("stop_reason")
+    analytics = associate_pages(graph, summary) if summary is not None else None
+    signals = review_signals(graph, analytics)
     data = {
         "site": graph["site"], "crawl_id": graph["crawl_id"],
         "created_at": graph["created_at"], "coverage": graph["coverage"],
         "stop_reason": stop if isinstance(stop, str) else None,
-        "analytics": associate_pages(graph, summary) if summary is not None else None,
+        "analytics": analytics,
+        "signals": signals[:1000], "signal_count": len(signals),
         "nodes": [{key: node.get(key) for key in fields} for node in graph["nodes"]],
         "edges": [{key: edge[key] for key in ("source", "target", "count")}
                   for edge in graph["edges"]],

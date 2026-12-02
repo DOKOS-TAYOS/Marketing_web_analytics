@@ -13,6 +13,7 @@ from .gsc_oauth import open_google_query
 from .gsc_runner import collect_range, validate_range
 from .config import Config, load_config
 from .crawl import crawl_pages
+from .demo import create_demo
 from .site import SiteSession
 from .snapshot import load_snapshot
 from .viewer import export_viewer
@@ -68,9 +69,15 @@ def main(argv: list[str] | None = None) -> int:
     gsc.add_argument("--end", required=True, type=date.fromisoformat)
     gsc.add_argument("--max-requests", type=int, default=200)
     gsc.add_argument("--confirm-authorized", action="store_true")
+    demo = commands.add_parser("demo", help="Generate a fresh offline synthetic example")
+    demo.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
+        if args.command == "demo":
+            create_demo(args.output)
+            _LOG.info("Synthetic demo created: graph.json, analytics.sqlite, viewer.html")
+            return 0
         if args.command == "collect-gsc":
             if not args.confirm_authorized:
                 raise ValueError("Explicit property authorization required")

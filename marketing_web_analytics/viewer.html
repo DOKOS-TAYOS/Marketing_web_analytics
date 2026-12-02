@@ -33,7 +33,7 @@ svg line{stroke:currentColor;stroke-opacity:.6} svg path{fill:currentColor}
 .neighbors button{width:100%;text-align:left;overflow-wrap:anywhere;font-size:.82rem}
 .muted{color:var(--muted);font-size:.82rem}
 #overview{margin-bottom:20px} #overview svg rect{fill:var(--accent);stroke:none} #analytics-info,#metrics{white-space:pre-wrap;overflow-wrap:anywhere} #overview-controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-[hidden]{display:none!important} #analytics-detail table{table-layout:auto} #analytics-detail td{overflow-wrap:anywhere} #analytics-detail th:first-child{width:auto}
+#global-map{margin-top:12px} #global-map circle{fill:var(--accent);stroke:currentColor} #global-map circle[data-observed="false"]{fill:none} #global-map circle[data-active="true"]{stroke-width:3} #global-map path{fill:none;stroke:currentColor;stroke-opacity:.55} #global-map marker path{fill:currentColor;stroke:none} #signal-list li{margin:8px 0;overflow-wrap:anywhere} #signal-list button{max-width:100%;overflow-wrap:anywhere;text-align:left} [hidden]{display:none!important} #analytics-detail table{table-layout:auto} #analytics-detail td{overflow-wrap:anywhere} #analytics-detail th:first-child{width:auto}
 @media(max-width:850px){main{grid-template-columns:1fr}body{padding:12px}}
 </style>
 </head>
@@ -41,6 +41,8 @@ svg line{stroke:currentColor;stroke-opacity:.6} svg path{fill:currentColor}
 <header><div><h1>Marketing Web Analytics</h1><p id="site"></p></div><label><span data-i="language">Language</span><select id="lang"><option value="en">English</option><option value="es">Español</option></select></label></header>
 <p id="coverage"></p>
 <section id="overview"><h2 data-i="overview">Snapshot depth distribution</h2><p class="muted" data-i="overviewNote">Counts by shortest hyperlink distance, not a hierarchy.</p><svg id="depth-chart" viewBox="0 0 660 170" role="img"></svg><div id="overview-controls"></div><p id="analytics-info" hidden></p><div id="date-controls" class="controls" hidden><label><span data-i="start">Start</span><input id="date-start" type="date"></label><label><span data-i="end">End</span><input id="date-end" type="date"></label><button id="apply-dates" data-i="apply">Apply</button><span id="date-error" role="status"></span></div><details id="unmatched-panel" hidden><summary data-i="unmatched">Unmatched analytics URLs</summary><ul id="unmatched"></ul></details></section>
+<section id="global-section"><h2 data-i="global">Directed graph overview</h2><p class="muted" id="global-count"></p><svg id="global-map" viewBox="0 0 660 330" role="img"></svg><p class="muted" data-i="globalNote">Deterministic sample; use the page list for all nodes. Actual edges only.</p></section>
+<section><h2 data-i="signals">Review opportunities</h2><p class="muted" data-i="signalNote">Review signals, not causal findings. Analytics signals refer to the exported date range.</p><label><span data-i="kind">Signal</span><select id="signal-kind"><option value="all" data-i="all">All</option><option value="linked_error" data-i="linked_error">Linked HTTP error</option><option value="not_reached" data-i="not_reached">Not reached by observed links</option><option value="deep_page" data-i="deep_page">Deep page</option><option value="review_ctr" data-i="review_ctr">Review CTR</option></select></label><p class="muted" id="signal-count"></p><ul id="signal-list"></ul></section>
 <main>
 <section>
 <h2 data-i="pages">Pages</h2>
@@ -68,8 +70,8 @@ svg line{stroke:currentColor;stroke-opacity:.6} svg path{fill:currentColor}
 const data=JSON.parse(document.getElementById("graph-data").textContent);
 const el=id=>document.getElementById(id);
 const labels={
- en:{language:"Language",pages:"Pages",search:"Search URL or title",state:"State",all:"All",observed:"Observed",unobserved:"Unobserved",errors:"Errors",depth:"Depth",unreachable:"Unreachable",prev:"Previous",next:"Next",url:"URL",status:"HTTP",details:"Page details",links:"Directed hyperlink neighborhood",explain:"Arrows represent actual links, not URL hierarchy. Only the first 12 neighbors in each direction are drawn.",incoming:"Incoming",outgoing:"Outgoing",title:"Title",description:"Description",canonical:"Canonical",robots:"Robots",sources:"Discovery sources",error:"Error",coverage:"Coverage",stop:"Stop reason",unknown:"Unknown",selected:"Selected",neighbors:"Neighbors shown",overview:"Snapshot depth distribution",overviewNote:"Counts by shortest hyperlink distance, not a hierarchy.",unmatched:"Unmatched analytics URLs (first 100)",analytics:"Query-visible metrics, not total traffic",missing:"No returned rows",clicks:"Clicks",impressions:"Impressions",position:"Position",days:"Collected days",capped:"Capped days",start:"Start",end:"End",apply:"Apply",dateError:"Choose dates within the exported interval.",trend:"Daily observations",queries:"Queries (first 100)",query:"Query",date:"Date"},
- es:{language:"Idioma",pages:"Páginas",search:"Buscar URL o título",state:"Estado",all:"Todas",observed:"Observadas",unobserved:"No observadas",errors:"Errores",depth:"Profundidad",unreachable:"Inalcanzable",prev:"Anterior",next:"Siguiente",url:"URL",status:"HTTP",details:"Detalles de página",links:"Vecindad de hipervínculos dirigidos",explain:"Las flechas son enlaces reales, no jerarquía de URL. Se dibujan hasta 12 vecinos por dirección.",incoming:"Entrantes",outgoing:"Salientes",title:"Título",description:"Descripción",canonical:"Canónica",robots:"Robots",sources:"Procedencia",error:"Error",coverage:"Cobertura",stop:"Motivo de finalización",unknown:"Desconocido",selected:"Seleccionada",neighbors:"Vecinos mostrados",overview:"Distribución de profundidad",overviewNote:"Recuento por distancia mínima de hipervínculos, no una jerarquía.",unmatched:"URL analíticas sin correspondencia (primeras 100)",analytics:"Métricas de consultas visibles, no tráfico total",missing:"Sin filas devueltas",clicks:"Clics",impressions:"Impresiones",position:"Posición",days:"Días recogidos",capped:"Días limitados",start:"Inicio",end:"Fin",apply:"Aplicar",dateError:"Selecciona fechas dentro del intervalo exportado.",trend:"Observaciones diarias",queries:"Consultas (primeras 100)",query:"Consulta",date:"Fecha"}
+ en:{language:"Language",pages:"Pages",search:"Search URL or title",state:"State",all:"All",observed:"Observed",unobserved:"Unobserved",errors:"Errors",depth:"Depth",unreachable:"Unreachable",prev:"Previous",next:"Next",url:"URL",status:"HTTP",details:"Page details",links:"Directed hyperlink neighborhood",explain:"Arrows represent actual links, not URL hierarchy. Only the first 12 neighbors in each direction are drawn.",incoming:"Incoming",outgoing:"Outgoing",title:"Title",description:"Description",canonical:"Canonical",robots:"Robots",sources:"Discovery sources",error:"Error",coverage:"Coverage",stop:"Stop reason",unknown:"Unknown",selected:"Selected",neighbors:"Neighbors shown",overview:"Snapshot depth distribution",overviewNote:"Counts by shortest hyperlink distance, not a hierarchy.",unmatched:"Unmatched analytics URLs (first 100)",analytics:"Query-visible metrics, not total traffic",missing:"No returned rows",clicks:"Clicks",impressions:"Impressions",position:"Position",days:"Collected days",capped:"Capped days",start:"Start",end:"End",apply:"Apply",dateError:"Choose dates within the exported interval.",trend:"Daily observations",queries:"Queries (first 100)",query:"Query",date:"Date",global:"Directed graph overview",globalNote:"Deterministic sample; use the page list for all nodes. Actual edges only.",signals:"Review opportunities",signalNote:"Review signals, not causal findings. Analytics signals refer to the exported date range.",kind:"Signal",linked_error:"Linked HTTP error",not_reached:"Not reached by observed links",deep_page:"Deep page (depth ≥ 4)",review_ctr:"Review CTR (≥100 impressions, CTR ≤2%, position 4–20)"},
+ es:{language:"Idioma",pages:"Páginas",search:"Buscar URL o título",state:"Estado",all:"Todas",observed:"Observadas",unobserved:"No observadas",errors:"Errores",depth:"Profundidad",unreachable:"Inalcanzable",prev:"Anterior",next:"Siguiente",url:"URL",status:"HTTP",details:"Detalles de página",links:"Vecindad de hipervínculos dirigidos",explain:"Las flechas son enlaces reales, no jerarquía de URL. Se dibujan hasta 12 vecinos por dirección.",incoming:"Entrantes",outgoing:"Salientes",title:"Título",description:"Descripción",canonical:"Canónica",robots:"Robots",sources:"Procedencia",error:"Error",coverage:"Cobertura",stop:"Motivo de finalización",unknown:"Desconocido",selected:"Seleccionada",neighbors:"Vecinos mostrados",overview:"Distribución de profundidad",overviewNote:"Recuento por distancia mínima de hipervínculos, no una jerarquía.",unmatched:"URL analíticas sin correspondencia (primeras 100)",analytics:"Métricas de consultas visibles, no tráfico total",missing:"Sin filas devueltas",clicks:"Clics",impressions:"Impresiones",position:"Posición",days:"Días recogidos",capped:"Días limitados",start:"Inicio",end:"Fin",apply:"Aplicar",dateError:"Selecciona fechas dentro del intervalo exportado.",trend:"Observaciones diarias",queries:"Consultas (primeras 100)",query:"Consulta",date:"Fecha",global:"Vista global del grafo dirigido",globalNote:"Muestra determinista; usa el listado para todos los nodos. Solo enlaces reales.",signals:"Oportunidades de revisión",signalNote:"Indicios para revisar, no conclusiones causales. Los indicios analíticos corresponden al intervalo exportado.",kind:"Indicio",linked_error:"Error HTTP enlazado",not_reached:"No alcanzada por enlaces observados",deep_page:"Página profunda (profundidad ≥ 4)",review_ctr:"Revisar CTR (≥100 impresiones, CTR ≤2%, posición 4–20)"}
 };
 let lang="en",selected=null,offset=0;
 let analyticsView=data.analytics;
@@ -109,6 +111,39 @@ const ns="http://www.w3.org/2000/svg";
 function svg(name,attrs,text){
  const node=document.createElementNS(ns,name);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));
  if(text!==undefined)node.textContent=text;return node;
+}
+// A bounded circular overview, not a force layout or inferred tree.
+const overviewNodes=[...data.nodes].sort((a,b)=>(a.depth??Infinity)-(b.depth??Infinity)||a.url.localeCompare(b.url)).slice(0,60);
+const overviewIds=new Set(overviewNodes.map(n=>n.id));
+const overviewEdges=data.edges.filter(e=>overviewIds.has(e.source)&&overviewIds.has(e.target)).slice(0,120);
+function globalOverview(){
+ const root=el("global-map");root.replaceChildren();root.setAttribute("aria-label",t("global"));
+ const coords=new Map();
+ overviewNodes.forEach((n,i)=>{const a=2*Math.PI*i/overviewNodes.length-Math.PI/2;coords.set(n.id,[330+280*Math.cos(a),165+140*Math.sin(a)]);});
+ const defs=svg("defs",{}),marker=svg("marker",{id:"global-arrow",markerWidth:7,markerHeight:7,refX:6,refY:3.5,orient:"auto"});
+ marker.append(svg("path",{d:"M0 0 L7 3.5 L0 7 Z"}));defs.append(marker);root.append(defs);
+ for(const e of overviewEdges){
+  const [x,y]=coords.get(e.source),[u,v]=coords.get(e.target),distance=Math.hypot(u-x,v-y);
+  const d=distance===0?"M"+(x+4)+" "+y+" c18 -22 18 22 0 4":
+   "M"+(x+6*(u-x)/distance)+" "+(y+6*(v-y)/distance)+" L"+(u-8*(u-x)/distance)+" "+(v-8*(v-y)/distance);
+  root.append(svg("path",{d,"marker-end":"url(#global-arrow)"}));
+ }
+ for(const n of overviewNodes){
+  const [x,y]=coords.get(n.id),circle=svg("circle",{cx:x,cy:y,r:6,"data-observed":n.observed,"data-active":n.id===selected});
+  circle.append(svg("title",{},n.url));circle.addEventListener("click",()=>select(n.id));root.append(circle);
+ }
+ el("global-count").textContent=overviewNodes.length+"/"+data.nodes.length+" · "+overviewEdges.length+"/"+data.edges.length+" "+t("links");
+}
+function signalList(){
+ const kind=el("signal-kind").value,items=data.signals.filter(s=>kind==="all"||s.kind===kind);
+ const target=el("signal-list");target.replaceChildren();
+ for(const signal of items.slice(0,100)){
+  const node=byId.get(signal.node_id),li=document.createElement("li"),p=document.createElement("span");
+  li.append(button(node,node.url));
+  const evidence=Object.entries(signal.evidence).map(([k,v])=>(labels[lang][k]||k)+": "+(k==="ctr"?(100*v).toFixed(2)+"%":typeof v==="number"?Number(v.toFixed(2)):v)).join(" · ");
+  p.textContent=" "+t(signal.kind)+" · "+evidence;li.append(p);target.append(li);
+ }
+ el("signal-count").textContent=Math.min(items.length,100)+"/"+items.length+" · "+data.signals.length+"/"+data.signal_count;
 }
 function overview(){
  const counts=new Map();
@@ -214,15 +249,16 @@ function details(){
  el("neighbor-count").textContent=t("neighbors")+": "+Math.min(ins.length,neighborListLimit)+"/"+ins.length+" "+t("incoming")+" · "+Math.min(outs.length,neighborListLimit)+"/"+outs.length+" "+t("outgoing");
  draw(n,ins,outs);detailedAnalytics(n);
 }
-function select(id){selected=id;for(const b of el("rows").querySelectorAll("button")){const active=b.dataset.nodeId===id;b.setAttribute("aria-current",String(active));b.closest("tr").dataset.selected=String(active);}details();}
+function select(id){selected=id;for(const b of el("rows").querySelectorAll("button")){const active=b.dataset.nodeId===id;b.setAttribute("aria-current",String(active));b.closest("tr").dataset.selected=String(active);}details();globalOverview();}
 function localize(){
  document.documentElement.lang=lang;
  for(const node of document.querySelectorAll("[data-i]"))node.textContent=t(node.dataset.i);
  el("site").textContent=data.site;
  el("coverage").textContent=t("coverage")+": "+data.coverage.observed+" / "+data.coverage.discovered+" · "+data.edges.length+" "+t("links")+"\n"+data.crawl_id+" · "+data.created_at+(data.stop_reason?" · "+t("stop")+": "+data.stop_reason:"");
- overview();analyticsInfo();rows();details();
+ overview();globalOverview();signalList();analyticsInfo();rows();details();
 }
 for(const id of ["search","state","depth"])el(id).addEventListener("input",()=>{offset=0;rows();});
+el("signal-kind").addEventListener("change",signalList);
 el("prev").addEventListener("click",()=>{offset-=pageSize;rows();});
 el("next").addEventListener("click",()=>{offset+=pageSize;rows();});
 el("lang").addEventListener("change",()=>{lang=el("lang").value;localize();});
