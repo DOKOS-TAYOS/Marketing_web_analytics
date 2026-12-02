@@ -37,3 +37,5 @@ Begin with scope/limit provenance and graph validation, improve bounded structur
 - Blocks 16, 18 and 21–24: remaining acceptance criteria stay open; no production readiness claimed.
 
 Subsequent consolidation (PR pending): cumulative sitemap refresh after newly acquired origin policies and global accepted-document body budget. Hard whole-crawl CPU/time bounds and controlled live validation remain open.
+
+Interactive analytics increment: optional bounded detailed rows, local date filtering, query drilldown, daily observations and real Chromium interaction regressions. The crawler remains release-gated. Larger-dataset benchmarks, manual accessibility, OAuth onboarding, and release gates are not yet closed.

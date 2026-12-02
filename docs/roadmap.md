@@ -48,12 +48,13 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Define bounded validated structural graph import and legacy v1 compatibility (PR #11, integrated).
 - [x] Generate self-contained HTML with embedded structural graph and restrictive CSP (PR #11, integrated).
 - [x] Add real Chromium file:// smoke test in Linux CI (PR #11, integrated).
-- [ ] Verify full browser interactions and asset/licensing requirements.
+- [x] Add real Chromium interaction coverage for search, filters, selection focus, language and analytics (current PR; CI pending).
+- [ ] Extended keyboard/assistive-technology and asset/licensing verification.
 - [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (PR #11, integrated).
 - [x] Add bounded global depth distribution and filter navigation (PR #12, integrated).
 - [ ] Evaluate global graph layout and remaining inspection features.
 - [x] Implement initial ES/EN interface, inert data embedding and render caps (PR #11, integrated).
-- [ ] Browser tests, accessibility review and larger-data performance validation.
+- [ ] Broader accessibility review and larger-data performance validation.
 
 ## Phase 3: Search Console and SQLite
 - [x] Verify current Google Search Analytics query, pagination, data limits and read-only scope; document credential boundary (PR #12, integrated).

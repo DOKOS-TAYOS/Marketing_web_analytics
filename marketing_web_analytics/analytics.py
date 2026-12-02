@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from time import monotonic
 from contextlib import closing
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -88,6 +89,9 @@ def summarize_pages(path: Path, property_id: str, start: date, end: date, *,
     uri = path.resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as connection:
         connection.execute("PRAGMA trusted_schema=OFF")
+        connection.execute("PRAGMA query_only=ON")
+        deadline = monotonic() + 15.0
+        connection.set_progress_handler(lambda: int(monotonic() >= deadline), 10_000)
         if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
             raise ValueError("Unsupported analytics schema version")
         connection.execute("BEGIN")
@@ -114,7 +118,8 @@ def summarize_pages(path: Path, property_id: str, start: date, end: date, *,
                 row = parse_row({"keys": [page, query], "clicks": clicks,
                                  "impressions": impressions, "position": position})
                 record = [day, row.page, row.query, row.clicks, row.impressions, row.position]
-                size += len(json.dumps(record, ensure_ascii=True)) + 1
+                serialized = json.dumps(record, ensure_ascii=True)
+                size += len(serialized) + 1 + 5 * sum(serialized.count(c) for c in "<>&")
                 if len(details) >= MAX_DETAIL_ROWS or size > MAX_DETAIL_BYTES:
                     raise ValueError("Interactive analytics exceeds export limits; narrow the range")
                 details.append(record)

@@ -1,29 +1,28 @@
-"""Opt-in real Chromium smoke test using only a synthetic local file."""
+"""Opt-in real Chromium tests using only synthetic local files."""
 
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
+from marketing_web_analytics.analytics import store_day, summarize_pages
 from marketing_web_analytics.graph import Page, build_graph
-from marketing_web_analytics.viewer import render_viewer
+from marketing_web_analytics.gsc import SearchDay, SearchRow
+from marketing_web_analytics.viewer import _hash, render_viewer
 
 
 @unittest.skipUnless(os.environ.get("MWA_REQUIRE_BROWSER") == "1",
                      "Enable with MWA_REQUIRE_BROWSER=1")
 class BrowserTests(unittest.TestCase):
-    def test_file_url_renders_rows_details_and_svg(self) -> None:
+    def dump_dom(self, document: str) -> str:
         browser = shutil.which("google-chrome") or shutil.which("chromium")
         self.assertIsNotNone(browser, "Chromium executable required")
-        root = "https://example.com/"
-        graph = build_graph(root, "browser-fixture",
-                            [Page(root, 200, title="Synthetic home")],
-                            [(root, root + "child")])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "viewer.html"
-            path.write_text(render_viewer(graph), encoding="utf-8", newline="\n")
+            path.write_text(document, encoding="utf-8", newline="\n")
             result = subprocess.run(
                 [browser, "--headless", "--disable-background-networking",
                  "--disable-component-update", "--no-first-run",
@@ -33,7 +32,68 @@ class BrowserTests(unittest.TestCase):
                 capture_output=True, text=True, encoding="utf-8",
                 errors="replace", timeout=40, check=True,
             )
-        self.assertIn('<tbody id="rows"><tr', result.stdout)
-        self.assertIn("Title: Synthetic home", result.stdout)
-        self.assertIn('marker-end="url(#arrow)"', result.stdout)
-        self.assertIn("https://example.com/child", result.stdout)
+        return result.stdout
+
+    def test_file_url_renders_rows_details_and_svg(self) -> None:
+        root = "https://example.com/"
+        graph = build_graph(root, "browser-fixture",
+                            [Page(root, 200, title="Synthetic home")],
+                            [(root, root + "child")])
+        output = self.dump_dom(render_viewer(graph))
+        self.assertIn('<tbody id="rows"><tr', output)
+        self.assertIn("Title: Synthetic home", output)
+        self.assertIn('marker-end="url(#arrow)"', output)
+        self.assertIn("https://example.com/child", output)
+
+    def test_search_filters_pagination_language_and_analytics(self) -> None:
+        root = "https://example.com/"
+        child = root + "child-000"
+        graph = build_graph(root, "browser-fixture",
+            [Page(root, 200, title="Home"),
+             Page(child, 404, title='needle </script><img src=x onerror=alert(1)>')],
+            [(root, root + f"child-{i:03}") for i in range(105)])
+        prop, day1, day2 = "sc-domain:example.com", date(2026, 11, 1), date(2026, 11, 2)
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "analytics.sqlite"
+            store_day(db, SearchDay(prop, day1, (SearchRow(child, "query A", 1, 2, 4),),
+                                     1, "visible_exhausted"))
+            store_day(db, SearchDay(prop, day2, (SearchRow(child, "query B", 0, 8, 8),),
+                                     1, "visible_exhausted"))
+            document = render_viewer(graph, summary=summarize_pages(
+                db, prop, day1, day2, include_details=True))
+        # Test-only script, authorized by its own hash. Production output is unchanged.
+        script = """
+(() => {
+ const e=id=>document.getElementById(id);
+ const check=(condition,message)=>{if(!condition)throw Error(message);};
+ const change=(id,value,event="input")=>{e(id).value=value;e(id).dispatchEvent(new Event(event,{bubbles:true}));};
+ const result=document.createElement("p");result.id="browser-test-result";
+ try {
+  check(e("rows").rows.length===100,"first page");
+  e("next").click();check(e("rows").rows.length===6,"second page");
+  e("prev").click();check(e("rows").rows.length===100,"previous page");
+  change("search","needle");check(e("rows").rows.length===1,"search");
+  const button=e("rows").querySelector("button");
+  button.focus();button.click();
+  check(document.activeElement===button,"selection focus");
+  check(button.getAttribute("aria-current")==="true","selected state");
+  check(e("metrics").textContent.includes("10.00%"),"full-range CTR");
+  check(e("metrics").textContent.includes("7.20"),"weighted position");
+  change("date-end","2026-11-01");e("apply-dates").click();
+  check(e("metrics").textContent.includes("50.00%"),"filtered CTR");
+  check(e("queries").textContent.includes("query A")&&!e("queries").textContent.includes("query B"),"query filter");
+  check(e("daily").querySelectorAll("tbody tr").length===1,"daily observations");
+  change("lang","es","change");check(document.documentElement.lang==="es","language");
+  check(e("metrics").textContent.includes("Clics"),"localized metrics");
+  change("search","");change("state","errors");check(e("rows").rows.length===1,"state filter");
+  change("state","all");change("depth","0");check(e("rows").rows.length===1,"depth filter");
+  check(!document.querySelector("img"),"inert malicious title");
+  result.textContent="PASS";
+ }catch(error){result.textContent="FAIL: "+error.message;}
+ document.body.append(result);
+})();
+"""
+        document = document.replace("'; style-src", "' 'sha256-" + _hash(script) + "'; style-src", 1)
+        document = document.replace("</body>", "<script>" + script + "</script></body>", 1)
+        output = self.dump_dom(document)
+        self.assertIn('<p id="browser-test-result">PASS</p>', output[-3000:])
