@@ -94,6 +94,8 @@ def build_graph(
     crawl_id: str,
     pages: Iterable[Page],
     links: Iterable[tuple[str, str]],
+    *,
+    discovered: Iterable[str] = (),
 ) -> dict:
     """Build a single-host graph from observations and actual hyperlink pairs."""
     site = normalize_url(site)
@@ -128,7 +130,7 @@ def build_graph(
             normalize_url(page.canonical)
         observed[url] = page
 
-    urls = {site, *observed}
+    urls = {site, *observed, *(scoped(url) for url in discovered)}
     edges: Counter[tuple[str, str]] = Counter()
     adjacency: dict[str, set[str]] = defaultdict(set)
     for source, target in links:

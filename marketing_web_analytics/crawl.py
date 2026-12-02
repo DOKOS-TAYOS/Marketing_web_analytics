@@ -1,0 +1,175 @@
+"""Internal deterministic page exploration; no live-crawl CLI is exposed."""
+
+from collections import deque
+from dataclasses import asdict, dataclass
+
+from .discovery import SitemapDiscovery, discover_sitemaps
+from .graph import Page, build_graph
+from .html import parse_html
+from .site import SiteSession
+from .transport import (
+    Redirect, RequestBudgetExceeded, RequestDenied, SessionDeadlineExceeded,
+    TransportError,
+)
+
+
+_HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
+# Limit codec choices: never dispatch arbitrary codecs supplied by a website.
+_ENCODINGS = {
+    "utf-8": "utf-8-sig", "utf8": "utf-8-sig",
+    "us-ascii": "ascii", "ascii": "ascii",
+    "iso-8859-1": "latin-1", "latin-1": "latin-1",
+    "windows-1252": "cp1252", "cp1252": "cp1252",
+}
+
+
+@dataclass(frozen=True)
+class Acquisition:
+    requested: str
+    final: str | None
+    status: int | None
+    error: str | None
+    redirects: tuple[Redirect, ...] = ()
+
+
+@dataclass(frozen=True)
+class CrawlResult:
+    seed: str
+    pages: tuple[Page, ...]
+    links: tuple[tuple[str, str], ...]
+    discoveries: tuple[str, ...]
+    sitemap: SitemapDiscovery
+    acquisitions: tuple[Acquisition, ...]
+    rejected_links: int
+    omitted_links: int
+    omitted_urls: int
+    pending_urls: int
+    requests: int
+    stop_reason: str
+
+    def graph(self, crawl_id: str) -> dict:
+        graph = build_graph(self.seed, crawl_id, self.pages, self.links,
+                            discovered=self.discoveries)
+        graph["crawl"] = {
+            "stop_reason": self.stop_reason,
+            "requests": self.requests,
+            "page_attempts": len(self.acquisitions),
+            "rejected_links": self.rejected_links,
+            "omitted_links": self.omitted_links,
+            "omitted_urls": self.omitted_urls,
+            "pending_urls": self.pending_urls,
+            "sitemap": asdict(self.sitemap),
+            "acquisitions": [asdict(item) for item in self.acquisitions],
+        }
+        return graph
+
+
+def crawl_pages(session: SiteSession) -> CrawlResult:
+    """Explore a preauthorized session with independent page and link budgets.
+
+    Depth here is frontier distance from seed or sitemap roots, not graph depth.
+    The graph computes directed hyperlink depth from the original seed alone.
+    """
+    transport = session.transport
+    limits = transport.limits
+    policy = transport.policy
+    seed = policy.start_url
+    sitemap = discover_sitemaps(session)
+    known: dict[str, int] = {}
+    pending: deque[tuple[str, int]] = deque()
+    pages: dict[str, Page] = {}
+    links: list[tuple[str, str]] = []
+    acquisitions: list[Acquisition] = []
+    rejected_links = omitted_links = omitted_urls = 0
+
+    def discover(url: str, depth: int) -> bool:
+        nonlocal omitted_urls
+        if url in known:
+            return True
+        if len(known) >= limits.max_discovered_urls:
+            omitted_urls += 1
+            return False
+        known[url] = depth
+        if depth <= limits.max_depth and session.robots.allows(url):
+            pending.append((url, depth))
+        return True
+
+    discover(seed, 0)
+    for url in sitemap.pages:
+        discover(url, 0)
+
+    stop = sitemap.stop_reason
+    if not session.robots.allows(seed) and not pending and stop is None:
+        stop = "robots_denied"
+    while pending and stop is None:
+        url, depth = pending.popleft()
+        if url in pages:
+            continue
+        if len(acquisitions) >= limits.max_pages:
+            pending.appendleft((url, depth))
+            stop = "page_budget"
+            break
+        if session.stopped:
+            pending.appendleft((url, depth))
+            stop = "server_throttling"
+            break
+        try:
+            transport.check_deadline()
+            response = session.get(url, media_types=_HTML_TYPES)
+        except (RequestBudgetExceeded, SessionDeadlineExceeded) as exc:
+            pending.appendleft((url, depth))
+            stop = ("request_budget" if isinstance(exc, RequestBudgetExceeded)
+                    else "session_duration")
+            break
+        except (RequestDenied, TransportError, ValueError) as exc:
+            error = "robots_denied" if isinstance(exc, RequestDenied) else "acquisition_failed"
+            acquisitions.append(Acquisition(url, None, None, error))
+            pages[url] = Page(url, error=error)
+            continue
+
+        final = response.url
+        # A redirect observation is not a hyperlink and never rewrites identity.
+        for redirect in response.redirects:
+            pages.setdefault(redirect.source, Page(redirect.source, redirect.status))
+        error = None
+        page = Page(final, response.status)
+        targets: tuple[str, ...] = ()
+        if response.body is not None and response.media_type in _HTML_TYPES:
+            encoding = _ENCODINGS.get((response.charset or "utf-8").lower())
+            if encoding is None:
+                error = "unsupported_charset"
+            else:
+                try:
+                    html = response.body.decode(encoding, errors="strict")
+                    page, targets = parse_html(final, html, response.status)
+                except (UnicodeError, ValueError):
+                    error = "html_decode_or_parse_failed"
+        if error is not None:
+            page = Page(final, response.status, error=error)
+        acquisitions.append(Acquisition(url, final, response.status, error, response.redirects))
+        already_observed = final in pages
+        pages.setdefault(final, page)
+        if not already_observed:
+            for target in targets:
+                try:
+                    target = policy.validate_url(target)
+                except ValueError:
+                    rejected_links += 1
+                    continue
+                # Preserve actual in-host links even when robots blocks traversal.
+                if len(links) >= limits.max_links:
+                    omitted_links += 1
+                    continue
+                if discover(target, depth + 1):
+                    links.append((final, target))
+                else:
+                    omitted_links += 1
+        if session.stopped:
+            stop = "server_throttling"
+
+    # Count retained but unobserved discoveries (including robots/depth skips).
+    pending_count = sum(url not in pages for url in known)
+    return CrawlResult(seed, tuple(pages.values()), tuple(links), tuple(known),
+                       sitemap, tuple(acquisitions), rejected_links, omitted_links,
+                       omitted_urls, pending_count, transport.attempts,
+                       stop or "frontier_exhausted")

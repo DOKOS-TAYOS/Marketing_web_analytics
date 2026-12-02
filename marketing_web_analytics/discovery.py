@@ -28,6 +28,7 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
     policy = session.transport.policy
     pending: deque[tuple[str, int]] = deque()
     scheduled: set[str] = set()
+    resolved: set[str] = set()
     pages: dict[str, None] = {}
     fetched = rejected = duplicates = omitted = 0
     errors: list[tuple[str, str]] = []
@@ -43,7 +44,7 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
         if not session.robots.allows(url):
             rejected += 1
             return
-        if url in scheduled:
+        if url in scheduled or url in resolved:
             duplicates += 1
             return
         if depth > limits.max_sitemap_depth or len(scheduled) >= limits.max_sitemaps:
@@ -57,6 +58,9 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
 
     while pending:
         url, depth = pending.popleft()
+        if url in resolved:
+            duplicates += 1
+            continue
         try:
             session.transport.check_deadline()
             response = session.get(url, media_types=_XML_TYPES)
@@ -68,6 +72,11 @@ def discover_sitemaps(session: SiteSession) -> SitemapDiscovery:
             if response.status != 200 or response.body is None:
                 errors.append((url, f"Unsupported sitemap response: {response.status}"))
                 continue
+            if response.url in resolved:
+                duplicates += 1
+                continue
+            resolved.update(redirect.source for redirect in response.redirects)
+            resolved.add(response.url)
             document = parse_sitemap(response.body, policy)
         except (RequestBudgetExceeded, SessionDeadlineExceeded) as exc:
             stop_reason = ("request_budget" if isinstance(exc, RequestBudgetExceeded)

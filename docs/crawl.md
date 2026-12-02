@@ -1,0 +1,9 @@
+# Internal crawl frontier
+
+The internal crawl_pages function accepts an already established SiteSession and discovers advertised sitemaps before processing a deterministic breadth-first frontier. The original seed and retained sitemap discoveries start at exploration depth zero; this is not hyperlink depth. The graph computes shortest directed hyperlink distance from the original seed only.
+
+The page budget counts logical page acquisition attempts, including failed acquisitions; redirect hops consume the shared HTTP request budget and may produce extra observed nodes. The discovery and link budgets cap retained frontier URLs and hyperlink occurrences; redirects can add observed nodes outside the frontier cap. Robots-denied and depth-limited linked URLs can remain unobserved. The pending_urls counter counts retained unobserved discoveries, not only queued URLs. A frontier-exhausted result is not proof of full website coverage. Omission counters count events, not estimated unique pages. Sitemap entries are not fabricated edges. Successful redirect chains are retained separately with their requested and final URLs; partial chains on failed requests remain a known limitation. Repeated final pages do not add duplicate extracted links.
+
+HTML uses a small allowlist of text encodings with strict decoding; missing charset defaults to UTF-8. Browser encoding detection, response-header SEO metadata and JavaScript rendering are not implemented. The graph draft v1 has an additive crawl section describing acquisition records, sitemap coverage and stop reason. It remains a draft contract, not a released schema.
+
+This increment uses synthetic sessions in tests. It does not expose a CLI or claim live-crawl readiness. Hard crawl-level cancellation, parser CPU budgets, full robots review, redirect error provenance, scope extensions and integration tests remain required.
