@@ -1,6 +1,7 @@
 """Origin-bound acquisition with mandatory robots authorization."""
 
 from collections.abc import Callable
+from threading import Event
 from urllib.parse import urlsplit
 
 from .config import Config
@@ -12,8 +13,9 @@ from .transport import HttpTransport, Redirect, Response, RequestDenied, Transpo
 class SiteSession:
     """One exact origin, one request budget, and no unaudited redirect hops."""
 
-    def __init__(self, config: Config) -> None:
-        self.transport = HttpTransport(NetworkPolicy(config.start_url), config.limits)
+    def __init__(self, config: Config, *, cancellation: Event | None = None) -> None:
+        self.transport = HttpTransport(NetworkPolicy(config.start_url), config.limits,
+                                       cancellation=cancellation)
         self.robots = load_robots(self.transport, config.start_url)
         if self.robots.crawl_delay is not None:
             self.transport.require_delay(self.robots.crawl_delay)

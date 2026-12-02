@@ -1,5 +1,6 @@
 """Parse bounded, uncompressed XML sitemap and sitemap-index documents."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from xml.etree import ElementTree
 
@@ -23,7 +24,8 @@ class Sitemap:
     duplicates: int = 0
 
 
-def parse_sitemap(body: bytes, policy: NetworkPolicy) -> Sitemap:
+def parse_sitemap(body: bytes, policy: NetworkPolicy, *,
+                  checkpoint: Callable[[], None] | None = None) -> Sitemap:
     """Extract direct loc elements only; never fetch URLs or infer graph edges."""
     if len(body) > _MAX_BYTES:
         raise SitemapError("Sitemap exceeds parser byte limit")
@@ -34,6 +36,8 @@ def parse_sitemap(body: bytes, policy: NetworkPolicy) -> Sitemap:
     # Reject DTDs/entities before handing untrusted XML to the standard parser.
     if "\x00" in text or "<!DOCTYPE" in text.upper() or "<!ENTITY" in text.upper():
         raise SitemapError("DTD, entity declarations and NUL are not supported")
+    if checkpoint is not None:
+        checkpoint()
     try:
         root = ElementTree.fromstring(text)
     except (ElementTree.ParseError, ValueError) as exc:
@@ -51,6 +55,8 @@ def parse_sitemap(body: bytes, policy: NetworkPolicy) -> Sitemap:
     rejected = duplicates = 0
     count = 0
     for child in root:
+        if checkpoint is not None:
+            checkpoint()
         if child.tag != item:
             raise SitemapError("Unexpected sitemap entry")
         count += 1

@@ -9,7 +9,7 @@ from .graph import Page, build_graph, write_snapshot
 from .html import parse_html
 from .site import SiteSession
 from .transport import (
-    Redirect, RequestBudgetExceeded, RequestDenied, SessionDeadlineExceeded,
+    CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, SessionDeadlineExceeded,
     TransportError,
 )
 
@@ -152,8 +152,9 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
             transport.check_deadline()
             response = session.get(url, media_types=_HTML_TYPES, on_redirect=trace.append)
         except (TransportError, ValueError) as exc:
-            if isinstance(exc, (RequestBudgetExceeded, SessionDeadlineExceeded)):
-                stop = ("request_budget" if isinstance(exc, RequestBudgetExceeded)
+            if isinstance(exc, (CrawlCancelled, RequestBudgetExceeded, SessionDeadlineExceeded)):
+                stop = ("cancelled" if isinstance(exc, CrawlCancelled) else
+                        "request_budget" if isinstance(exc, RequestBudgetExceeded)
                         else "session_duration")
                 if not trace and transport.attempts == attempts_before:
                     pending.appendleft((url, depth))
@@ -184,7 +185,11 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
             else:
                 try:
                     html = response.body.decode(encoding, errors="strict")
-                    page, targets = parse_html(final, html, response.status)
+                    page, targets = parse_html(final, html, response.status,
+                                               checkpoint=transport.check_deadline)
+                except (CrawlCancelled, SessionDeadlineExceeded) as exc:
+                    stop = "cancelled" if isinstance(exc, CrawlCancelled) else "session_duration"
+                    error = stop
                 except (UnicodeError, ValueError):
                     error = "html_decode_or_parse_failed"
         if error is not None:
@@ -192,8 +197,14 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
         acquisitions.append(Acquisition(url, final, response.status, error, response.redirects))
         already_observed = final in pages
         pages.setdefault(final, page)
-        if not already_observed:
-            for target in targets:
+        if not already_observed and stop is None:
+            for index, target in enumerate(targets):
+                try:
+                    transport.check_deadline()
+                except (CrawlCancelled, SessionDeadlineExceeded) as exc:
+                    stop = "cancelled" if isinstance(exc, CrawlCancelled) else "session_duration"
+                    omitted_links += len(targets) - index
+                    break
                 try:
                     target = policy.validate_url(target)
                 except ValueError:
@@ -207,7 +218,7 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                     links.append((final, target))
                 else:
                     omitted_links += 1
-        if session.stopped:
+        if session.stopped and stop is None:
             stop = "server_throttling"
 
     # Count retained but unobserved discoveries (including robots/depth skips).

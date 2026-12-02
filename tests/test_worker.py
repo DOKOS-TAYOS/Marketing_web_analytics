@@ -2,13 +2,14 @@ import json
 import subprocess
 import sys
 import unittest
+from threading import Event, Timer
 from time import monotonic
 from unittest.mock import patch
 
 from marketing_web_analytics.config import CrawlLimits
 from marketing_web_analytics.network import NetworkPolicy, NetworkPolicyError
 from marketing_web_analytics.transport import (
-    AttemptDeadlineExceeded, HttpTransport, TransportError,
+    AttemptDeadlineExceeded, CrawlCancelled, HttpTransport, TransportError,
 )
 
 
@@ -66,3 +67,41 @@ class WorkerTests(unittest.TestCase):
             with self.assertRaises(AttemptDeadlineExceeded):
                 self.transport._run_hop(self.root, self.types, monotonic() - 1)
             run.assert_not_called()
+
+    def test_cancelled_before_worker_start(self) -> None:
+        cancelled = Event()
+        cancelled.set()
+        transport = HttpTransport(NetworkPolicy(self.root), CrawlLimits(),
+                                  cancellation=cancelled)
+        with patch("marketing_web_analytics.transport.subprocess.Popen") as popen:
+            with self.assertRaises(CrawlCancelled):
+                transport.get(self.root, allow=lambda url: True)
+            popen.assert_not_called()
+        self.assertEqual(transport.attempts, 0)
+
+    def test_cancel_active_child_reaps_process(self) -> None:
+        cancelled = Event()
+        transport = HttpTransport(NetworkPolicy(self.root), CrawlLimits(),
+                                  cancellation=cancelled)
+        real_popen = subprocess.Popen
+        children = []
+        timers = []
+
+        def blocked(_args: list[str], **kwargs: object) -> subprocess.Popen:
+            child = real_popen([sys.executable, "-c", "import time; time.sleep(60)"], **kwargs)
+            children.append(child)
+            timer = Timer(0.5, cancelled.set)
+            timers.append(timer)
+            timer.start()
+            return child
+
+        try:
+            with patch("marketing_web_analytics.transport.subprocess.Popen", side_effect=blocked):
+                with self.assertRaises(CrawlCancelled):
+                    transport.get(self.root, allow=lambda url: True)
+        finally:
+            for timer in timers:
+                timer.cancel()
+                timer.join()
+        self.assertEqual(len(children), 1)
+        self.assertIsNotNone(children[0].poll())
