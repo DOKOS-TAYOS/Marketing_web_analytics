@@ -50,6 +50,11 @@ class Page:
     status: int | None = None
     title: str | None = None
     error: str | None = None
+    description: str | None = None
+    h1: tuple[str, ...] = ()
+    language: str | None = None
+    canonical: str | None = None
+    robots: str | None = None
 
 
 def build_graph(
@@ -80,8 +85,15 @@ def build_graph(
         ):
             raise ValueError("Invalid HTTP status")
         if any(value is not None and not isinstance(value, str)
-               for value in (page.title, page.error)):
+               for value in (page.title, page.error, page.description,
+                             page.language, page.canonical, page.robots)):
             raise ValueError("Invalid page metadata")
+        if not isinstance(page.h1, tuple) or not all(
+            isinstance(value, str) for value in page.h1
+        ):
+            raise ValueError("Invalid H1 metadata")
+        if page.canonical is not None:
+            normalize_url(page.canonical)
         observed[url] = page
 
     urls = {site, *observed}
@@ -113,6 +125,11 @@ def build_graph(
             "status": page.status if page else None,
             "title": page.title if page else None,
             "error": page.error if page else None,
+            "description": page.description if page else None,
+            "h1": list(page.h1) if page else None,
+            "language": page.language if page else None,
+            "canonical": normalize_url(page.canonical) if page and page.canonical else None,
+            "robots": page.robots if page else None,
             "depth": depths.get(url),
         })
     return {

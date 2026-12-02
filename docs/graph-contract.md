@@ -11,6 +11,12 @@ The first increment is a pure Python transformation of page observations and hyp
 
 The schema is not yet a stable public release. Future work includes explicit crawl run state and scope, redirects, canonical URLs, discovery sources, additional metadata, hierarchy, limits and standalone import validation.
 
+## HTML extraction
+
+The native parser consumes already obtained HTML text and extracts title, meta description, H1 headings, language, canonical declaration, robots meta directives and same-host anchor targets. It resolves relative references using the document base, preserves link multiplicity, discards non-HTTP(S) URLs, and ignores template, script and style contents. Fragment-only and empty hrefs are excluded. External canonical declarations remain metadata, not graph edges or merge instructions.
+
+This is static HTML extraction, not a browser DOM or complete HTML5 parser. It does not execute JavaScript, download resources, infer indexability, process response headers or fetch canonical targets. Malformed HTML, internationalized URLs and unusual browser URL parsing are not fully supported.
+
 ## Network boundary
 
 URL identity and hostname scope are not SSRF protection. Before implementing requests, enforce authorized hosts and schemes, DNS/address and effective destination validation (IPv4/IPv6), redirect revalidation, DNS rebinding protection, TLS verification, robots.txt, time and size limits and a bounded request budget. Test these without public network access. No real website data belongs in this repository.

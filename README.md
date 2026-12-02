@@ -11,7 +11,7 @@ Local-first web structure and organic search analytics for authorized websites.
 
 ## Status and development
 
-Early development. The network-independent graph foundation is available in Python 3.10+ and uses only the standard library. From the repository root, run:
+Early development. The network-independent graph foundation and static HTML metadata extraction are available in Python 3.10+ and uses only the standard library. From the repository root, run:
 
     python -m unittest discover -s tests -v
 
