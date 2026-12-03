@@ -87,6 +87,8 @@ def evaluate(engine, *, allow_cloud: bool, max_cost_nanos: int) -> dict:
                 value = answer(dataset, request, engine, documents, run_budget=budget)
                 plan = value["plan"]
                 passed = all(plan[key] == expected_value for key, expected_value in expected.items())
+                if identifier == "graph":
+                    passed = passed and value["data"]["pages"] == len(graph["nodes"]) and value["data"]["links"] == len(graph["edges"])
                 if identifier == "documents":
                     passed = passed and any("solar" in item["excerpt"]
                                             for item in (value["data"] or {}).get("documents", []))
@@ -94,7 +96,8 @@ def evaluate(engine, *, allow_cloud: bool, max_cost_nanos: int) -> dict:
                             "expected": expected, "actual": plan, "usage": value["usage"],
                             "cost_nanos": value["cost_nanos"]})
             except BudgetExceeded:
-                row.update({"passed": False, "error": "budget_limit"})
+                row.update({"passed": False, "error": "budget_limit",
+                            "elapsed_seconds": round(perf_counter() - started, 3)})
                 results.append(row)
                 break
             except (ProviderError, ValueError):

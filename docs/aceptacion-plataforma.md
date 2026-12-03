@@ -49,3 +49,43 @@ la caracterización de recursos y la recuperación en destino requieren
 acceso y autorización del operador. No efectuar llamadas pagadas por
 defecto. Registrar por separado lo que se comprueba en CI y lo que se
 comprueba en infraestructura real.
+
+
+## Validación en la infraestructura de destino
+
+Ejecutar sobre el SHA exacto aprobado en CI y conservar un informe de
+resultados con ese SHA, sistema operativo, versión de Python, Docker,
+modelo y revisión. No usar credenciales reales en el informe. Separar
+cada comprobación en aprobada, fallida o no ejecutada, con motivo.
+
+1. Preparar un entorno virtual limpio e instalar los extras server, ai e
+   intelligence. Ejecutar pip check y las pruebas originales y opcionales.
+   Usar los pasos de .github/workflows/tests.yml como referencia.
+2. Generar un dataset demo nuevo. Validar la configuración sin red y
+   ejecutar el modo servidor nativo y el contenedor. Comprobar el acceso
+   autenticado, la selección de web, los filtros, el chatbot con respuesta
+   simulada, las tablas, las exportaciones y los trabajos comerciales.
+3. Ejecutar la suite de evaluación con el llama.cpp disponible y, solo si
+   el operador autoriza gasto, con el perfil OpenAI. Registrar respuestas
+   válidas, fallos, latencia, tokens y coste; sin sustituir el modelo por
+   otro ni relanzar automáticamente. Ver evaluacion-ia.md.
+4. Si existen fuentes corporativas autorizadas, registrar copias de
+   solo lectura de un grafo y SQLite. Contrastar las cifras del servidor
+   y del visor offline para fechas y filtros idénticos. Comprobar
+   intervalos incompletos, varios datasets, una clasificación incremental
+   y una revisión manual. No enviar términos corporativos a un modelo
+   remoto sin autorización separada.
+5. Medir tiempos y memoria para intervalos típicos y máximos admitidos,
+   con una única instancia. Verificar cancelación entre lotes, reinicio
+   controlado y backup/restauración en un estado sintético aislado.
+6. Revisar vulnerabilidades conocidas de dependencias e imagen con las
+   herramientas disponibles, registrar base de datos y fecha del escáner
+   y separar hallazgos confirmados de falsos positivos. No modificar
+   versiones automáticamente sin pruebas. Confirmar licencia con el
+   propietario y mantener el despliegue privado.
+
+Las comprobaciones de red y modelos reales no son prerrequisito para
+usar el visor offline. Para aprobar la plataforma con IA, cada perfil
+que vaya a habilitarse necesita aceptación propia. Una prueba omitida
+no se convierte en aprobada. No fusionar por el mero hecho de completar
+una suite sintética.

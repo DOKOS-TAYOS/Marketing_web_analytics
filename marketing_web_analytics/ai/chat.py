@@ -179,7 +179,7 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
         return {**result, "answer": "Resumen del último grafo registrado.",
                 "data": {"site": graph["site"], "crawl_id": graph["crawl_id"],
                          "created_at": graph["created_at"], "coverage": graph["coverage"],
-                         "links": len(graph["edges"]),
+                         "pages": len(graph["nodes"]), "links": len(graph["edges"]),
                          "error_pages": sum(bool(n.get("error")) or (n.get("status") or 0) >= 400
                                             for n in graph["nodes"])},
                 "warnings": ["El grafo es una observación histórica; las fechas de Google no lo filtran."]}
