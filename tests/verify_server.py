@@ -1,18 +1,18 @@
 """Run real Chromium against a loopback synthetic service, with mocked inference."""
 
-import shutil
 import socket
 import subprocess
 import tempfile
 import threading
 import time
+from base64 import b64encode
 from pathlib import Path
 from unittest.mock import patch
-from urllib.request import Request, urlopen
 from urllib.error import HTTPError
-from base64 import b64encode
+from urllib.request import Request, urlopen
 
 import uvicorn
+from browser_paths import find_chromium
 
 from marketing_web_analytics.ai.chat import ChatPlan
 from marketing_web_analytics.ai.config import AIConfig, Profile
@@ -23,7 +23,7 @@ from marketing_web_analytics.server.settings import Dataset, Settings
 
 
 def main() -> None:
-    browser = shutil.which("google-chrome") or shutil.which("chromium")
+    browser = find_chromium()
     if not browser:
         raise RuntimeError("Chromium required")
     with tempfile.TemporaryDirectory() as directory:
