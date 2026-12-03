@@ -31,3 +31,6 @@ comparison-*.json
 portable-previews/
 
 server.toml
+
+state/
+deployment/config/

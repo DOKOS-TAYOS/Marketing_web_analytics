@@ -86,10 +86,10 @@ def load_ai_config(value: object, config_directory: Path) -> AIConfig:
             key = os.environ.get("MWA_LLAMA_API_KEY", "")
             endpoint = _string(entry["base_url"])
             if "ca_file" in entry:
-                value = entry["ca_file"]
-                if not isinstance(value, str) or not value or not endpoint.startswith("https://"):
+                ca_value = entry["ca_file"]
+                if not isinstance(ca_value, str) or not ca_value or not endpoint.startswith("https://"):
                     raise ValueError("A private CA requires an HTTPS llama.cpp endpoint")
-                ca_file = (config_directory / value).resolve(strict=True)
+                ca_file = (config_directory / ca_value).resolve(strict=True)
                 if not ca_file.is_file() or ca_file.stat().st_size > 1024**2:
                     raise ValueError("Invalid CA certificate file")
         profiles.append(Profile(kind, model, revision, endpoint, key, output, timeout, rates, ca_file))

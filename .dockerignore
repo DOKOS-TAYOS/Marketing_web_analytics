@@ -1,0 +1,17 @@
+**
+!pyproject.toml
+!setup.py
+!MANIFEST.in
+!README.md
+!THIRD_PARTY_NOTICES.md
+!marketing_web_analytics/
+!marketing_web_analytics/**
+!web/
+!web/**
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/.env
+**/.env.*
+**/*.sqlite
+**/*.sqlite-*

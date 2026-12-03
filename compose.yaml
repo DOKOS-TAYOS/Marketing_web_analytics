@@ -1,0 +1,37 @@
+# Internal single-process deployment. Host port is deliberately loopback-only.
+services:
+  analytics:
+    build: .
+    user: "${MWA_UID:-10001}:${MWA_GID:-10001}"
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:${MWA_PORT:-8000}:8000"
+    volumes:
+      - type: bind
+        source: ./deployment/config
+        target: /config
+        read_only: true
+      - type: bind
+        source: ./data
+        target: /data
+        read_only: true
+      - type: bind
+        source: ./state
+        target: /state
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 2g
+    cpus: 2.0
+    stop_grace_period: 90s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
