@@ -49,7 +49,7 @@ python tests/verify_oauth_install.py
 
 Real Chromium and synthetic PostgreSQL tests are exercised by CI under the conditions in .github/workflows/tests.yml. The optional PostgreSQL fixture is meant only for an isolated CI database, never an operator's database. Browser test execution requires the Chromium executable and the MWA_REQUIRE_BROWSER=1 environment variable. Use the synthetic demo to isolate local installation and rendering issues. Use check-config before a live pilot; do not make real requests solely to debug an installation. Keep real consent/authorization and crawl acceptance evidence separate from CI. Sanitize operational logs, URLs, paths and property names before sharing.
 
-For the server install the optional extras with \`python -m pip install ".[server,ai,intelligence]"\`.
+For the server install the optional extras with `python -m pip install ".[server,ai,intelligence]"`.
 Follow the full [acceptance checklist](aceptacion-plataforma.md) for the exact
 CI commands, provider evaluation and security gates. The synthetic local
 validation used Edge on Windows and Docker in WSL; the runtime image uses

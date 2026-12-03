@@ -234,3 +234,20 @@ mixed into text are rejected. The acceptance checklist and residual
 risks are documented in [platform acceptance](aceptacion-plataforma.md).
 No actual inference or live Search Console acceptance has been performed.
 The final revision still requires its own CI verification.
+
+
+## Ninth increment and integration preparation
+
+The final implementation head 42316eeb5c23b867e22e5fe615feff3aaf81a74a
+passed Tests 47214392924 and Container smoke 47214392921.
+Codex's validation on Windows and WSL produced a bounded corrective commit
+47127ce6f00f80b2ebd336b8fe6dd44680f1e3cf (LF scripts, browser detection,
+patched Debian 13 runtime). All four CI jobs passed again. The reported
+local measurements and unresolved security findings are retained in
+[acceptance](aceptacion-plataforma.md), without private paths or raw data.
+The closing documentation consolidates operator setup, credential
+boundaries, API routes, maintenance and the roadmap. The native example
+defaults to zero paid budget, and the disabled AI usage endpoint explicitly
+returns null. Integration is for an internal preview only, not a production
+certification. Real provider, Search Console, security and license gates
+remain open.
