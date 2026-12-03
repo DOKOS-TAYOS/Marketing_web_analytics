@@ -17,10 +17,12 @@ function invalidateChat(){
 }
 function syncChat(){
  const cloud=$("chat-provider").value==="openai";
+ const chatDays=analytics?analytics.days:1;
  $("chat-cloud-label").hidden=!cloud;
- $("chat-send").disabled=serverBusy||chatBusy||!serverCurrent||(serverCurrent.has_analytics&&!analytics)||!$("chat-provider").value||!$("chat-question").value.trim()||(cloud&&!$("chat-cloud").checked);
+ $("chat-send").disabled=serverBusy||chatBusy||!serverCurrent||chatDays>366||(serverCurrent.has_analytics&&!analytics)||!$("chat-provider").value||!$("chat-question").value.trim()||(cloud&&!$("chat-cloud").checked);
  if(typeof syncIntelligence==="function")syncIntelligence();
  $("chat-scope").textContent=serverCurrent?serverCurrent.label+" · "+(analytics?analytics.start+" / "+analytics.end:"Sin intervalo Google aplicado; solo resumen estructural"):"Selecciona una web.";
+ if(chatDays>366)$("chat-scope").textContent+=" · Reduce el intervalo a 366 días para consultar el chatbot.";
 }
 function ingestServerRecords(payload){
  const {property,start,end,days,coverage,records}=payload;

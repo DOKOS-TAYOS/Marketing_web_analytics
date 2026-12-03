@@ -36,8 +36,14 @@ def main() -> None:
         parser.error("Selected provider not configured")
     report = analyze_terms(dataset, args.start, args.end)
     terms = [term["query"] for term in report["terms"] if term["current"] is not None]
+    taxonomy = load_taxonomy(args.taxonomy)
+    if settings.analysis_state is not None:
+        from .review import ReviewStore
+        reviews = ReviewStore(private_database(settings.analysis_state, "manual-labels.sqlite"))
+        reviewed = reviews.get(dataset.id, taxonomy, terms)
+        terms = [term for term in terms if term not in reviewed]
     store = LabelStore(private_database(settings.ai.state_directory, "query-labels.sqlite"))
-    result = classify_terms(dataset.id, terms, load_taxonomy(args.taxonomy),
+    result = classify_terms(dataset.id, terms, taxonomy,
                             engine, store, max_new=args.max_new, allow_cloud=args.allow_cloud,
                             max_cost_nanos=args.max_cost_nanos)
     print(json.dumps(result))

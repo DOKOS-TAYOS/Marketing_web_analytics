@@ -52,7 +52,7 @@ def viewer_data(dataset: Dataset, start: date, end: date) -> dict:
 
 def _metric(key: str, clicks: int, impressions: int, weighted: float) -> dict:
     if (type(clicks) is not int or type(impressions) is not int
-            or not 0 <= clicks <= impressions or not math.isfinite(weighted)
+            or not 0 <= clicks <= impressions <= 2**53 - 1 or not math.isfinite(weighted)
             or weighted < 0):
         raise ValueError("Invalid stored metric")
     return {"key": key, "clicks": clicks, "impressions": impressions,
@@ -96,6 +96,19 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
             "SELECT day,coverage,row_count FROM collection "
             "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day", args
         ).fetchall()
+        counts = {}
+        for day, status, count in coverage:
+            if (day in counts or date.fromisoformat(day).isoformat() != day
+                    or status not in {"visible_exhausted", "row_cap"}
+                    or type(count) is not int or not 0 <= count <= 50_000):
+                raise ValueError("Invalid stored coverage")
+            counts[day] = count
+        actual = dict(connection.execute(
+            "SELECT day,COUNT(*) FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY day",
+            args).fetchall())
+        if any(day not in counts or count != counts[day] for day, count in actual.items()) or any(
+                actual.get(day, 0) != count for day, count in counts.items()):
+            raise ValueError("Inconsistent stored observations")
         # The only interpolated identifiers are selected from the fixed mapping above.
         rows = connection.execute(
             f"SELECT {column}, SUM(clicks), SUM(impressions), SUM(position*impressions) "

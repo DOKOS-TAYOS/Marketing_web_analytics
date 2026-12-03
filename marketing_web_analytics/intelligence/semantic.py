@@ -63,6 +63,7 @@ class LabelStore:
     def get(self, scope: str, terms: list[str]) -> dict[str, list[str]]:
         result = {}
         with closing(self._connect()) as db:
+            db.execute("BEGIN")
             for start in range(0, len(terms), 500):
                 batch = terms[start:start + 500]
                 placeholders = ",".join("?" for _ in batch)
@@ -148,6 +149,8 @@ def classify_terms(site_id: str, terms: list[str], taxonomy: Taxonomy,
     if checkpoint is not None:
         checkpoint(0, len(selected))
     for start in range(0, len(selected), BATCH_SIZE):
+        if checkpoint is not None:
+            checkpoint(start, len(selected))
         batch = selected[start:start+BATCH_SIZE]
         request = StructuredRequest(_INSTRUCTIONS, {"categories": categories,
             "terms": [{"index": i, "text": term} for i, term in enumerate(batch)]},

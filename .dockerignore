@@ -1,5 +1,6 @@
 **
 !pyproject.toml
+!constraints-linux-py313.txt
 !setup.py
 !MANIFEST.in
 !README.md
