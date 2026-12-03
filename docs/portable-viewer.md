@@ -4,7 +4,7 @@ El visor nuevo es una aplicación HTML autónoma. Se entrega como un único arch
 
 ## Obtener el archivo
 
-En GitHub Actions, abre una ejecución correcta de Tests de la rama main y descarga el artefacto portable-viewer. Extrae el ZIP: contiene viewer.html. Puedes conservarlo y compartirlo con quien tenga autorización para ver los datos. No publiques los datos corporativos. El SQLite contiene las consultas y propiedades almacenadas, no solo el intervalo seleccionado. Comparte únicamente un archivo que contenga información autorizada para el destinatario. No compartas el JSON de credenciales de Google. Cierra el colector antes de copiar la base. No se admiten bases arbitrarias o volcados SQL; se espera SQLite v1 producido por esta aplicación.
+El archivo compilado está versionado en [dist/viewer.html](../dist/viewer.html) de main. Abre esa ruta en tu copia local o descarga el archivo desde GitHub con Download raw file. También se incluye al descargar el ZIP del repositorio. El artefacto portable-viewer de GitHub Actions sigue disponible como alternativa, pero no es necesario. Puedes conservarlo y compartirlo con quien tenga autorización para ver los datos. No publiques los datos corporativos. El SQLite contiene las consultas y propiedades almacenadas, no solo el intervalo seleccionado. Comparte únicamente un archivo que contenga información autorizada para el destinatario. No compartas el JSON de credenciales de Google. Cierra el colector antes de copiar la base. No se admiten bases arbitrarias o volcados SQL; se espera SQLite v1 producido por esta aplicación.
 
 El responsable de adquisición puede ejecutar:
 
@@ -31,7 +31,7 @@ Desde la raíz del repositorio con Python y Node/npm, una vez:
     npm install --prefix .portable-deps --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sql.js@1.17.0
     python scripts/build_portable.py --sql-js .portable-deps/node_modules/sql.js --output dist/viewer.html
 
-La instalación obtiene el paquete de npm, no ejecuta sus scripts. La versión está fijada; npm verifica la integridad del paquete descargado según sus metadatos de registro. El empaquetador verifica nombre y versión y embebe la licencia, el JS, el binario WASM y los hashes CSP. El HTML se construye al cambiar el programa, no al cambiar los datos. CI genera el archivo y prueba apertura desde file://, JSON y SQLite reales sintéticos, sustitución de ficheros, hover, fechas y tres resoluciones. Las capturas son de datos ficticios. El build no se ejecuta en el equipo de marketing.
+La instalación obtiene el paquete de npm, no ejecuta sus scripts. La versión está fijada; npm verifica la integridad del paquete descargado según sus metadatos de registro. El empaquetador verifica nombre y versión y embebe la licencia, el JS, el binario WASM y los hashes CSP. El HTML se construye al cambiar el programa, no al cambiar los datos. Después de modificar los fuentes de web/, el empaquetador o sql.js, ejecuta la construcción y añade dist/viewer.html al mismo commit o PR que los cambios. CI reconstruye en build/portable/viewer.html, verifica que dist/viewer.html está versionado y compara ambos archivos byte a byte; si falta o difiere, falla. No se realizan commits automáticos a main. El archivo versionado se usa para la prueba de apertura desde file://, JSON y SQLite reales sintéticos, sustitución de ficheros, hover, fechas y tres resoluciones. Las capturas son de datos ficticios. El build no se ejecuta en el equipo de marketing.
 
 ## Vistas para analistas
 

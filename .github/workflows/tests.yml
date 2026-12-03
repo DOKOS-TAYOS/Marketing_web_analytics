@@ -56,7 +56,12 @@ jobs:
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
         run: |
           npm install --prefix .portable-deps --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sql.js@1.17.0
-          python scripts/build_portable.py --sql-js .portable-deps/node_modules/sql.js --output dist/viewer.html
+          python scripts/build_portable.py --sql-js .portable-deps/node_modules/sql.js --output build/portable/viewer.html
+      - name: Check committed portable viewer matches fresh build
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        run: |
+          git ls-files --error-unmatch dist/viewer.html
+          cmp build/portable/viewer.html dist/viewer.html || { echo 'Rebuild and commit dist/viewer.html before merging.'; exit 1; }
       - name: Verify reusable viewer in Chromium
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
         run: python tests/verify_portable.py dist/viewer.html portable-previews
