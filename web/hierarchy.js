@@ -1,5 +1,5 @@
 /* Full-snapshot URL hierarchy, separate from the sampled modularity layout. */
-let hierarchyPrefix=[],hierarchyOffset=0;
+let hierarchyPrefix=[],hierarchyOffset=0,hierarchyMode="list",sitemapScale=1;
 const HIERARCHY_PAGE=50;
 function resetHierarchy(){hierarchyPrefix=[];hierarchyOffset=0;}
 function hierarchyParts(url){const u=new URL(url);return [u.host,...u.pathname.split("/").filter(Boolean)];}
@@ -10,8 +10,8 @@ function hierarchyGroups(prefix){
   if(prefix.some((part,i)=>parts[i]!==part))continue;
   const leaf=parts.length===prefix.length,next=leaf?n.url:parts[prefix.length],key=JSON.stringify([leaf,next]);
   let g=groups.get(key);
-  if(!g){g={key,label:next,leaf,id:leaf?n.id:null,parts:leaf?null:[...prefix,next],pages:0,observed:0,errors:0,internal:0,incoming:0,outgoing:0};groups.set(key,g);}
-  g.pages++;g.observed+=Number(n.observed);g.errors+=Number(bad(n));assignment.set(n.id,g);pages++;
+  if(!g){g={key,label:next,leaf,id:leaf?n.id:null,parts:leaf?null:[...prefix,next],pages:0,observed:0,errors:0,internal:0,incoming:0,outgoing:0,metricPages:0,clicks:0,impressions:0};groups.set(key,g);}
+  g.pages++;g.observed+=Number(n.observed);g.errors+=Number(bad(n));const m=analystData?.allPages.get(n.url);if(m){g.metricPages++;g.clicks+=m.clicks;g.impressions+=m.impressions;}assignment.set(n.id,g);pages++;
  }
  const links=new Map();
  for(const e of graph.edges){
@@ -56,6 +56,9 @@ function renderHierarchy(){
  const rootNode=text("div",null,"tree-root");
  rootNode.append(text("strong",hierarchyPrefix.length?hierarchyPrefix.join(" / "):"Sitio"),text("small"," · "+fmt(data.pages)+" URL","muted"),treeChildren(groups));
  root.replaceChildren(rootNode);
+ root.hidden=hierarchyMode!=="list";$("hierarchy-visual").hidden=hierarchyMode!=="visual";
+ $("hierarchy-list-mode").setAttribute("aria-pressed",String(hierarchyMode==="list"));$("hierarchy-visual-mode").setAttribute("aria-pressed",String(hierarchyMode==="visual"));
+ if(hierarchyMode==="visual")renderVisualSitemap(data);else $("sitemap-tree").replaceChildren();
  const start=Math.min(hierarchyOffset,Math.max(0,Math.floor((groups.length-1)/HIERARCHY_PAGE)*HIERARCHY_PAGE));hierarchyOffset=start;
  $("hierarchy-count").textContent=(groups.length?start+1:0)+"–"+Math.min(start+HIERARCHY_PAGE,groups.length)+" de "+fmt(groups.length);
  $("hierarchy-prev").disabled=start===0;$("hierarchy-next").disabled=start+HIERARCHY_PAGE>=groups.length;
@@ -65,3 +68,103 @@ $("hierarchy-root").addEventListener("click",()=>{resetHierarchy();renderHierarc
 $("hierarchy-up").addEventListener("click",()=>{hierarchyPrefix.pop();hierarchyOffset=0;renderHierarchy();});
 $("hierarchy-prev").addEventListener("click",()=>{hierarchyOffset=Math.max(0,hierarchyOffset-HIERARCHY_PAGE);renderHierarchy();});
 $("hierarchy-next").addEventListener("click",()=>{hierarchyOffset+=HIERARCHY_PAGE;renderHierarchy();});
+
+/* A bounded, lazy, parent-child sitemap. CSS connectors are confined to each
+ * nested child list; graph.edges is not used to draw any connector. */
+const SITEMAP_LIMIT=180,SITEMAP_BATCH=10;
+const SITEMAP_COLORS=["#315ba9","#6950b9","#087c80","#b54468","#a56715","#25768c"];
+function sitemapCount(){
+ const count=$("sitemap-tree").querySelectorAll(".sitemap-card").length;
+ $("sitemap-count").textContent=fmt(count)+"/"+SITEMAP_LIMIT+" tarjetas";
+ return count;
+}
+function sitemapDetails(g){
+ const path=g.leaf?g.label:(g.parts||hierarchyPrefix).join(" / ")||graph.site;
+ const parts=[path,fmt(g.pages)+" URL",fmt(g.observed)+" observadas",fmt(g.errors)+" errores"];
+ if(g.metricPages)parts.push(fmt(g.clicks)+" clics",fmt(g.impressions)+" impresiones",fmt(g.metricPages)+"/"+fmt(g.pages)+" URL con filas visibles de Google");
+ else parts.push("Sin filas visibles de Google para este grupo");
+ return parts.join(" · ");
+}
+function sitemapCard(g,color,initialGroups=null){
+ const node=text("li",null,"sitemap-node"),button=text("button",null,"sitemap-card");
+ button.type="button";button.style.setProperty("--card-color",color);button.dataset.kind=g.leaf?"page":"branch";
+ const label=text("strong",g.leaf?(byId.get(g.id)?.title||g.label):g.label,"sitemap-label");
+ const metrics=g.metricPages?" · "+fmt(g.clicks)+" clics":"";
+ const meta=text("small",fmt(g.pages)+" URL"+metrics,"sitemap-meta");
+ button.append(label,meta);node.append(button);
+ const detail=sitemapDetails(g);
+ button.title=detail;button.setAttribute("aria-label",detail+(g.leaf?". Abrir en Explorar.":". Expandir o contraer."));
+ const show=()=>{$("sitemap-info").textContent=detail;};
+ button.addEventListener("pointerenter",show);button.addEventListener("focus",show);
+ if(g.leaf){button.addEventListener("click",()=>openHierarchyGroup(g));return node;}
+ button.setAttribute("aria-expanded","false");const sign=text("span","+","sitemap-sign");sign.setAttribute("aria-hidden","true");button.append(sign);
+ function expand(){
+  if(button.getAttribute("aria-expanded")==="true"){
+   node.querySelector(":scope > .sitemap-children")?.remove();button.setAttribute("aria-expanded","false");sign.textContent="+";sitemapCount();return;
+  }
+  const groups=initialGroups||hierarchyGroups(g.parts).groups,children=text("ul",null,"sitemap-children");
+  let offset=0;const more=text("li",null,"sitemap-more"),next=text("button");next.type="button";more.append(next);
+  function appendBatch(){
+   more.remove();
+   const remaining=SITEMAP_LIMIT-sitemapCount(),count=Math.min(SITEMAP_BATCH,Math.max(0,remaining),groups.length-offset);
+   for(const [i,child] of groups.slice(offset,offset+count).entries())children.append(sitemapCard(child,g.parts?.length?color:SITEMAP_COLORS[(offset+i)%SITEMAP_COLORS.length]));
+   offset+=count;
+   if(offset<groups.length){next.textContent="Mostrar "+Math.min(SITEMAP_BATCH,groups.length-offset)+" más · "+fmt(groups.length-offset)+" pendientes";next.title="Si se alcanza el límite de tarjetas, contrae otras ramas o entra en una sección desde la tabla.";children.append(more);}
+   if(!count&&offset<groups.length)$("sitemap-info").textContent="Límite de tarjetas alcanzado. Contrae otra rama para seguir desplegando.";
+   sitemapCount();
+  }
+  next.addEventListener("click",appendBatch);
+  node.append(children);button.setAttribute("aria-expanded","true");sign.textContent="−";appendBatch();
+ }
+ button.addEventListener("click",()=>{show();expand();});
+ return node;
+}
+function renderVisualSitemap(data){
+ const root=$("sitemap-tree"),groups=data.groups;root.replaceChildren();
+ $("sitemap-info").textContent="Enfoca una tarjeta para consultar sus detalles. Abre o cierra ramas con un clic.";
+ const list=text("ul",null,"sitemap-root");
+ const single=!hierarchyPrefix.length&&groups.length===1&&!groups[0].leaf;
+ const g=single?groups[0]:{label:hierarchyPrefix.at(-1)||"Sitio",parts:hierarchyPrefix.slice(),leaf:false,pages:data.pages,observed:groups.reduce((a,b)=>a+b.observed,0),errors:groups.reduce((a,b)=>a+b.errors,0),metricPages:groups.reduce((a,b)=>a+b.metricPages,0),clicks:groups.reduce((a,b)=>a+b.clicks,0),impressions:groups.reduce((a,b)=>a+b.impressions,0)};
+ list.append(sitemapCard(g,SITEMAP_COLORS[0],single?null:groups));root.append(list);
+ root.querySelector(".sitemap-card").click();sitemapCount();
+}
+for(const [id,mode] of [["hierarchy-list-mode","list"],["hierarchy-visual-mode","visual"]])$(id).addEventListener("click",()=>{hierarchyMode=mode;renderHierarchy();});
+$("sitemap-collapse").addEventListener("click",()=>{const root=$("sitemap-tree").querySelector(".sitemap-card");if(root?.getAttribute("aria-expanded")==="true")root.click();});
+function setSitemapScale(value){sitemapScale=Math.max(.65,Math.min(1.5,value));$("sitemap-tree").style.setProperty("--sitemap-scale",String(sitemapScale));$("sitemap-zoom").textContent=Math.round(100*sitemapScale)+"%";}
+$("sitemap-smaller").addEventListener("click",()=>setSitemapScale(sitemapScale-.1));
+$("sitemap-larger").addEventListener("click",()=>setSitemapScale(sitemapScale+.1));
+$("sitemap-reset-size").addEventListener("click",()=>setSitemapScale(1));
+
+/* Replace permanent explanatory prose with accessible contextual help.
+ * Coverage, privacy and actual error/status notices stay visible. */
+let helpCounter=0;
+function contextualHelp(message,label="Ayuda"){
+ const wrap=text("span",null,"context-help"),button=text("button","?","help-button"),tip=text("span",message,"help-content");
+ const id="context-help-"+(++helpCounter);tip.id=id;tip.setAttribute("role","tooltip");
+ button.type="button";button.setAttribute("aria-label",label);button.setAttribute("aria-describedby",id);button.setAttribute("aria-expanded","false");
+ button.addEventListener("click",()=>button.setAttribute("aria-expanded",String(button.getAttribute("aria-expanded")!=="true")));
+ button.addEventListener("keydown",e=>{if(e.key==="Escape"){button.setAttribute("aria-expanded","false");button.blur();}});
+ wrap.append(button,tip);return wrap;
+}
+for(const heading of document.querySelectorAll(".analysis-heading > div:first-child")){
+ const p=heading.querySelector("p.muted"),h=heading.querySelector("h2");if(p&&h){h.append(contextualHelp(p.textContent,"Ayuda: "+h.textContent));p.remove();}
+}
+const mapHelp=document.querySelector(".graph-bottom > p.muted");
+if(mapHelp)mapHelp.replaceWith(contextualHelp(mapHelp.textContent,"Ayuda del mapa de enlaces"));
+for(const [id,message] of Object.entries({
+ size:"Tamaño relativo según enlaces entrantes o métricas de Google. No cambia con el zoom.",
+ "node-color":"Color por prefijo de URL o estado HTTP, no similitud semántica.",
+ "layout-mode":"Comunidades heurísticas del subconjunto visible o distribución por fuerzas.",
+ "zoom-slider":"Zoom del mapa; Ctrl + rueda amplía hacia el cursor. La rueda sola desplaza.",
+ "term-page-input":"Selecciona una o varias URL exactas para restringir las consultas.",
+ "history-scope":"Elige propiedad, página, consulta o comparación de series.",
+ "history-metric":"CTR es clics entre impresiones; posición media ponderada por impresiones.",
+ "breakdown-order":"Ordena las consultas de la URL seleccionada, sin modificar los datos.",
+ "route-mode":"Sigue hipervínculos dirigidos o ignora su dirección al calcular distancia.",
+ "audit-kind":"Filtra indicios de revisión; no son diagnósticos concluyentes.",
+ "report-print":"Informe visual local. Selecciona Guardar como PDF en el diálogo de impresión.",
+ "report-docx":"Documento Word editable con tablas y gráficas PNG.",
+ "sitemap-smaller":"Reduce las tarjetas del mapa visual, sin cambiar el contenido.",
+ "sitemap-larger":"Aumenta las tarjetas del mapa visual, sin cambiar el contenido."
+})){const el=$(id);if(el){el.title=message;const label=el.closest("label");if(label)label.append(contextualHelp(message,"Ayuda de "+label.textContent.trim().slice(0,80)));}}
+document.addEventListener("click",e=>{for(const b of document.querySelectorAll(".help-button[aria-expanded=true]"))if(!b.parentElement.contains(e.target))b.setAttribute("aria-expanded","false");});
