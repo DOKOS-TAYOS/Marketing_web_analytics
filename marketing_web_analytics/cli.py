@@ -181,6 +181,10 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
         if getattr(args, "log_file", None) is not None and (
             args.command != "collect-gsc" or _collection_worker
         ):
+            if args.command == "collect-gsc" and args.log_file.resolve() in (
+                args.database.resolve(), args.client_secrets.resolve()
+            ):
+                raise ValueError("Log file must be separate from data and credentials")
             handler = logging.FileHandler(args.log_file, mode="x", encoding="utf-8")
             handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
             app_log.addHandler(handler)

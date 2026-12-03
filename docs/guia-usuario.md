@@ -99,6 +99,8 @@ El ID se genera en cada ejecución y aparece en la consola. Conserva el JSON de 
 
 ## 3. Conectar Google Search Console (configuración inicial, una sola vez)
 
+Si el permiso lo tiene otra persona de la organización, un propietario puede añadir tu cuenta en Search Console > Ajustes > Usuarios y permisos. Empieza por acceso restringido, que permite consultar Rendimiento. No necesitas usar una cuenta ajena en el ordenador. En OAuth, elige tu propia cuenta.
+
 No es Google Analytics (GA4). Search Console proporciona impresiones, clics, consultas y posición en la búsqueda orgánica de Google. Necesitas una cuenta con acceso a los datos de rendimiento de la propiedad; la propiedad debe estar verificada por su propietario.
 
 1. Abre [Search Console](https://search.google.com/search-console/) y comprueba que puedes ver el apartado Rendimiento de tu web. Si no aparece, solicita acceso al propietario o verifica tu propia propiedad siguiendo las [instrucciones de Google](https://support.google.com/webmasters/answer/34592?hl=es).
@@ -140,7 +142,7 @@ Este ejemplo utiliza una propiedad de dominio ficticia y fechas históricas de e
 marketing-web-analytics collect-gsc --client-secrets "$HOME/mwa-private/client_secret.json" --database "$HOME/mwa-private/analytics.sqlite" --property "sc-domain:example.com" --start 2026-11-01 --end 2026-11-07 --confirm-authorized --resume
 ~~~
 
-Se abrirá el navegador para que inicies sesión con tu cuenta autorizada y concedas el permiso de lectura. Comprueba que el cliente es el que acabas de crear y que la cuenta y el permiso son correctos. No continúes si Google bloquea la autorización o hay permisos inesperados; revisa la configuración o consulta al administrador. La terminal debe permanecer abierta mientras autorizas (espera de consentimiento limitada a 180 segundos). Si hay días pendientes en futuras ejecuciones, puede volver a solicitar consentimiento.
+Se abrirá el navegador para que inicies sesión con tu cuenta autorizada y concedas el permiso de lectura. Comprueba que el cliente es el que acabas de crear y que la cuenta y el permiso son correctos. No continúes si Google bloquea la autorización o hay permisos inesperados; revisa la configuración o consulta al administrador. La terminal debe permanecer abierta mientras autorizas (espera de callback limitada a 180 segundos). Puedes cancelar con Ctrl+C: se detiene el proceso de recogida y se conservan los días ya confirmados. Para diagnóstico añade `--verbose --log-file "$HOME/mwa-private/collect-01.log"` (nombre nuevo en cada ejecución). Los mensajes no contienen credenciales ni consultas. El archivo de log del proceso hijo puede terminar de forma abrupta al cancelar. Si hay días pendientes en futuras ejecuciones, puede volver a solicitar consentimiento.
 
 Se creará analytics.sqlite en mwa-private automáticamente cuando se guarde el primer día válido; no hay que instalar SQLite ni crear la base a mano. --resume reutiliza días con resultados visibles agotados y vuelve a intentar días ausentes o limitados. No implica que Google haya devuelto todas las búsquedas.
 
