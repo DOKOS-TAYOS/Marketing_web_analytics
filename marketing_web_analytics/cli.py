@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .analytics import summarize_pages
+from .bundle import create_bundle, verify_bundle
 from .gsc_oauth import open_google_query
 from .gsc_runner import collect_range, plan_range, validate_range
 from .config import Config, load_config
@@ -109,6 +110,18 @@ def main(argv: list[str] | None = None) -> int:
     comparison.add_argument("before", type=Path)
     comparison.add_argument("after", type=Path)
     comparison.add_argument("--output", type=Path, required=True)
+    bundle = commands.add_parser("report-bundle", help="Build a coherent offline report directory")
+    bundle.add_argument("graph", type=Path)
+    bundle.add_argument("--output", type=Path, required=True)
+    bundle.add_argument("--baseline", type=Path)
+    bundle.add_argument("--analytics-db", type=Path)
+    bundle.add_argument("--property")
+    bundle.add_argument("--start", type=date.fromisoformat)
+    bundle.add_argument("--end", type=date.fromisoformat)
+    bundle.add_argument("--interactive-analytics", action="store_true",
+                        help="Include sensitive query data in the HTML only")
+    verify = commands.add_parser("verify-bundle", help="Verify local report artifact hashes")
+    verify.add_argument("directory", type=Path)
     gsc = commands.add_parser("collect-gsc", help="Experimental authorized Search Console collection")
     gsc.add_argument("--client-secrets", required=True, type=Path)
     gsc.add_argument("--database", required=True, type=Path)
@@ -172,7 +185,11 @@ def main(argv: list[str] | None = None) -> int:
             compare_files(args.before, args.after, args.output)
             _LOG.info("Offline snapshot comparison written")
             return 0
-        if args.command in ("render-graph", "export-pages"):
+        if args.command == "verify-bundle":
+            verify_bundle(args.directory)
+            _LOG.info("Report bundle hashes verified")
+            return 0
+        if args.command in ("render-graph", "export-pages", "report-bundle"):
             options = (args.analytics_db, args.property, args.start, args.end)
             if any(value is not None for value in options) and not all(value is not None for value in options):
                 raise ValueError("All analytics options must be provided together")
@@ -185,7 +202,11 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("Viewer cannot replace analytics database")
                 summary = summarize_pages(args.analytics_db, args.property, args.start, args.end,
                                           include_details=detailed)
-            if args.command == "export-pages":
+            if args.command == "report-bundle":
+                manifest = create_bundle(args.graph, args.output, summary=summary,
+                                         baseline=args.baseline)
+                _LOG.info("Report bundle written: %d artifacts", len(manifest["artifacts"]))
+            elif args.command == "export-pages":
                 if args.output.resolve() == args.graph.resolve():
                     raise ValueError("Report cannot replace source graph")
                 write_report(args.output, page_report(load_snapshot(args.graph), summary),

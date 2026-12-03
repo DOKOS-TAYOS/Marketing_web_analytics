@@ -27,3 +27,7 @@ The global diagram now traverses every filtered node in pages of 60, in snapshot
 With opt-in detailed analytics, the selected page compares the active interval to the immediately preceding equal-length interval, provided both lie within the export and all days have exhausted visible API results. Both periods must contain rows for that page; absent rows are unknown. CTR changes are percentage points and position changes are absolute; negative position change means improvement in mean position, not a causal ranking conclusion.
 
 Shared-query inspection ranks exact query strings by summed visible page impressions, includes unmatched URLs and lists per-page metrics. Only positive-impression observations contribute; it shows up to 100 query groups and 50 URLs per group, with explicit counts and search over all groups. Multiple pages for a query are evidence for inspection, not proof of harmful cannibalization. Partial date coverage is labeled. No new sensitive query data is embedded beyond the existing explicit detailed-export opt-in.
+
+## Representative scale regression
+
+Linux Chromium CI includes a deterministic synthetic fixture of 2,000 observed nodes, 10,000 directed edges and 14,000 page/query/day observations over seven dates. It records graph construction, SQLite storage/read, HTML generation, HTML bytes and headless browser elapsed time, checks bounded DOM pagination and searches the final URL. Timings are runner-specific observations, not a production SLO. Larger datasets, constrained machines and assistive technologies still need evaluation.

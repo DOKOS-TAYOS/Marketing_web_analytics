@@ -21,7 +21,7 @@ python -m marketing_web_analytics validate-graph graph.json
 python -m marketing_web_analytics render-graph graph.json --output viewer.html
 ```
 
-See [viewer options](docs/viewer.md) for analytics and detailed-query export, and [portable reports](docs/reports.md) for CSV/JSON page exports and historical snapshot comparisons. Keep generated reports private. [Experimental Search Console collection](docs/search-console.md) supports explicit desktop OAuth and requires the optional dependencies. Real consent and property access still need validation.
+See [viewer options](docs/viewer.md) for analytics and detailed-query export, and [portable reports](docs/reports.md) for CSV/JSON page exports and historical snapshot comparisons, and one-command report bundles with integrity manifests. Keep generated reports private. [Experimental Search Console collection](docs/search-console.md) supports explicit desktop OAuth and requires the optional dependencies. Real consent and property access still need validation.
 
 ## Native crawler
 

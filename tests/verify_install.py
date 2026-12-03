@@ -15,11 +15,13 @@ def main() -> None:
             ["demo", "--output", "demo"],
             ["validate-graph", "demo/graph.json"],
             ["render-graph", "demo/graph.json", "--output", "second.html"],
+            ["report-bundle", "demo/graph.json", "--output", "report"],
+            ["verify-bundle", "report"],
         ):
             subprocess.run([sys.executable, "-m", "marketing_web_analytics", *args],
                            cwd=work, env=env, check=True, timeout=30)
         for path in ("demo/graph.json", "demo/analytics.sqlite", "demo/viewer.html",
-                     "second.html"):
+                     "second.html", "report/manifest.json", "report/viewer.html"):
             if not (work / path).is_file():
                 raise RuntimeError(f"Missing installed-package output: {path}")
         if "__GRAPH_JSON__" in (work / "demo/viewer.html").read_text(encoding="utf-8"):

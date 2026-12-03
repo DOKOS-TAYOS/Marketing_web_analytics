@@ -74,13 +74,14 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Phase 4: analytics viewer
 - [x] Embed application-produced SQLite page summaries in offline HTML with exact graph association and unmatched sample (PR #12, integrated).
-- [x] Add portable page-level CSV/JSON export, complete unmatched rows, coverage and private query exclusion (current PR; CI pending).
+- [x] Add portable page-level CSV/JSON export, complete unmatched rows, coverage and private query exclusion (PR #22, integrated).
 - [ ] Harden arbitrary external database import.
 - [x] Add opt-in bounded interactive date filtering, query drilldown, daily observations and unmatched coverage (PR #14, integrated).
 - [x] Compute query-visible page CTR and impression-weighted position in local store (PR #12, integrated).
 - [x] Expose selected-page query-visible metrics, coverage and missing data in viewer (PR #12, integrated).
 - [x] Add equal-length period comparison and shared-query inspection with coverage and missing-data safeguards (PR #19, integrated).
-- [ ] Validate larger datasets and pilot usefulness.
+- [x] Add representative 2,000-node/10,000-edge/14,000-row Chromium scale regression and timing output (current PR; CI pending).
+- [ ] Validate larger datasets, constrained target platforms and pilot usefulness.
 
 ## Phase 5: explainable opportunities
 - [x] Define initial explicit structural and query-visible CTR review signals (PR #16, integrated).
@@ -97,7 +98,8 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Phase 7: automation and distribution
 - [x] Document operator-run weekly incremental refresh with explicit historical dates and existing report export (PR #20, integrated).
-- [x] Add historical graph comparison with source/scope checks and explicit missing-snapshot semantics (current PR; CI pending).
+- [x] Add historical graph comparison with source/scope checks and explicit missing-snapshot semantics (PR #22, integrated).
+- [x] Add coherent local report bundle generation, completion manifest and artifact verification (current PR; CI pending).
 - [ ] Unattended scheduler/credential policy and retention.
 - [x] Add local development package, CLI entry point, bundled template and installed-package smoke checks (PR #17, integrated).
 - [ ] Distribution, upgrade, retention and credential hygiene.
@@ -110,4 +112,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #21 are merged; PR #21 passed the matrix, Chromium, installation, optional library checks and real SQL export against synthetic PostgreSQL. Current increment implements offline historical graph comparisons and portable page exports; CI pending. Actual authorized website, Search Console and CrawlSEO instance validation remain outstanding.
+PRs #1 through #22 are merged; PR #22 passed all CI jobs including Chromium, synthetic PostgreSQL and installation. Current increment assembles complete offline report directories and adds representative scale measurements; CI pending. Actual authorized acquisition and real deployment remain outstanding.
