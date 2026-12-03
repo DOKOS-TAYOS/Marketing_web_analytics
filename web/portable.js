@@ -275,20 +275,31 @@ $("fit").addEventListener("click",()=>{homeView=fitBounds();view=[...homeView];s
  const rect=$("map").getBoundingClientRect(),scale=Math.min(rect.width/view[2],rect.height/view[3]);if(!scale)return;view=[view[0]+(e.shiftKey?e.deltaY:e.deltaX)*factor/scale,view[1]+(e.shiftKey?0:e.deltaY)*factor/scale,view[2],view[3]];setView();highlight(focusId);
 },{passive:false});
 function mapPoint(e){const matrix=$("map").getScreenCTM();return matrix?new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse()):null;}
+// Track pointer motion at window capture phase: a pointer leaving the SVG or
+// coalesced input must not strand the drag. Finish from release coordinates.
 $("map").addEventListener("pointerdown",e=>{
  if(e.button!==0||drag)return;suppressClick=null;
  const node=e.target.closest("circle[data-id]"),p=mapPoint(e);
  if(!p)return;
- if(node){const id=node.dataset.id,c=coords.get(id);drag={id,pointer:e.pointerId,x:e.clientX,y:e.clientY,dx:c.x-p.x,dy:c.y-p.y,moved:false};node.setPointerCapture(e.pointerId);}
- else{const rect=$("map").getBoundingClientRect(),scale=Math.min(rect.width/view[2],rect.height/view[3]);if(!scale)return;drag={pointer:e.pointerId,x:e.clientX,y:e.clientY,v:[...view],scale,moved:false};$("map").setPointerCapture(e.pointerId);}
+ if(node){const id=node.dataset.id,c=coords.get(id);drag={id,pointer:e.pointerId,x:e.clientX,y:e.clientY,dx:c.x-p.x,dy:c.y-p.y,moved:false};}
+ else{const rect=$("map").getBoundingClientRect(),scale=Math.min(rect.width/view[2],rect.height/view[3]);if(!scale)return;drag={pointer:e.pointerId,x:e.clientX,y:e.clientY,v:[...view],scale,moved:false};}
+ $("map").setPointerCapture(e.pointerId);
+ e.preventDefault();
 });
-$("map").addEventListener("pointermove",e=>{
+function moveMapPointer(e){
  if(!drag||drag.pointer!==e.pointerId)return;if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)return;
  drag.moved=true;$("map").classList.add("dragging");
  if(drag.id){$("hover").hidden=true;hovering=false;const p=mapPoint(e);if(p)updateNodePosition(drag.id,p.x+drag.dx,p.y+drag.dy);}
- else{view=[drag.v[0]-(e.clientX-drag.x)/drag.scale,drag.v[1]-(e.clientY-drag.y)/drag.scale,drag.v[2],drag.v[3]];setView();}
-});
-for(const event of ["pointerup","pointercancel","lostpointercapture"])$("map").addEventListener(event,e=>{
- if(!drag||drag.pointer!==e.pointerId)return;const current=drag;drag=null;$("map").classList.remove("dragging");
- if(current.id&&current.moved){suppressClick=current.id;highlight(current.id);}else highlight(selected);
-});
+ else{view=[drag.v[0]-(e.clientX-drag.x)/drag.scale,drag.v[1]-(e.clientY-drag.y)/drag.scale,drag.v[2],drag.v[3]];setView();highlight(focusId);}
+}
+window.addEventListener("pointermove",moveMapPointer,true);
+function finishMapPointer(e){
+ if(!drag||drag.pointer!==e.pointerId)return;
+ if(e.type==="pointerup")moveMapPointer(e);
+ const current=drag;drag=null;$("map").classList.remove("dragging");
+ if($("map").hasPointerCapture(e.pointerId))$("map").releasePointerCapture(e.pointerId);
+ if(current.id){suppressClick=current.id;if(current.moved)highlight(current.id);else if(e.type==="pointerup"){hideHover();choose(current.id,true);}}
+ else highlight(selected);
+}
+for(const name of ["pointerup","pointercancel","lostpointercapture"])window.addEventListener(name,finishMapPointer,true);
+window.addEventListener("blur",()=>{drag=null;$("map").classList.remove("dragging");});

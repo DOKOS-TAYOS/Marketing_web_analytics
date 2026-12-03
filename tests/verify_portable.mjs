@@ -51,9 +51,10 @@ async function run(width,height){
   const oldX=await evaluate(product+".getAttribute('cx')");
   const oldEdges=await evaluate("$('edges').innerHTML");
   await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:nodeScreen.x,y:nodeScreen.y});
-  await send("Input.dispatchMouseEvent",{type:"mousePressed",x:nodeScreen.x,y:nodeScreen.y,button:"left",clickCount:1});
-  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:nodeScreen.x+35,y:nodeScreen.y+24,buttons:1});
-  await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:nodeScreen.x+35,y:nodeScreen.y+24,button:"left",clickCount:1});
+  await send("Input.dispatchMouseEvent",{type:"mousePressed",x:nodeScreen.x,y:nodeScreen.y,button:"left",buttons:1,clickCount:1});
+  await check("drag?.id==="+product+".dataset.id","pointer press starts intended drag");
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:nodeScreen.x+35,y:nodeScreen.y+24,button:"left",buttons:1});
+  await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:nodeScreen.x+35,y:nodeScreen.y+24,button:"left",buttons:0,clickCount:1});
   await check(product+".getAttribute('cx')!=="+JSON.stringify(oldX),"pointer drag changes node position");
   await check("$('edges').innerHTML!=="+JSON.stringify(oldEdges),"drag updates edges");
   await check(product+".classList.contains('pinned')","manual position indicator");
