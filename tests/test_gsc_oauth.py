@@ -35,6 +35,7 @@ class OAuthTests(unittest.TestCase):
         self.assertEqual(flow_type.from_client_config.call_args.kwargs["scopes"], [READONLY_SCOPE])
         self.assertTrue(flow_type.from_client_config.call_args.kwargs["autogenerate_code_verifier"])
         self.assertEqual(flow.run_local_server.call_args.kwargs["host"], "127.0.0.1")
+        self.assertEqual(flow.run_local_server.call_args.kwargs["prompt"], "select_account")
         self.assertFalse(session_type.return_value.trust_env)
         session_type.return_value.close.assert_called_once()
 

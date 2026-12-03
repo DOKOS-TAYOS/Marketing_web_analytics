@@ -9,6 +9,8 @@ from urllib.parse import quote
 from .gsc import READONLY_SCOPE, validate_property
 from .gsc_runner import GscError
 
+_LOG = logging.getLogger(__name__)
+
 MAX_RESPONSE_BYTES = 32 * 1024**2
 API = "https://www.googleapis.com/webmasters/v3/sites/"
 TOKEN = "https://oauth2.googleapis.com/token"
@@ -103,8 +105,10 @@ def make_query(session):
 
 @contextmanager
 def open_google_query(client_path: Path):
+    _LOG.debug("Validating desktop client configuration")
     config = load_client_config(client_path)
     flow_type, session_type = _dependencies()
+    _LOG.info("Opening Google authorization in your browser (180s callback limit; Ctrl+C to cancel)")
     flow = session = None
     try:
         try:
@@ -115,14 +119,17 @@ def open_google_query(client_path: Path):
                 credentials = flow.run_local_server(
                     host="127.0.0.1", port=0, open_browser=True,
                     timeout_seconds=180, authorization_prompt_message=None,
-                    access_type="online", include_granted_scopes="false")
+                    access_type="online", include_granted_scopes="false", prompt="select_account")
                 scopes = credentials.granted_scopes or credentials.scopes or ()
                 if set(scopes) != {READONLY_SCOPE}:
                     raise GscError("authorization_failed")
                 session = session_type(credentials, max_refresh_attempts=0, refresh_timeout=15)
                 session.trust_env = False
-        except Exception:
+        except Exception as exc:
+            if type(exc).__name__ == "WSGITimeoutError":
+                raise GscError("authorization_timeout") from None
             raise GscError("authorization_failed") from None
+        _LOG.info("Google authorization completed; collecting read-only Search Console data")
         yield make_query(session)
     finally:
         with _quiet():
