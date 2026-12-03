@@ -91,7 +91,7 @@ def load_ai_config(value: object, config_directory: Path) -> AIConfig:
 
 def private_database(root: Path, name: str) -> Path:
     """Create only a designated application-owned file in a trusted directory."""
-    if name not in {"ai-usage.sqlite", "ai-cache.sqlite"}:
+    if name not in {"ai-usage.sqlite", "ai-cache.sqlite", "documents.sqlite"}:
         raise ValueError("Unexpected AI database name")
     path = root / name
     try:
