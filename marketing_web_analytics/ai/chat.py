@@ -79,7 +79,9 @@ filters only when explicitly supplied verbatim in the question, otherwise null.
 Use compare_previous only for comparison with the immediately preceding
 equal-duration interval; group total. Use graph_overview for graph totals
 and counts of known linked pages and errors, not for individual page lookup.
-Use search_content for literal search of stored page text, query=the exact search\nphrase supplied in the question, page=null. This never fetches new pages.\nUse unsupported for other dates, unavailable capabilities, general web questions,
+Use search_content for literal search of stored page text, query=the exact search
+phrase supplied in the question, page=null. This never fetches new pages.
+Use unsupported for other dates, unavailable capabilities, general web questions,
 ambiguous filters, requests for writing or changes, and questions not answerable
 using these operations. For unsupported use group total, null filters, limit 1.
 Never invent identifiers, numeric metrics, or facts."""
@@ -136,7 +138,8 @@ def _compare(dataset: Dataset, request: ChatRequest, plan: ChatPlan) -> dict:
             "comparable_coverage": complete}
 
 
-def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,\n           documents: DocumentStore | None = None) -> dict:
+def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
+           documents: DocumentStore | None = None) -> dict:
     if request.site_id != dataset.id or request.provider != engine.provider.kind:
         raise ValueError("Inconsistent chat scope")
     if request.provider == "openai":
