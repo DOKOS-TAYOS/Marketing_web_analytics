@@ -73,7 +73,7 @@ header{padding:7px 14px;gap:8px}.brand{gap:7px;min-width:190px}.mark{width:28px;
 .sitemap-children>li:before{right:50%}.sitemap-children>li:after{left:50%;border-left:1px solid #adbed5}
 .sitemap-children>li:first-child:before,.sitemap-children>li:last-child:after{border-top:0}
 .sitemap-card{position:relative;display:flex;flex-direction:column;gap:4px;text-align:left;width:calc(180px * var(--sitemap-scale));min-height:calc(78px * var(--sitemap-scale));padding:calc(10px * var(--sitemap-scale));background:var(--card-color);color:white;border:1px solid #ffffff50;border-radius:8px;box-shadow:0 3px 8px #0004;white-space:normal;overflow-wrap:anywhere}
-.sitemap-card:hover,.sitemap-card:focus-visible{background:var(--card-color);outline:2px solid #fff;outline-offset:2px}
+button.sitemap-card:hover:not(:disabled),button.sitemap-card:focus-visible{background:var(--card-color);outline:2px solid #fff;outline-offset:2px}
 .sitemap-card[data-kind=branch]{padding-right:calc(26px * var(--sitemap-scale))}.sitemap-label{font-size:calc(.83rem * var(--sitemap-scale));display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.sitemap-meta{color:#fff;font-size:calc(.73rem * var(--sitemap-scale));font-weight:500}.sitemap-sign{position:absolute;right:9px;top:8px;font-weight:700}
 .sitemap-more button{font-size:.75rem;color:#fff;background:#263a58;border-color:#52617c;white-space:normal;max-width:160px}
 .context-help{display:inline-flex;position:relative;vertical-align:middle;margin-left:6px;align-items:center;font-size:.75rem;font-weight:400;letter-spacing:normal;color:var(--sub)}
