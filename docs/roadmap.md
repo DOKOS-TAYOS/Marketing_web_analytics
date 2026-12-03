@@ -102,7 +102,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Add coherent local report bundle generation, completion manifest and artifact verification (PR #23, integrated).
 - [ ] Unattended scheduler/credential policy and retention.
 - [x] Add local development package, CLI entry point, bundled template and installed-package smoke checks (PR #17, integrated).
-- [x] Document beginner-native setup, Google Cloud configuration, private credential paths, upgrades and report workflow (documentation PR; CI pending).
+- [x] Document beginner-native setup, Google Cloud configuration, private credential paths, upgrades and report workflow (PR #24, integrated).
 - [ ] Distribution, unattended retention and validated real deployment.
 - [ ] Validate Windows/Linux x64; evaluate Linux ARM64 separately before claiming support.
 
@@ -113,4 +113,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #23 are merged; push CI on main passed. The PR #23 scale fixture passed with 2,000 nodes, 10,000 edges and 14,000 observations (3,572,650-byte HTML; graph 0.173 s, SQLite 0.322 s, export 0.114 s, Chromium 1.053 s on one Linux CI runner). The documentation increment adds the Spanish user guide and maintenance map, without changing application behavior. Actual authorized website, Search Console consent/property access and CrawlSEO deployment validation remain outstanding.
+PRs #1 through #24 are merged; main CI passed. First operator feedback: the HTML required too much vertical navigation; 17 requests and 15 acquisitions took 50.7 s (operator-reported). This increment redesigns the explorer workspace and adds periodic aggregate progress plus separate acquisition/export timing. Fresh CI pending; no claim of faster acquisition. Real Search Console consent/property access remains outstanding.
