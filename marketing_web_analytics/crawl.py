@@ -1,6 +1,7 @@
 """Internal deterministic page exploration; no live-crawl CLI is exposed."""
 
 from collections import deque
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -100,7 +101,9 @@ class CrawlResult:
         write_snapshot(destination, self.graph(crawl_id))
 
 
-def crawl_pages(session: SiteSession) -> CrawlResult:
+def crawl_pages(session: SiteSession, *,
+                on_acquisition: Callable[[Acquisition], None] | None = None,
+                on_phase: Callable[[str], None] | None = None) -> CrawlResult:
     """Explore a preauthorized session with independent page and link budgets.
 
     Depth here is frontier distance from seed or sitemap roots, not graph depth.
@@ -111,13 +114,23 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
     policy = transport.policy
     seed = policy.start_url
     traversal = SitemapTraversal()
+    if on_phase is not None:
+        on_phase("sitemaps")
     sitemap = discover_sitemaps(session, traversal)
+    if on_phase is not None:
+        on_phase("pages")
     sitemap_revision = session.robots_revision
     known: dict[str, int] = {}
     pending: deque[tuple[str, int]] = deque()
     pages: dict[str, Page] = {}
     links: list[tuple[str, str]] = []
     acquisitions: list[Acquisition] = []
+
+    def record(acquisition: Acquisition) -> None:
+        acquisitions.append(acquisition)
+        if on_acquisition is not None:
+            on_acquisition(acquisition)
+
     rejected_links = omitted_links = omitted_urls = 0
     blocked: set[str] = set()
     depth_limited: set[str] = set()
@@ -157,7 +170,11 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
         if session.robots_revision == sitemap_revision or stop is not None:
             return
         before = len(sitemap.pages)
+        if on_phase is not None:
+            on_phase("sitemaps")
         sitemap = discover_sitemaps(session, traversal)
+        if on_phase is not None:
+            on_phase("pages")
         sitemap_revision = session.robots_revision
         for url in sitemap.pages[before:]:
             discover(url, 0)
@@ -196,7 +213,7 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                 error = stop
             else:
                 error = "robots_denied" if isinstance(exc, RequestDenied) else "acquisition_failed"
-            acquisitions.append(Acquisition(url, None, None, error, tuple(trace)))
+            record(Acquisition(url, None, None, error, tuple(trace)))
             for hop in trace:
                 pages.setdefault(hop.source, Page(hop.source, hop.status))
             if url not in pages:
@@ -230,7 +247,7 @@ def crawl_pages(session: SiteSession) -> CrawlResult:
                     error = "html_decode_or_parse_failed"
         if error is not None:
             page = Page(final, response.status, error=error)
-        acquisitions.append(Acquisition(url, final, response.status, error, response.redirects))
+        record(Acquisition(url, final, response.status, error, response.redirects))
         already_observed = final in pages
         pages.setdefault(final, page)
         if not already_observed and stop is None:

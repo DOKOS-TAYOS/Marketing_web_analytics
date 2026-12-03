@@ -17,6 +17,7 @@ from .gsc_oauth import open_google_query
 from .gsc_runner import collect_range, plan_range, validate_range
 from .config import Config, load_config
 from .crawl import crawl_pages
+from .progress import CrawlProgress
 from .crawlseo import import_file
 from .demo import create_demo
 from .site import SiteSession
@@ -56,17 +57,22 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
         # Reject unusable output directories before issuing any request.
         config.output_directory.mkdir(parents=True, exist_ok=True)
     started = monotonic()
-    result = crawl_pages(SiteSession(config, cancellation=cancellation))
-    config.output_directory.mkdir(parents=True, exist_ok=True)
-    crawl_id = uuid4().hex
-    graph = config.output_directory / f"crawl-{crawl_id}.json"
-    result.export(graph, crawl_id)
-    _LOG.info("Snapshot %s: %d requests, %d acquisitions, stop=%s, elapsed=%.2fs",
+    with CrawlProgress(config.limits.max_pages, config.limits.max_requests) as progress:
+        session = SiteSession(config, cancellation=cancellation, on_attempt=progress.request_started)
+        result = crawl_pages(session, on_acquisition=progress.acquisition_finished,
+                             on_phase=progress.set_phase)
+        acquisition_elapsed = monotonic() - started
+        progress.set_phase("export")
+        config.output_directory.mkdir(parents=True, exist_ok=True)
+        crawl_id = uuid4().hex
+        graph = config.output_directory / f"crawl-{crawl_id}.json"
+        result.export(graph, crawl_id)
+        if render_report and result.stop_reason != "cancelled":
+            export_viewer(graph, graph.with_suffix(".html"))
+            _LOG.info("Offline report written for snapshot %s", crawl_id)
+    _LOG.info("Snapshot %s: %d requests, %d acquisitions, stop=%s, acquisition=%.2fs, total=%.2fs",
               crawl_id, result.requests, len(result.acquisitions), result.stop_reason,
-              monotonic() - started)
-    if render_report and result.stop_reason != "cancelled":
-        export_viewer(graph, graph.with_suffix(".html"))
-        _LOG.info("Offline report written for snapshot %s", crawl_id)
+              acquisition_elapsed, monotonic() - started)
     if result.stop_reason == "cancelled":
         return 130
     incomplete = (result.omitted_links or result.omitted_urls or result.depth_limited_urls

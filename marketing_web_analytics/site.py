@@ -17,10 +17,11 @@ def _origin(url: str) -> str:
 class SiteSession:
     """One shared budget, exact configured hosts, and a policy per origin."""
 
-    def __init__(self, config: Config, *, cancellation: Event | None = None) -> None:
+    def __init__(self, config: Config, *, cancellation: Event | None = None,
+                 on_attempt: Callable[[], None] | None = None) -> None:
         self.scope = config.scope
         self.transport = HttpTransport(config.scope.policy(config.start_url), config.limits,
-                                       cancellation=cancellation)
+                                       cancellation=cancellation, on_attempt=on_attempt)
         self.robots = load_robots(self.transport, config.start_url)
         self._policies: dict[str, RobotsPolicy] = {self.robots.origin: self.robots}
         self._unavailable: set[str] = set()

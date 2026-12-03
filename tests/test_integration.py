@@ -210,8 +210,11 @@ class IntegrationTests(unittest.TestCase):
             path = Path(directory) / "config.toml"
             path.write_text('[site]\nstart_url="https://example.com/"\n'
                             '[crawler]\nmax_pages=10\n', encoding="utf-8")
-            self.assertEqual(main(["pilot-crawl", "--config", str(path),
-                                   "--confirm-authorized"]), 0)
+            with self.assertLogs("marketing_web_analytics.progress", level="INFO") as logs:
+                self.assertEqual(main(["pilot-crawl", "--config", str(path),
+                                       "--confirm-authorized"]), 0)
+            self.assertIn("acquisitions 1/10", logs.output[-1])
+            self.assertIn("requests 2/80", logs.output[-1])
             output = Path(directory) / "data" / "output"
             snapshots = list(output.glob("crawl-*.json"))
             self.assertEqual(len(snapshots), 1)
