@@ -14,4 +14,12 @@
  <div class="analysis-controls"><label>Trabajos recientes<select id="intel-jobs"><option value="">Selecciona un trabajo</option></select></label><button id="intel-refresh">Actualizar</button><button id="intel-cancel" disabled>Cancelar trabajo</button><button id="intel-download" disabled>Exportar JSON</button></div>
  <p id="intel-status" role="status" aria-live="polite"></p><progress id="intel-progress" hidden max="1" value="0"></progress>
  <div id="intel-result"></div>
+ <section id="intel-review" hidden>
+  <h3>Revisar etiquetas</h3>
+  <label>Consulta<select id="intel-review-term"></select></label>
+  <label>Categorías (selección múltiple)<select id="intel-review-labels" multiple size="7"></select></label>
+  <div class="analysis-controls"><button id="intel-review-save">Guardar revisión</button><button id="intel-review-reset">Quitar revisión manual</button></div>
+  <p class="muted">Una selección vacía confirma que no hay categoría. Quitar revisión restaura las etiquetas del modelo o las reglas. Genera un nuevo informe para actualizar los resultados.</p>
+  <p id="intel-review-status" role="status"></p>
+ </section>
 </section>

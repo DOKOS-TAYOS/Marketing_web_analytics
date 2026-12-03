@@ -162,11 +162,13 @@ def create_app(settings: Settings) -> FastAPI:
         from ..ai.config import private_database
         from ..intelligence.jobs import JobRunner, JobStore
         from ..intelligence.taxonomy import load_taxonomy
+        from ..intelligence.review import ReviewStore
         from .intelligence_api import intelligence_router
 
         runner = JobRunner(JobStore(private_database(settings.analysis_state, "analysis-jobs.sqlite")))
         app.include_router(intelligence_router(runner, load_taxonomy(settings.taxonomy),
-                                               authenticate, dataset, engines, labels, gate))
+                                               authenticate, dataset, engines, labels, gate,
+                                               ReviewStore(private_database(settings.analysis_state, 'manual-labels.sqlite'))))
     else:
         @app.get("/api/v1/analysis/config", dependencies=[Depends(authenticate)])
         def disabled_analysis() -> dict:

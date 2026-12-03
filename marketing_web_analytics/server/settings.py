@@ -108,6 +108,7 @@ def load_settings(path: Path) -> Settings:
         if not taxonomy.is_file() or not analysis_state.is_dir():
             raise ValueError("Taxonomy and private intelligence state directory must exist")
         sources = {item.graph for item in datasets} | {item.database for item in datasets}
-        if (analysis_state / "analysis-jobs.sqlite").resolve() in sources:
+        if any((analysis_state / name).resolve() in sources
+               for name in ("analysis-jobs.sqlite", "manual-labels.sqlite")):
             raise ValueError("Analysis state must not overwrite source datasets")
     return Settings(tuple(datasets), tuple(hosts), username, password, ai, taxonomy, analysis_state)
