@@ -1,10 +1,10 @@
 # Guía rápida: versión nativa de Marketing Web Analytics
 
-**Nuevo flujo recomendado para compartir datos:** [visor portátil reutilizable](portable-viewer.md). Descarga el HTML una vez; usa `pilot-crawl --data-only`, y abre el JSON y el SQLite directamente en el navegador. Los pasos de instalación, adquisición y autorización Google de esta guía siguen siendo válidos. El informe combinado de la sección 5 corresponde a la exportación anterior, que permanece disponible.
+**Nuevo flujo recomendado para compartir datos:** [visor portátil reutilizable](portable-viewer.md). Descarga el HTML una vez; usa `crawl` con el perfil ampliado o `pilot-crawl --data-only` para una comprobación inicial, y abre el JSON y el SQLite directamente en el navegador. Los pasos de instalación, adquisición y autorización Google de esta guía siguen siendo válidos. El informe combinado de la sección 5 corresponde a la exportación anterior, que permanece disponible.
 
 Para analizar una web propia o autorizada, combinar su estructura con datos de Google Search Console y abrir el resultado en el navegador. No hace falta saber programar, instalar CrawlSEO, Docker, PostgreSQL ni desplegar un servidor. La aplicación se instala y ejecuta en tu ordenador; el informe HTML funciona sin Internet una vez generado.
 
-**Estado actual:** versión de desarrollo, no una publicación definitiva. El modo de rastreo real es un piloto restringido a un host HTTPS y hasta 25 páginas. Las pruebas offline, de instalación y del contrato de Google han pasado en CI; falta validar el primer rastreo y consentimiento OAuth reales.
+**Estado actual:** versión de desarrollo, no una publicación definitiva. El piloto ha sido aceptado funcionalmente por el operador. Para uso interno ordinario está disponible `crawl`, con HTTPS, autorización explícita y límites ampliados; el piloto de 25 páginas se conserva para comprobaciones iniciales. La aceptación comunicada no sustituye una auditoría de seguridad independiente ni acredita por sí sola el consentimiento OAuth real.
 
 ## 1. Instalar en el ordenador
 
@@ -209,7 +209,7 @@ marketing-web-analytics plan-gsc --database "$HOME/mwa-private/analytics.sqlite"
 
 Si la recogida se interrumpe, revisa el motivo y repite la misma orden con `--resume`. Si hay una cuota agotada o autorización expirada, resuelve primero ese motivo. No se garantiza recuperar todas las consultas. Conserva la base para futuras actualizaciones. Si el visor supera sus límites de memoria o intervalo, selecciona un intervalo menor: la base conserva todos los días almacenados.
 
-Para estructura, configura `start_url = "https://itcl.es/"` y ejecuta el piloto autorizado con `--data-only`. El piloto continúa limitado a 25 páginas; **no equivale a rastrear toda la web**. La activación del rastreo general requiere revisar el primer piloto real. El grafo y el SQLite son fuentes distintas; las URL devueltas por Google también aparecen en Páginas aunque no estén en el grafo.
+Para estructura, configura `start_url = "https://itcl.es/"` y utiliza el rastreo ampliado de la sección 11. El piloto de 25 páginas queda para comprobaciones iniciales. El grafo y el SQLite son fuentes distintas; las URL devueltas por Google también aparecen en Páginas aunque no estén en el grafo.
 
 ## 10. Obtener el máximo disponible de varias webs autorizadas
 
@@ -230,4 +230,17 @@ $end = '2026-11-30' # confirmar datos definitivos
 
 Repite por cada propiedad autorizada con su propio archivo SQLite y fechas. Si hay días ausentes, revisa el motivo y reanuda. Los días limitados pueden seguir limitados después de reintentar; Google no garantiza devolver todas las filas. No uses BigQuery si quieres evitar servicios potencialmente facturables. No elimines la base al actualizar el visor.
 
-Para estructura, prepara un TOML por host exacto autorizado, con salida privada distinta y ejecuta check-config y pilot-crawl --data-only. El piloto conserva sus máximos de 25 páginas, 80 peticiones, 3 niveles y 120 segundos; no equivale a rastrear toda la web. El rastreo general sigue deshabilitado hasta revisar la primera ejecución autorizada. Si ya hay un export estructural compatible de CrawlSEO, existe un [importador offline](crawlseo.md) con límites documentados; tampoco garantiza cobertura total. Páginas incluye las URL que Google devuelve aunque no estén en el grafo. En el visor usa Jerarquía del sitio > Visual para desplegar ramas, y Evolución > Página y sus consultas para el histórico de una URL. Reduce el intervalo si superas los límites del visor. Las instrucciones para una adquisición completa real quedan condicionadas a la aceptación del piloto.
+Para estructura, prepara un TOML por host exacto autorizado, con salida privada distinta y ejecuta check-config y crawl (sección 11). El piloto alternativo conserva sus máximos de 25 páginas, 80 peticiones, 3 niveles y 120 segundos; no equivale a rastrear toda la web. Para uso ordinario utiliza el perfil ampliado descrito en la sección 11; el piloto sigue disponible. Si ya hay un export estructural compatible de CrawlSEO, existe un [importador offline](crawlseo.md) con límites documentados; tampoco garantiza cobertura total. Páginas incluye las URL que Google devuelve aunque no estén en el grafo. En el visor usa Jerarquía del sitio > Visual para desplegar ramas, y Evolución > Página y sus consultas para el histórico de una URL. Reduce el intervalo si superas los límites del visor. El perfil ampliado permite recoger más páginas, sin garantizar una cobertura exhaustiva.
+
+## 11. Uso ordinario interno: rastreo ampliado
+
+Tras la aceptación funcional comunicada por el operador el 3 de diciembre de 2026, se habilita el perfil ampliado, sin retirar las protecciones de red. Desde el checkout actualizado, copia `config.production.example.toml` a `config.production.toml` solo si no existe (si existe, edítalo). Sustituye `start_url` por el host HTTPS autorizado y revisa las exclusiones y la salida privada. Para incluir un subdominio o alias, decláralo expresamente en `additional_hosts` solo si también está autorizado. No hay descubrimiento automático de dominios corporativos.
+
+~~~powershell
+if (-not (Test-Path config.production.toml)) { Copy-Item config.production.example.toml config.production.toml }
+$py = '.\.venv\Scripts\python.exe'
+& $py -m marketing_web_analytics check-config --config config.production.toml
+& $py -m marketing_web_analytics crawl --config config.production.toml --confirm-authorized
+~~~
+
+El comando escribe JSON con un ID único; abre el archivo y el SQLite en `dist/viewer.html`. No genera el HTML antiguo. El perfil permite hasta 5.000 adquisiciones, 15.000 peticiones HTTP, 20.000 descubrimientos, 100.000 enlaces, 256 MiB de cuerpos aceptados y seis horas cooperativas, con un segundo mínimo entre peticiones y robots obligatorio. Los límites más estrictos configurados se respetan. Si termina por límite o error, conserva el snapshot parcial, revisa `crawl.stop_reason` y la cobertura; si necesitas más, divide el alcance por sitio o prefijos autorizados. No existe reanudación de la frontera del rastreo; la reanudación de Search Console sí se mantiene. No confundas el agotamiento de la frontera con un censo. Los snapshots muy grandes pueden superar los límites del visor (64 MiB); divide el alcance en ese caso. Los comandos no se han ejecutado aquí contra ITCL; la ampliación se verifica con fixtures de CI. Para el histórico sigue la sección 10, preservando la base de datos existente.

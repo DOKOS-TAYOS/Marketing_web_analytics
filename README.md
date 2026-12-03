@@ -8,7 +8,7 @@ Local-first website structure and organic search analytics for authorized websit
 
 ## Reusable portable viewer
 
-[Visor portátil: descarga y uso](docs/portable-viewer.md). The new reusable HTML accepts a local graph JSON and an application-produced SQLite database directly in the browser. Open or download the committed [dist/viewer.html](dist/viewer.html) directly from the checkout (on GitHub, use Download raw file). No Python or Google authorization is required for viewing. The site hierarchy offers an expandable outline and a lazy, card-based visual sitemap with parent-child connectors, keyboard/hover details and bounded rendering. The analyst views include fixed-width tables, scoped query rankings, page/query timelines and local Word, Excel and PDF exports. CI rebuilds the viewer and rejects stale or missing committed output; an Actions artifact is also available as a convenience. Use `pilot-crawl --data-only` to skip generation of the older per-snapshot HTML. The previous report commands remain supported.
+[Visor portátil: descarga y uso](docs/portable-viewer.md). The new reusable HTML accepts a local graph JSON and an application-produced SQLite database directly in the browser. Open or download the committed [dist/viewer.html](dist/viewer.html) directly from the checkout (on GitHub, use Download raw file). No Python or Google authorization is required for viewing. The site hierarchy offers an expandable outline and a lazy, card-based visual sitemap with parent-child connectors, keyboard/hover details and bounded rendering. The analyst views include fixed-width tables, scoped query rankings, page/query timelines and local Word, Excel and PDF exports. CI rebuilds the viewer and rejects stale or missing committed output; an Actions artifact is also available as a convenience. Use `crawl` for routine JSON-only acquisition or `pilot-crawl --data-only` for a small test. The previous report commands remain supported.
 
 ## Try the complete offline workflow
 
@@ -33,7 +33,7 @@ See [viewer options](docs/viewer.md) for analytics and detailed-query export, an
 
 ## Native crawler
 
-The internal crawler implements bounded requests, authorized hosts, robots, sitemaps, redirects, metadata and graph export. The general live-crawl CLI remains disabled. An experimental, tightly bounded single-host HTTPS pilot is available only with explicit operator authorization; see [pilot instructions](docs/pilot.md). No live pilot results are claimed. Validate a copy of `config.example.toml` using:
+The internal crawler implements bounded requests, authorized hosts, robots, sitemaps, redirects, metadata and graph export. The operator has reported successful functional validation of the pilot. For routine internal use, `crawl --config config.toml --confirm-authorized` now enables a bounded HTTPS profile with explicit host authorization, mandatory robots, sequential pacing and partial snapshots. Copy [config.production.example.toml](config.production.example.toml) for the expanded profile. The smaller `pilot-crawl` remains available for new sites. See [operational instructions](docs/pilot.md#routine-authorized-acquisition). This is not a public release or an independent security certification. Validate a copy of `config.example.toml` using:
 
 ```sh
 python -m marketing_web_analytics check-config --config config.example.toml

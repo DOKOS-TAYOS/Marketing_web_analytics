@@ -8,9 +8,9 @@ El archivo compilado está versionado en [dist/viewer.html](../dist/viewer.html)
 
 El responsable de adquisición puede ejecutar:
 
-    marketing-web-analytics pilot-crawl --config config.toml --confirm-authorized --data-only
+    marketing-web-analytics crawl --config config.production.toml --confirm-authorized
 
-Este modo genera únicamente el JSON, sin construir el informe HTML antiguo. La recogida Google sigue funcionando con collect-gsc --resume. Se conserva render-graph y report-bundle como exportación de informes autocontenidos con datos embebidos.
+Usa el [perfil ampliado](guia-usuario.md#11-uso-ordinario-interno-rastreo-ampliado) para adquisición ordinaria autorizada. El comando genera únicamente el JSON, sin construir el informe HTML antiguo. Para una prueba pequeña, se conserva `pilot-crawl --data-only`. La recogida Google sigue funcionando con collect-gsc --resume. Se conserva render-graph y report-bundle como exportación de informes autocontenidos con datos embebidos.
 
 ## Interacción
 
