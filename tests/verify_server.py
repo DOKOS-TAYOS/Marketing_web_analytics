@@ -34,7 +34,11 @@ def main() -> None:
                           demo / "analytics.sqlite", "sc-domain:example.com")
         ai = AIConfig(root, (Profile("llama_cpp", "synthetic-model", "test",
                                     "http://127.0.0.1:8080/v1", ""),), 0, 0, False)
-        settings = Settings((dataset,), ("127.0.0.1",), "operator", "x" * 24, ai)
+        taxonomy = root / "taxonomy.toml"
+        taxonomy.write_text('version="browser"\n[[categories]]\nid="product"\ndimension="topic"\n'
+                            'label="Product"\naliases=["product"]\n', encoding="utf-8")
+        settings = Settings((dataset,), ("127.0.0.1",), "operator", "x" * 24, ai,
+                            taxonomy, root)
         app = create_app(settings)
         plan = ChatPlan(operation="metrics", group="query", sort="clicks",
                         page=None, query=None, limit=10)

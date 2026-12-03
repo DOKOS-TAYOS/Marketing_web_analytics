@@ -158,3 +158,22 @@ character n-gram clustering with fixed seed. No inference provider is
 needed. See [commercial analysis manual](inteligencia-comercial.md).
 Semantic classification, durable jobs and integration with the browser
 are not yet complete.
+
+
+## Fifth increment: integrated commercial workspace
+
+Run 47201122699 failed because a literal newline escape entered the Python
+chat function declaration. Corrected at 4ae0298aab17562b824107120b26b2bace6a9942;
+CI run 47204512423 passed. The category integration at
+8081defa77ce14344e77e2eae974e99cc12511f2 passed run 47204641457.
+All Python modules are now compiled in CI before tests.
+
+The web intelligence workspace integrates stored semantic labels, category
+trends, lexical grouping, opportunity tables and explicit bounded jobs.
+The job store retains state and results, supports cooperative cancellation,
+and marks interrupted work without automatic paid replay. A shared
+in-process inference gate prevents chat/classification contention.
+The supported deployment remains one server process per private state
+directory. Durable storage is not a distributed queue. Browser and API
+tests exercise the no-model report path; latest revision verification
+remains pending. See the commercial manual for limits and operation.

@@ -53,7 +53,7 @@ La cobertura agotada de filas visibles no implica cobertura total de Google.
 
 ## Estado
 
-La interfaz de inteligencia comercial, las etiquetas manuales y los trabajos persistentes se incorporarán en incrementos siguientes. Este primer informe es reproducible con datos
+Las etiquetas manuales y la validación de calidad quedan pendientes. Este primer informe es reproducible con datos
 sintéticos y no incurre en gasto de API.
 
 
@@ -76,7 +76,51 @@ clasificaciones vacías, y se reutiliza al repetir el comando. El ámbito
 incluye dataset, revisión de taxonomía, proveedor, modelo, endpoint y
 revisión del modelo. Si una ejecución falla, los lotes ya guardados se
 conservan. Las respuestas deben contener exactamente un índice por término
-y solo IDs de categorías existentes. El informe determinista todavía usa
-las reglas léxicas; la integración de las etiquetas semánticas en los
-informes y la revisión manual quedan pendientes. No se han validado modelos
+y solo IDs de categorías existentes. El informe CLI utiliza reglas léxicas; la interfaz permite incorporar etiquetas persistentes del modelo seleccionado. La revisión manual queda pendiente. No se han validado modelos
 reales ni calibrado la calidad de clasificación.
+
+
+## Pestaña de inteligencia comercial y trabajos
+
+Activa [intelligence] en server.toml (ver ejemplo), indicando una taxonomía
+y un directorio privado de estado ya existente. La configuración de IA es
+opcional para generar informes. Reinicia el servidor tras cambiar la
+taxonomía. Selecciona la web y el intervalo, abre Inteligencia comercial
+y genera un informe. Puedes seleccionar reglas léxicas o las etiquetas
+persistentes de un modelo habilitado. Un informe no invoca el modelo.
+Cuando falta una clasificación semántica, se muestran las reglas léxicas;
+una clasificación semántica vacía no se reemplaza por una etiqueta léxica.
+La cobertura de etiquetas y su origen se muestran expresamente. No mezcles
+versiones de modelos o taxonomías al interpretar resultados históricos.
+
+Para clasificar, elige el proveedor y el máximo de términos nuevos.
+OpenAI requiere autorización explícita en cada trabajo. Se procesa un
+lote cada vez. El presupuesto mensual y por llamada se comparte con el
+chatbot. No se admiten trabajos simultáneos; durante una clasificación
+se bloquea la inferencia de chat. No ejecutes clasificadores CLI
+concurrentemente con el servicio para evitar trabajo redundante.
+
+Las categorías muestran clics, impresiones actuales y anteriores y
+crecimiento relativo cuando la cobertura de ambos periodos es comparable.
+Los totales pueden solaparse y las etiquetas pueden ser parciales. Las
+oportunidades se ordenan por impresiones, sin una puntuación comercial
+calibrada. Se muestran hasta 100 términos y oportunidades por informe;
+los totales se calculan antes de ese límite. La agrupación léxica
+requiere el extra intelligence y se muestra con ejemplos.
+
+El historial reciente y los resultados se guardan en analysis-jobs.sqlite.
+El máximo es 100 trabajos retenidos (30 visibles en el selector) y 16 MiB
+por resultado. Exporta el JSON antes de que el historial se depure.
+Los trabajos conservan el ámbito de web y fechas; si cambias la selección,
+la interfaz avisa cuando el resultado corresponde a otro ámbito.
+
+La cancelación es cooperativa: se comprueba entre lotes, o al terminar
+el cálculo del informe. Una llamada ya enviada puede facturarse. Al
+reiniciar, los trabajos pendientes o activos quedan interrumpidos y no
+se repiten automáticamente. Puedes lanzar un nuevo trabajo para aprovechar
+las etiquetas ya persistidas. Ejecuta un solo proceso servidor por
+directorio de estado; no uses varios workers Uvicorn ni un directorio
+compartido por instancias distintas. Protege las bases y sus copias.
+
+La revisión manual, las agrupaciones mediante embeddings y la validación
+de modelos reales siguen pendientes.

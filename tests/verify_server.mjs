@@ -38,6 +38,14 @@ try{
  await check("$('chat-results').textContent.includes('example guide')","deterministic results");
  await evaluate("document.querySelector('[data-view=pages]').click()");
  await check("$('analysis-chat').hidden&&!$('analysis-pages').hidden","navigation");
+ await evaluate("document.querySelector('[data-view=intelligence]').click()");
+ await wait("!$('intel-report').disabled","intelligence ready");
+ await evaluate("$('intel-report').click()");
+ await wait("intelJob?.state==='completed'","commercial report complete");
+ await check("!$('analysis-intelligence').hidden&&$('intel-categories').querySelector('table')!==null","categories rendered");
+ await check("!$('intel-download').disabled","result export");
+ await evaluate("document.querySelector('[data-view=pages]').click()");
+ await check("$('analysis-intelligence').hidden&&!$('analysis-pages').hidden","commercial navigation");
  if(errors.length)throw Error(errors.join("; "));
  console.log("Server browser smoke passed");
 }finally{ws?.close();chrome.kill();}
