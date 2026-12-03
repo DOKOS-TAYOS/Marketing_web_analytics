@@ -76,7 +76,7 @@ clasificaciones vacías, y se reutiliza al repetir el comando. El ámbito
 incluye dataset, revisión de taxonomía, proveedor, modelo, endpoint y
 revisión del modelo. Si una ejecución falla, los lotes ya guardados se
 conservan. Las respuestas deben contener exactamente un índice por término
-y solo IDs de categorías existentes. El informe CLI utiliza reglas léxicas; la interfaz permite incorporar etiquetas persistentes del modelo seleccionado. Las revisiones manuales se gestionan desde la interfaz. No se han validado modelos
+y solo IDs de categorías existentes. El informe CLI permite seleccionar etiquetas persistentes mediante --provider; sin ese argumento utiliza reglas léxicas y revisiones manuales disponibles. Las revisiones manuales se gestionan desde la interfaz. No se han validado modelos
 reales ni calibrado la calidad de clasificación.
 
 
@@ -135,7 +135,7 @@ para ver los cambios; los informes anteriores permanecen inmutables.
 La precedencia es revisión manual, etiqueta semántica persistente y
 regla léxica, en ese orden. Las etiquetas manuales ya existentes se
 excluyen de nuevos trabajos de clasificación iniciados desde la web.
-La CLI de clasificación no utiliza esta exclusión todavía.
+La CLI también excluye las revisiones cuando se ha configurado [intelligence].
 
 ## Señales adicionales y prioridad
 

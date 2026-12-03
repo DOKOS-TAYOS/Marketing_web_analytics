@@ -48,7 +48,7 @@ chat and commercial intelligence workspace. Start with the
 [Spanish installation and deployment guide](docs/instalacion-servidor.md),
 [administration guide](docs/administracion-servidor.md), [AI configuration](docs/configuracion-ia.md),
 [chat manual](docs/manual-chatbot.md), [commercial analysis](docs/inteligencia-comercial.md)
-and [implementation checkpoint](docs/ai-platform-plan.md).
+[provider evaluation](docs/evaluacion-ia.md) and [implementation checkpoint](docs/ai-platform-plan.md).
 The standalone viewer and existing acquisition commands remain independent.
 No production deployment or real model acceptance is claimed.
 

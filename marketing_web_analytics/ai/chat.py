@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from ..intelligence.documents import DocumentStore
 from ..server.data import aggregate, graph_data
 from ..server.settings import Dataset
-from .pipeline import InferenceEngine
+from .pipeline import InferenceEngine, RunBudget
 from .privacy import check_cloud_text
 from .providers import StructuredRequest
 
@@ -139,7 +139,8 @@ def _compare(dataset: Dataset, request: ChatRequest, plan: ChatPlan) -> dict:
 
 
 def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
-           documents: DocumentStore | None = None) -> dict:
+           documents: DocumentStore | None = None, *,
+           run_budget: RunBudget | None = None) -> dict:
     if request.site_id != dataset.id or request.provider != engine.provider.kind:
         raise ValueError("Inconsistent chat scope")
     if request.provider == "openai":
@@ -160,7 +161,7 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
             raise ValueError("The proposed exact filter is not present in the question")
 
     inference = engine.run(prompt, scope=f"{PROMPT_VERSION}:{dataset.id}",
-                           cloud_allowed=request.allow_cloud, validate=validate)
+                           cloud_allowed=request.allow_cloud, validate=validate, run_budget=run_budget)
     plan = ChatPlan.model_validate(inference.value.model_dump(), strict=True)
     warning = ("Métricas de filas visibles página-consulta, no búsquedas únicas "
                "ni demanda total del mercado. Los días ausentes no son ceros.")

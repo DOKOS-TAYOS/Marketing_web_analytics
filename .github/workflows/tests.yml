@@ -93,6 +93,7 @@ jobs:
           python -m unittest discover -s tests -p test_ai_runtime.py -v
           python -m unittest discover -s tests -p test_server_viewer.py -v
           python -m unittest discover -s tests -p test_semantic.py -v
+          python -m unittest discover -s tests -p test_evaluation.py -v
           python -m unittest discover -s tests -p test_analysis_jobs.py -v
       - name: Served viewer Chromium smoke test
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}

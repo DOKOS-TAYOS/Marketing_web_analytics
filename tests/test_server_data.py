@@ -58,3 +58,20 @@ class ServerDataTests(unittest.TestCase):
             self.assertEqual(aggregate(ds, day, day, "query", sort="ctr")["items"][0]["key"], "b")
             self.assertEqual(aggregate(ds, day, day, "total")["items"][0]["impressions"], 120)
             self.assertEqual(aggregate(ds, day, day, "total", query="absent")["items"], [])
+
+
+    def test_inconsistent_coverage_rejected(self):
+        import sqlite3
+        from contextlib import closing
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "analytics.sqlite"
+            prop = "sc-domain:example.com"
+            day = date(2026, 11, 1)
+            store_day(db, SearchDay(prop, day, (SearchRow("https://example.com/a", "term", 2, 10, 4),),
+                                     1, "visible_exhausted"))
+            with closing(sqlite3.connect(db)) as conn, conn:
+                conn.execute("UPDATE collection SET row_count=0")
+            ds = Dataset("demo", "Demo", root / "graph.json", db, prop)
+            with self.assertRaises(ValueError):
+                aggregate(ds, day, day, "query")
