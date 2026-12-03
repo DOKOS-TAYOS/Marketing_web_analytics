@@ -42,7 +42,7 @@ La instalación obtiene el paquete de npm, no ejecuta sus scripts. La versión e
 - Auditoría: HTTP de error enlazado, páginas observadas HTTP 200 no alcanzadas o sin enlaces entrantes distintos, profundidad >=4, metadatos ausentes y CTR bajo (>=100 impresiones, CTR <=2%, posición 4–20, todos los días visibles agotados). Son indicios, no pruebas de indexación o competencia perjudicial. No se realizan nuevas peticiones.
 - Informes: resumen JSON con cobertura y métricas agregadas y última ruta calculada, y CSV de cada vista con sus filtros activos, intervalo y procedencia. Los CSV neutralizan textos susceptibles de interpretarse como fórmulas; no se escriben en la base original. Los CSV de consultas e históricos de términos pueden contener información sensible.
 
-La agregación utiliza una sola lectura validada de hasta 100.000 observaciones; los rankings y series se calculan localmente con los mismos datos, incluyendo URL no asociadas. Las vistas no requieren instalar Python, contactar a Google ni reconstruir el HTML cuando cambian los datos.
+La agregación utiliza una sola lectura validada de hasta 500.000 observaciones; los rankings y series se calculan localmente con los mismos datos, incluyendo URL no asociadas. Las vistas no requieren instalar Python, contactar a Google ni reconstruir el HTML cuando cambian los datos.
 
 
 ## Exploración y análisis comparativo

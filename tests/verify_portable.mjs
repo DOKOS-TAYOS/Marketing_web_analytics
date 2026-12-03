@@ -99,6 +99,16 @@ async function run(width,height){
   const show=async name=>evaluate("document.querySelector('[data-view="+name+"]').click()");
   const change=async(id,value)=>evaluate("$("+JSON.stringify(id)+").value="+JSON.stringify(value)+";$("+JSON.stringify(id)+").dispatchEvent(new Event('change'))");
   const input=async(id,value)=>evaluate("$("+JSON.stringify(id)+").value="+JSON.stringify(value)+";$("+JSON.stringify(id)+").dispatchEvent(new Event('input'))");
+  await show("hierarchy");
+  await check("hierarchyGroups([]).pages===6&&hierarchyGroups([]).groups.length===1","complete hierarchy root");
+  await evaluate("$('hierarchy-table').querySelector('button').click()");
+  await check("hierarchyPrefix.length===1&&hierarchyGroups(hierarchyPrefix).groups.length===6&&hierarchyGroups(hierarchyPrefix).links.length===4","real grouped links");
+  await evaluate("[...$('hierarchy-table').querySelectorAll('button')].find(b=>b.textContent==='products').click()");
+  await check("hierarchyPrefix.length===2&&hierarchyGroups(hierarchyPrefix).groups[0].leaf","expand section");
+  await evaluate("$('hierarchy-up').click()");
+  await check("hierarchyPrefix.length===1","collapse section");
+  await evaluate("$('hierarchy-root').click()");
+  await check("hierarchyPrefix.length===0","return to hierarchy root");
   await show("pages");
   await check("!$('analysis-pages').hidden&&$('workspace').hidden","page ranking view");
   await check("$('rank-table').querySelector('tbody tr').textContent.includes('/guide')","ranked by clicks");
@@ -143,6 +153,13 @@ async function run(width,height){
   await input("history-page-input","https://example.com/products");await evaluate("$('history-page-add').click()");
   await input("history-term-input","example product");await evaluate("$('history-term-add').click()");
   await check("comparisonSeries.length===2&&$('history-chart').querySelectorAll('circle').length===4&&selectedHistory().length===2","multiple history series");
+  await input("history-page-input","https://example.com/products");await input("history-term-input","example product");
+  await evaluate("$('history-pair-add').click()");
+  await check("comparisonSeries.length===3&&selectedHistory()[2].rows[0].metrics.impressions===150&&selectedHistory()[2].rows[1].metrics.impressions===200","exact URL-query pair");
+  await evaluate("termScope.add('https://example.com/guide');renderHistory()");
+  await check("selectedHistory()[2].rows[0].metrics.impressions===150&&historyRows('pair','example product','https://example.com/guide').every(r=>r.metrics===null)","pair independent of global term scope");
+  await evaluate("termScope.clear();renderHistory()");
+  await check("calculate(db,analytics.property,'2025-10-01','2026-11-02').analytics.days>366","long viewer interval");
   await evaluate("$('history-clear').click()");
   await check("comparisonSeries.length===0","clear series");
   await change("history-scope","term");
@@ -177,7 +194,14 @@ async function run(width,height){
    if(!report||report.analytics.totals.impressions!==570)throw Error("downloaded report");
    if(!(await readFile(join(downloads,"pages.csv"),"utf8")).includes("not-in-graph"))throw Error("downloaded unmatched URL");
    if(!(await readFile(join(downloads,"terms.csv"),"utf8")).includes("example product"))throw Error("downloaded queries");
-   for(const name of ["pages","terms","history","routes","audit","reports"]){await show(name);if(name==="routes"){await input("route-to","https://example.com/guide");await evaluate("$('route-run').click()");}const {data}=await send("Page.captureScreenshot",{format:"png"});await writeFile(join(screenshots,"analyst-"+name+".png"),Buffer.from(data,"base64"));}
+   await evaluate("$('report-pages-xlsx').click();$('report-terms-xlsx').click();$('report-history-xlsx').click();$('report-audit-xlsx').click();$('report-docx').click()");
+   await evaluate("download('text-safety.xlsx',officeWorkbook({headers:['query','clicks'],rows:[['=1+1',3],['a & <b>',0]],contextHeaders:['property'],context:['test']}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')");
+   for(const name of ["pages.xlsx","terms.xlsx","history.xlsx","audit.xlsx","seo-report.docx","text-safety.xlsx"]){
+    let data=null;for(let i=0;i<100;i++){try{data=await readFile(join(downloads,name));break;}catch{await sleep(50);}}
+    if(!data||data.subarray(0,4).toString("hex")!=="504b0304")throw Error("Office download: "+name);
+    await writeFile(join(screenshots,name),data);
+   }
+   for(const name of ["hierarchy","pages","terms","history","routes","audit","reports"]){await show(name);if(name==="routes"){await input("route-to","https://example.com/guide");await evaluate("$('route-run').click()");}const {data}=await send("Page.captureScreenshot",{format:"png"});await writeFile(join(screenshots,"analyst-"+name+".png"),Buffer.from(data,"base64"));}
   }
   await show("explore");
   await upload("graph-file",join(root,"replacement.json"));
