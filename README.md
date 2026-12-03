@@ -43,9 +43,12 @@ Only crawl websites you are authorized to analyze. Never publish collected corpo
 
 ## Optional web and AI platform (development)
 
-The development branch contains an optional authenticated server and structured
-analytics chat. See [implementation checkpoint](docs/ai-platform-plan.md),
-[AI configuration](docs/configuracion-ia.md) and [chat API manual](docs/manual-chatbot.md).
+The development branch contains an optional authenticated web server, analytics
+chat and commercial intelligence workspace. Start with the
+[Spanish installation and deployment guide](docs/instalacion-servidor.md),
+[administration guide](docs/administracion-servidor.md), [AI configuration](docs/configuracion-ia.md),
+[chat manual](docs/manual-chatbot.md), [commercial analysis](docs/inteligencia-comercial.md)
+and [implementation checkpoint](docs/ai-platform-plan.md).
 The standalone viewer and existing acquisition commands remain independent.
 No production deployment or real model acceptance is claimed.
 

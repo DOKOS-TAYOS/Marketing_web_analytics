@@ -4,6 +4,7 @@ import hmac
 import sqlite3
 from contextlib import asynccontextmanager
 from threading import BoundedSemaphore
+from time import monotonic
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
@@ -16,10 +17,12 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .data import aggregate, graph_data, viewer_data, viewer_dates, viewer_records
 from .web_ui import web_router
 from .settings import Dataset, Settings, load_settings
+from .observability import Observability
 
 
 def create_app(settings: Settings) -> FastAPI:
     runner = None
+    observation = Observability()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -52,7 +55,15 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
-        response = await call_next(request)
+        started = monotonic()
+        try:
+            response = await call_next(request)
+        except Exception:
+            # Report a sanitized failure rather than raw provider or dataset details.
+            response = JSONResponse({"detail": "Internal service error"}, status_code=500)
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        method = request.method if request.method in {"GET", "POST", "HEAD", "OPTIONS"} else "OTHER"
+        observation.record(method, route, response.status_code, monotonic() - started)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -73,6 +84,24 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/health")
     def health() -> dict:
         return {"status": "ok"}
+
+    @app.get("/ready", dependencies=[Depends(authenticate)])
+    def ready() -> dict:
+        from .web_ui import WEB_ROOT
+        if not (WEB_ROOT / "portable.html").is_file() or any(
+                not item.graph.is_file() or (item.database is not None and not item.database.is_file())
+                for item in settings.datasets):
+            raise HTTPException(503, "Configured data or web resources unavailable")
+        return {"status": "ready", "network_checked": False}
+
+    @app.get("/api/v1/status", dependencies=[Depends(authenticate)])
+    def status() -> dict:
+        return {**observation.summary(), "datasets": len(catalog),
+                "providers": [{"provider": key, "model": engine.model}
+                              for key, engine in engines.items()],
+                "intelligence_enabled": runner is not None,
+                "active_jobs": sum(job["state"] in {"queued", "running"}
+                                   for job in runner.store.recent()) if runner else 0}
 
     @app.get("/api/v1/sites", dependencies=[Depends(authenticate)])
     def sites() -> list[dict]:

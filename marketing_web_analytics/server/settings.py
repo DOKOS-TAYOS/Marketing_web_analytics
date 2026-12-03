@@ -65,6 +65,7 @@ def load_settings(path: Path) -> Settings:
     username = server["username"]
     password = os.environ.get("MWA_OPERATOR_PASSWORD", "")
     if (not isinstance(username, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username)
+            or password == "REPLACE_WITH_A_RANDOM_PASSWORD"
             or not 24 <= len(password) <= 256 or not password.isascii()
             or any(ord(char) < 33 or ord(char) > 126 for char in password)):
         raise ValueError("Configure an operator name and a strong MWA_OPERATOR_PASSWORD")

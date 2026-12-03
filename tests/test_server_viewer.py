@@ -47,6 +47,13 @@ class ViewerHTTPTests(unittest.TestCase):
             auth = ("operator", "x" * 24)
             with TestClient(create_app(settings)) as client:
                 self.assertEqual(client.get("/").status_code, 401)
+                self.assertEqual(client.get("/ready").status_code, 401)
+                self.assertEqual(client.get("/ready", auth=auth).status_code, 200)
+                self.assertEqual(client.get("/api/v1/status").status_code, 401)
+                status = client.get("/api/v1/status", auth=auth).json()
+                self.assertEqual(status["datasets"], 1)
+                self.assertEqual(status["providers"], [])
+                self.assertEqual(status["scope"], "current_process")
                 self.assertEqual(client.get("/assets/viewer.js").status_code, 401)
                 page = client.get("/", auth=auth)
                 self.assertEqual(page.status_code, 200, page.text[:300])

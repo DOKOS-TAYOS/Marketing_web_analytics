@@ -177,3 +177,22 @@ The supported deployment remains one server process per private state
 directory. Durable storage is not a distributed queue. Browser and API
 tests exercise the no-model report path; latest revision verification
 remains pending. See the commercial manual for limits and operation.
+
+
+## Sixth increment: installation and operational deployment
+
+Run 47205255787 exposed an interaction between the shared help conversion
+and the dynamic commercial scope paragraph. Corrected in
+58ae2494330c9eef4c556aa1b3a7b09538ee70f5; all tests, including Chromium,
+passed run 47207051064. The shared portable sources remain unchanged.
+
+The optional server now packages the shared resources into wheels, provides
+an offline config check and native launchers, and includes a non-root
+read-only container with separate data, config and state volumes.
+Loopback and SSH tunnel are the supported private topology; separate
+llama.cpp inference uses validated HTTPS, optionally with a trusted private
+CA. Added installed-package and synthetic container smoke checks, sanitized
+HTTP telemetry, authenticated readiness/status, installation and operations
+manuals. The latest revision and real deployment remain unverified.
+The container tag and resolved dependencies still require release pinning
+and a security review before a production acceptance claim.

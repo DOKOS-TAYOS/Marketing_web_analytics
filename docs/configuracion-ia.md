@@ -76,3 +76,14 @@ local autorizado o desactiva la IA.
 
 Los comandos de instalación y la interoperabilidad real con los modelos
 deben validarse antes de un despliegue. El frontend permite elegir los perfiles configurados; no modifica secretos ni endpoints. Véase [manual de chatbot](manual-chatbot.md).
+
+
+## Endpoint HTTPS privado
+
+Si llama.cpp usa un certificado de una CA privada, configura ca_file en
+[ai.llama_cpp] con la ruta al certificado PEM de esa CA (relativa a
+server.toml o absoluta dentro del contenedor). El certificado debe estar
+autorizado por el administrador y corresponder al hostname del endpoint.
+Se valida TLS y el nombre del servidor; no existe un modo de ignorar
+errores de certificado. No incluyas claves privadas en ca_file. La
+configuración personalizada no se aplica a OpenAI.

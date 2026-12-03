@@ -32,6 +32,7 @@ for i in $(seq 1 60); do
 done
 curl --fail --silent --show-error --max-time 5 "$url/health"
 test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$url/api/v1/sites")" = 401
-curl --fail --silent --show-error --user operator:synthetic-password-for-ci-only "$url/" | grep -q 'analysis-intelligence'
+curl --fail --silent --show-error --user operator:synthetic-password-for-ci-only "$url/" > "$root/page.html"
+grep -q 'analysis-intelligence' "$root/page.html"
 curl --fail --silent --show-error --user operator:synthetic-password-for-ci-only "$url/api/v1/sites" | python -c 'import json,sys; assert json.load(sys.stdin)[0]["id"]=="demo"'
 echo "Container smoke passed"
