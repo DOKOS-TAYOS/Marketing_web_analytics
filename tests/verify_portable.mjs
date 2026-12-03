@@ -57,6 +57,67 @@ async function run(width,height){
   await evaluate("$('search').value='products';$('search').dispatchEvent(new Event('input'))");
   await check("$('nodes').querySelectorAll('circle').length===1","graph filter");
   await evaluate("$('reset').click()");await check("$('nodes').querySelectorAll('circle').length===6","reset");
+  // Analyst views exercise actual visible controls, not only helper functions.
+  const show=async name=>evaluate("document.querySelector('[data-view="+name+"]').click()");
+  const change=async(id,value)=>evaluate("$("+JSON.stringify(id)+").value="+JSON.stringify(value)+";$("+JSON.stringify(id)+").dispatchEvent(new Event('change'))");
+  const input=async(id,value)=>evaluate("$("+JSON.stringify(id)+").value="+JSON.stringify(value)+";$("+JSON.stringify(id)+").dispatchEvent(new Event('input'))");
+  await show("pages");
+  await check("!$('analysis-pages').hidden&&$('workspace').hidden","page ranking view");
+  await check("$('rank-table').querySelector('tbody tr').textContent.includes('/guide')","ranked by clicks");
+  await change("rank-sort","impressions");
+  await check("$('rank-table').querySelector('tbody tr').textContent.includes('/products')","ranked by impressions");
+  for(const order of ["ctr","position","incoming","outgoing","depth","url"])await change("rank-sort",order);
+  await change("rank-state","unmatched");
+  await check("$('rank-table').querySelectorAll('tbody tr').length===1&&$('rank-table').textContent.includes('not-in-graph')","unmatched page");
+  await change("rank-state","error");await check("$('rank-table').textContent.includes('/gone')","error filter");
+  await change("rank-state","all");await input("rank-search","nonsense");
+  await check("$('rank-table').querySelectorAll('tbody tr').length===0","empty ranking");
+  await input("rank-search","");await change("rank-sort","clicks");
+  await show("terms");await check("$('term-table').querySelectorAll('tbody tr').length===3","query ranking");
+  await change("term-overlap","shared");await check("$('term-table').querySelectorAll('tbody tr').length===0","shared filter empty");
+  await change("term-overlap","all");
+  for(const order of ["clicks","ctr","position","pages","impressions"])await change("term-sort",order);
+  await input("term-search","product");
+  await evaluate("$('term-table').querySelector('button').click()");
+  await check("$('term-detail').textContent.includes('/products')","query drilldown");
+  await input("term-search","");
+  await evaluate("$('term-detail').querySelector('button').click()");
+  await check("!$('analysis-history').hidden&&$('history-scope').value==='term'","term history navigation");
+  await check("$('history-chart').querySelectorAll('circle').length===1","active one-day series");
+  await input("start","2026-11-01");await evaluate("$('apply').click()");
+  await check("$('history-chart').querySelectorAll('circle').length===2","two historical days");
+  for(const key of ["impressions","ctr","position","clicks"])await change("history-metric",key);
+  await change("history-scope","all");await check("historyRows().length===2&&historyRows()[0].metrics.impressions===260","all property rows including unmatched");
+  await change("history-scope","page");await change("history-scope","term");
+  await show("routes");
+  await input("route-from","https://example.com/");await input("route-to","https://example.com/guide");
+  await evaluate("$('route-run').click()");
+  await check("lastRoute.distance===2&&$('route-result').querySelectorAll('li').length===3","minimum directed route");
+  await evaluate("$('route-result').querySelector('button').click()");
+  await check("!$('workspace').hidden&&routeMap.nodes.length===3&&$('nodes').querySelectorAll('circle').length===3","route map");
+  await evaluate("$('exit-route-map').click()");await check("routeMap===null&&$('nodes').querySelectorAll('circle').length===6","exit route map");
+  await show("routes");await input("route-from","https://example.com/guide");await input("route-to","https://example.com/");await evaluate("$('route-run').click()");
+  await check("lastRoute===null&&$('route-result').textContent.includes('No existe')","unreachable direction");
+  await change("route-mode","undirected");await evaluate("$('route-run').click()");
+  await check("lastRoute.distance===2&&lastRoute.steps.some(s=>!s.forward)","reverse steps");
+  await input("route-from","https://example.com/");await evaluate("$('route-run').click()");await check("lastRoute.distance===0","same endpoint");
+  await evaluate("$('route-clear').click()");await check("lastRoute===null","clear route");
+  await show("audit");await check("$('audit-table').querySelectorAll('tbody tr').length>0","audit rows");
+  await change("audit-kind","http");await check("$('audit-table').textContent.includes('/gone')","linked error audit");
+  for(const k of ["unreachable","no-incoming","deep","title","description","h1","ctr","all"])await change("audit-kind",k);
+  await show("reports");await check("reportData().analytics.totals.impressions===570&&$('report-content').textContent.includes('Indicios')","report totals");
+  await check("csvText(['x'],[['=1+1']]).includes(\"'=1+1\")","formula text safe");
+  if(width===1440){
+   const downloads=join(root,"downloads");await mkdir(downloads);
+   await send("Page.setDownloadBehavior",{behavior:"allow",downloadPath:downloads});
+   await evaluate("$('report-json').click();$('report-pages').click();$('report-terms').click();$('report-history').click();$('report-audit').click()");
+   let report;for(let i=0;i<100;i++){try{report=JSON.parse(await readFile(join(downloads,"seo-summary.json"),"utf8"));await readFile(join(downloads,"pages.csv"));await readFile(join(downloads,"terms.csv"));await readFile(join(downloads,"history.csv"));await readFile(join(downloads,"audit.csv"));break;}catch{await sleep(50);}}
+   if(!report||report.analytics.totals.impressions!==570)throw Error("downloaded report");
+   if(!(await readFile(join(downloads,"pages.csv"),"utf8")).includes("not-in-graph"))throw Error("downloaded unmatched URL");
+   if(!(await readFile(join(downloads,"terms.csv"),"utf8")).includes("example product"))throw Error("downloaded queries");
+   for(const name of ["pages","terms","history","routes","audit","reports"]){await show(name);if(name==="routes"){await input("route-to","https://example.com/guide");await evaluate("$('route-run').click()");}const {data}=await send("Page.captureScreenshot",{format:"png"});await writeFile(join(screenshots,"analyst-"+name+".png"),Buffer.from(data,"base64"));}
+  }
+  await show("explore");
   await upload("graph-file",join(root,"replacement.json"));
   await check("$('nodes').querySelectorAll('circle').length===2&&$('selected').textContent.includes('Replacement')","replace JSON");
   await check("!$('date-controls').hidden","retain SQLite on graph reload");
@@ -65,6 +126,8 @@ async function run(width,height){
   await upload("db-file",join(root,"demo","analytics.sqlite"));
   await evaluate(product+".dispatchEvent(new MouseEvent('click'))");
   await check("document.documentElement.scrollWidth<=innerWidth+2","horizontal overflow");
+  for(const name of ["pages","terms","history","routes","audit","reports"]){await show(name);await check("document.documentElement.scrollWidth<=innerWidth+2","analysis overflow "+name);}
+  await show("explore");
   if(errors.length)throw Error("Runtime exceptions: "+errors.join("; "));
   const {data}=await send("Page.captureScreenshot",{format:"png"});
   await writeFile(join(screenshots,"preview-"+width+".png"),Buffer.from(data,"base64"));

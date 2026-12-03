@@ -1,5 +1,5 @@
 /* Analyst views share the validated graph, selected property and applied interval. */
-let analystView="explore",activeTerm=null,rankOffset=0,termOffset=0,auditOffset=0,lastRoute=null;
+let analystView="explore",activeTerm=null,rankOffset=0,termOffset=0,auditOffset=0,lastRoute=null,routeMap=null;
 const TABLE_SIZE=50,metricLabels={clicks:"Clics",impressions:"Impresiones",ctr:"CTR",position:"Posición media"};
 function finalize(v){return v?{clicks:v.clicks,impressions:v.impressions,ctr:v.impressions?v.clicks/v.impressions:null,position:v.impressions?v.weighted/v.impressions:null}:null;}
 function metricValue(key,value){return key==="ctr"?ctr(value):fmt(value);}
@@ -18,9 +18,11 @@ function showAnalysis(name){
  if(!graph)return;analystView=name;$("workspace").hidden=name!=="explore";$("analysis").hidden=name==="explore";
  for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===name));
  for(const key of ["pages","terms","history","routes","audit","reports"])$("analysis-"+key).hidden=key!==name;
- if(name==="explore"){refresh();}else renderAnalysis();
+ if(name==="explore"){refresh();}else{hideHover();renderAnalysis();}
 }
+function clearRouteMap(){routeMap=null;$("exit-route-map").hidden=true;}
 function resetAnalysisGraph(){
+ clearRouteMap();
  analystView="explore";rankOffset=termOffset=auditOffset=0;lastRoute=null;activeTerm=null;
  $("analysis-nav").hidden=false;$("route-from").value=graph.site;$("route-to").value="";
  $("route-result").replaceChildren();$("route-urls").replaceChildren();
@@ -76,14 +78,14 @@ function historyChart(rows,key){
  const root=$("history-chart");root.replaceChildren();const values=rows.map(r=>r.metrics?.[key]??null),finite=values.filter(v=>v!==null);
  if(!finite.length){root.append(text("p","No hay valores disponibles para esta serie.","empty"));return;}
  const w=900,h=260,l=70,r=25,t=25,b=45,plotW=w-l-r,plotH=h-t-b,max=Math.max(...finite,0),min=key==="position"?Math.min(...finite):0;
- const low=key==="position"?Math.max(1,min-.5):0,high=Math.max(max+(key==="position"?.5:0),low+(key==="ctr"?.001:1)),x=i=>l+(rows.length===1?plotW/2:i*plotW/(rows.length-1)),y=v=>t+(key==="position"?(v-low)/(high-low):(high-v)/(high-low))*plotH;
+ const low=key==="position"?Math.max(1,min-.5):0,high=Math.max(max+(key==="position"?0.5:0),low+(key==="ctr"?0.001:1)),x=i=>l+(rows.length===1?plotW/2:i*plotW/(rows.length-1)),y=v=>t+(key==="position"?(v-low)/(high-low):(high-v)/(high-low))*plotH;
  const chart=svg("svg",{viewBox:"0 0 "+w+" "+h,role:"img","aria-label":metricLabels[key]+" por día. "+(key==="position"?"Posiciones mejores arriba.":"Valores mayores arriba.")});
  for(let i=0;i<=4;i++){const v=low+(high-low)*i/4,yy=y(v);chart.append(svg("line",{x1:l,y1:yy,x2:w-r,y2:yy,class:"chart-grid"}));const label=svg("text",{x:l-9,y:yy+4,"text-anchor":"end",class:"axis-label"});label.textContent=metricValue(key,v);chart.append(label);}
  let prev=null;for(let i=0;i<rows.length;i++){const v=values[i];if(v===null){prev=null;continue;}const point=[x(i),y(v)];if(prev)chart.append(svg("line",{x1:prev[0],y1:prev[1],x2:point[0],y2:point[1],class:"chart-line"}));const dot=svg("circle",{cx:point[0],cy:point[1],r:rows.length>90?2.5:4,class:rows[i].coverage==="row_cap"?"chart-cap":"chart-dot"}),tip=svg("title");tip.textContent=rows[i].day+" · "+metricValue(key,v)+" · "+rows[i].coverage;dot.append(tip);chart.append(dot);prev=point;}
  for(const i of new Set([0,Math.floor((rows.length-1)/2),rows.length-1])){const label=svg("text",{x:x(i),y:h-15,"text-anchor":i===0?"start":i===rows.length-1?"end":"middle",class:"axis-label"});label.textContent=rows[i].day;chart.append(label);}root.append(chart);
 }
 function renderHistory(){
- const rows=historyRows(),scope=$("history-scope").value,key=$("history-metric").value,m=new Map();for(const r of rows)if(r.metrics){const v=r.metrics;add(m,"total",v.clicks,v.impressions,v.position??0);}
+ const rows=historyRows(),key=$("history-metric").value,m=new Map();for(const r of rows)if(r.metrics){const v=r.metrics;add(m,"total",v.clicks,v.impressions,v.position??0);}
  $("history-caption").textContent=historyLabel()+" · "+coverageText();
  const totals=finalize(m.get("total"));summary("history-summary",["clicks","impressions","ctr","position"].map(k=>[metricLabels[k],metricValue(k,totals?.[k])]));
  historyChart(rows,key);table("history-table",["Fecha","Cobertura","Clics","Impr.","CTR","Posición"],rows.map(r=>[r.day,r.coverage==="missing"?"Ausente":r.coverage==="row_cap"?"Limitada":"Filas visibles agotadas",...metricCells(r.metrics)]));
@@ -101,6 +103,7 @@ function route(){
  const path=shortestPath(from,to,undirected);if(!path){root.append(text("p","No existe una ruta en los enlaces observados con esta dirección. La cobertura puede ser incompleta.","notice"));return;}
  lastRoute={from:$("route-from").value.trim(),to:$("route-to").value.trim(),mode:undirected?"undirected":"directed",distance:path.distance,steps:path.steps.map(s=>({source:byId.get(s.edge.source).url,target:byId.get(s.edge.target).url,forward:s.forward}))};
  root.append(metricGrid([["Distancia mínima",path.distance+" enlaces"],["Modo",undirected?"Conectividad":"Dirigido"]]));
+ if(path.nodes.length<=MAP_LIMIT)root.append(rowButton("Mostrar ruta en el mapa",()=>{clearRouteMap();$("search").value="";$("state").value="all";selected=from;routeMap=path;$("exit-route-map").hidden=false;coords=new Map();showAnalysis("explore");}));
  const list=text("ol",null,"route-chain");for(let i=0;i<Math.min(path.nodes.length,200);i++){const n=byId.get(path.nodes[i]),li=text("li");if(i){const s=path.steps[i-1];li.append(text("span",s.forward?"↓ enlace observado":"↑ enlace recorrido al revés","route-arrow"));}li.append(pageLink(n.url));list.append(li);}root.append(list);if(path.nodes.length>200)root.append(text("p","Primeros 200 nodos; la distancia y los pasos del informe son completos.","notice"));
 }
 const auditLabels={http:"HTTP de error enlazado",unreachable:"No alcanzada desde raíz","no-incoming":"Sin entrantes observados",deep:"Profundidad ≥ 4",title:"Sin título",description:"Sin descripción",h1:"Sin H1",ctr:"CTR para revisar"};
@@ -158,6 +161,7 @@ for(const [key,move] of [["rank",d=>{rankOffset+=d;renderPages();}],["term",d=>{
 $("route-use-from").addEventListener("click",()=>{$("route-from").value=byId.get(selected)?.url||"";lastRoute=null;$("route-result").replaceChildren();});
 $("route-use-to").addEventListener("click",()=>{$("route-to").value=byId.get(selected)?.url||"";lastRoute=null;$("route-result").replaceChildren();});
 for(const id of ["route-from","route-to","route-mode"])$(id).addEventListener("input",()=>{lastRoute=null;$("route-result").replaceChildren();});
+$("exit-route-map").addEventListener("click",()=>{clearRouteMap();coords=new Map();refresh();});
 $("route-run").addEventListener("click",route);$("route-clear").addEventListener("click",()=>{$("route-from").value=graph.site;$("route-to").value="";lastRoute=null;$("route-result").replaceChildren();});
 for(const [id,kind] of [["pages-export","pages"],["terms-export","terms"],["history-export","history"],["audit-export","audit"],["report-pages","pages"],["report-terms","terms"],["report-history","history"],["report-audit","audit"]])$(id).addEventListener("click",()=>exportCSV(kind));
 $("report-json").addEventListener("click",()=>download("seo-summary.json",JSON.stringify(reportData(),null,2),"application/json"));
