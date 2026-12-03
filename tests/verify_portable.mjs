@@ -45,13 +45,16 @@ async function run(width,height){
   await evaluate(product+".dispatchEvent(new MouseEvent('click'))");
   await check("$('selected').textContent.includes('Products')","graph selection");
   // Real pointer input through CDP, including coordinate conversion and capture.
+  await evaluate("$('map').scrollIntoView({block:'center'});");
   const nodeScreen=await evaluate("(()=>{const n="+product+",r=n.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
+  await check("document.elementFromPoint("+nodeScreen.x+","+nodeScreen.y+")==="+product,"drag target is visible and hit-testable");
   const oldX=await evaluate(product+".getAttribute('cx')");
   const oldEdges=await evaluate("$('edges').innerHTML");
   await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:nodeScreen.x,y:nodeScreen.y});
-  await send("Input.dispatchMouseEvent",{type:"mousePressed",x:nodeScreen.x,y:nodeScreen.y,button:"left",clickCount:1});
-  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:nodeScreen.x+35,y:nodeScreen.y+24,buttons:1});
-  await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:nodeScreen.x+35,y:nodeScreen.y+24,button:"left",clickCount:1});
+  await send("Input.dispatchMouseEvent",{type:"mousePressed",x:nodeScreen.x,y:nodeScreen.y,button:"left",buttons:1,clickCount:1});
+  await check("drag?.id==="+product+".dataset.id","pointer press starts intended drag");
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:nodeScreen.x+35,y:nodeScreen.y+24,button:"left",buttons:1});
+  await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:nodeScreen.x+35,y:nodeScreen.y+24,button:"left",buttons:0,clickCount:1});
   await check(product+".getAttribute('cx')!=="+JSON.stringify(oldX),"pointer drag changes node position");
   await check("$('edges').innerHTML!=="+JSON.stringify(oldEdges),"drag updates edges");
   await check(product+".classList.contains('pinned')","manual position indicator");
@@ -67,6 +70,18 @@ async function run(width,height){
   await evaluate("$('reset-layout').click()");
   await check("manualPositions.size===0&&!"+product+".classList.contains('pinned')","reset layout");
   await evaluate("$('size').value='links';$('size').dispatchEvent(new Event('change'));$('fit').click()");
+  const wheelView=await evaluate("view.join(' ')");
+  await evaluate("$('map').dispatchEvent(new WheelEvent('wheel',{deltaY:30,cancelable:true}))");
+  await check("view.join(' ')!=="+JSON.stringify(wheelView),"plain wheel pans map");
+  await evaluate("$('zoom-slider').value=200;$('zoom-slider').dispatchEvent(new Event('input'))");
+  await check("Math.abs(view[2]-homeView[2]/2)<.01","slider controls zoom");
+  await evaluate("$('layout-mode').value='force';$('layout-mode').dispatchEvent(new Event('change'));$('layout-mode').value='clusters';$('layout-mode').dispatchEvent(new Event('change'))");
+  await check("$('graph-count').textContent.includes('comunidades')","community layout");
+  await evaluate("$('hide-downloads').click()");
+  await check("hideDownloads&&downloadURL('https://example.com/file.PDF?x=1')&&!downloadURL('https://example.com/news')","download toggle and URL classification");
+  await evaluate("$('hide-downloads').click();$('fit').click()");
+  if(width>1100){const old=await evaluate("document.querySelector('.left').getBoundingClientRect().width");await evaluate("$('resize-left').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}))");await check("document.querySelector('.left').getBoundingClientRect().width>"+old,"resizable panel");await evaluate("$('fit').click()");}
+
   const before=await evaluate("$('map').getAttribute('viewBox')");
   await evaluate("$('zoom-in').click()");
   await check("$('map').getAttribute('viewBox')!=="+JSON.stringify(before),"zoom");
@@ -87,6 +102,10 @@ async function run(width,height){
   await show("pages");
   await check("!$('analysis-pages').hidden&&$('workspace').hidden","page ranking view");
   await check("$('rank-table').querySelector('tbody tr').textContent.includes('/guide')","ranked by clicks");
+  await evaluate("$('rank-table').querySelectorAll('th button')[5].click()");
+  await check("$('rank-table').querySelectorAll('th')[5].getAttribute('aria-sort')==='ascending'","rank header ascending");
+  await evaluate("$('rank-table').querySelectorAll('th button')[5].click()");
+  await check("$('rank-table').querySelectorAll('th')[5].getAttribute('aria-sort')==='descending'","rank header descending");
   await change("rank-sort","impressions");
   await check("$('rank-table').querySelector('tbody tr').textContent.includes('/products')","ranked by impressions");
   for(const order of ["ctr","position","incoming","outgoing","depth","url"])await change("rank-sort",order);
@@ -97,11 +116,19 @@ async function run(width,height){
   await check("$('rank-table').querySelectorAll('tbody tr').length===0","empty ranking");
   await input("rank-search","");await change("rank-sort","clicks");
   await show("terms");await check("$('term-table').querySelectorAll('tbody tr').length===3","query ranking");
+  await input("term-page-input","https://example.com/products");await evaluate("$('term-page-add').click()");
+  await check("termRows().length===1&&termRows()[0].term==='example product'","single page query scope");
+  await input("term-page-input","https://example.com/guide");await evaluate("$('term-page-add').click()");
+  await check("termScope.size===2&&termRows().length===2","multiple page query scope");
+  await evaluate("$('term-page-clear').click()");
+  await check("termRows().length===3","clear URL scope");
+  await evaluate("$('term-table').querySelectorAll('th button')[0].click()");
+  await check("$('term-table').querySelectorAll('th')[0].getAttribute('aria-sort')==='ascending'","query sortable header");
   await change("term-overlap","shared");await check("$('term-table').querySelectorAll('tbody tr').length===0","shared filter empty");
   await change("term-overlap","all");
   for(const order of ["clicks","ctr","position","pages","impressions"])await change("term-sort",order);
   await input("term-search","product");
-  await evaluate("$('term-table').querySelector('button').click()");
+  await evaluate("$('term-table').querySelector('tbody button').click()");
   await check("$('term-detail').textContent.includes('/products')","query drilldown");
   await input("term-search","");
   await evaluate("$('term-detail').querySelector('button').click()");
@@ -112,6 +139,13 @@ async function run(width,height){
   for(const key of ["impressions","ctr","position","clicks"])await change("history-metric",key);
   await change("history-scope","all");await check("historyRows().length===2&&historyRows()[0].metrics.impressions===260","all property rows including unmatched");
   await change("history-scope","page");await change("history-scope","term");
+  await change("history-scope","compare");
+  await input("history-page-input","https://example.com/products");await evaluate("$('history-page-add').click()");
+  await input("history-term-input","example product");await evaluate("$('history-term-add').click()");
+  await check("comparisonSeries.length===2&&$('history-chart').querySelectorAll('circle').length===4&&selectedHistory().length===2","multiple history series");
+  await evaluate("$('history-clear').click()");
+  await check("comparisonSeries.length===0","clear series");
+  await change("history-scope","term");
   await show("routes");
   await input("route-from","https://example.com/");await input("route-to","https://example.com/guide");
   await evaluate("$('route-run').click()");
@@ -131,6 +165,11 @@ async function run(width,height){
   await show("reports");await check("reportData().analytics.totals.impressions===570&&$('report-content').textContent.includes('Indicios')","report totals");
   await check("csvText(['x'],[['=1+1']]).includes(\"'=1+1\")","formula text safe");
   if(width===1440){
+   await evaluate("buildPrintReport()");
+   await check("$('print-report').querySelectorAll('svg').length>=4&&$('print-report').textContent.includes('Páginas con más clics')","visual report contents");
+   const pdf=await send("Page.printToPDF",{printBackground:true,preferCSSPageSize:true});
+   const bytes=Buffer.from(pdf.data,"base64");if(bytes.subarray(0,5).toString()!=="%PDF-"||bytes.length<10000)throw Error("PDF export");
+   await writeFile(join(screenshots,"analyst-report.pdf"),bytes);
    const downloads=join(root,"downloads");await mkdir(downloads);
    await send("Page.setDownloadBehavior",{behavior:"allow",downloadPath:downloads});
    await evaluate("$('report-json').click();$('report-pages').click();$('report-terms').click();$('report-history').click();$('report-audit').click()");
