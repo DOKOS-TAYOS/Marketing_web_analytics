@@ -113,4 +113,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #24 are merged; main CI passed. First operator feedback: the HTML required too much vertical navigation; 17 requests and 15 acquisitions took 50.7 s (operator-reported). This increment redesigns the explorer workspace and adds periodic aggregate progress plus separate acquisition/export timing. Fresh CI pending; no claim of faster acquisition. Real Search Console consent/property access remains outstanding.
+PRs #1 through #25 are merged; post-merge CI passed (three matrix jobs and six real Chromium browser tests, including responsive workspace navigation). Operator feedback reported 17 requests and 15 acquisitions in 50.7 s. PR #25 delivered the compact explorer and periodic progress. This increment adds aggregate timing diagnostics and keeps selected table rows visible in the graph; CI pending. No claim of faster acquisition. Repeat real pilot and assess the revised UI before changing network architecture. Google consent/property validation remains outstanding.

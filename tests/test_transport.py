@@ -269,3 +269,20 @@ class TransportTests(unittest.TestCase):
         finally:
             client.close()
             peer.close()
+
+    def test_timing_separates_pacing_and_failed_attempts(self) -> None:
+        transport = HttpTransport(self.policy, self.limits)
+        with patch.object(transport, "_run_hop", side_effect=[
+            (200, "text/html", None, b"ok", None), TransportError("fixture"),
+        ]), patch("marketing_web_analytics.transport.monotonic", return_value=1.0), patch(
+            "marketing_web_analytics.transport.sleep"
+        ) as wait, patch("marketing_web_analytics.transport.perf_counter",
+                         side_effect=[0.0, 0.3, 0.3, 0.4, 0.4, 1.1]):
+            transport.get(self.root, allow=permit)
+            with self.assertRaises(TransportError):
+                transport.get(self.root+"failed", allow=permit)
+        wait.assert_called_once_with(0.1)
+        self.assertEqual(transport.attempts, 2)
+        self.assertAlmostEqual(transport.pacing_seconds, 0.1)
+        self.assertAlmostEqual(transport.hop_seconds, 1.0)
+        self.assertAlmostEqual(transport.max_hop_seconds, 0.7)

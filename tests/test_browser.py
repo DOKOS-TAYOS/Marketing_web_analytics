@@ -77,6 +77,10 @@ class BrowserTests(unittest.TestCase):
   e("graph-prev").click();check(e("global-map").querySelectorAll("circle").length===60,"graph previous page");
   e("next").click();check(e("rows").rows.length===6,"second page");
   e("prev").click();check(e("rows").rows.length===100,"previous page");
+  const far=e("rows").rows[85].querySelector("button");far.focus();far.click();
+  const active=e("global-map").querySelector('circle[data-active="true"]');
+  check(active&&active.getAttribute("aria-label")===far.title,"table selection visible on graph page");
+  check(document.activeElement===far,"table selection preserves focus");
   change("search","needle");check(e("rows").rows.length===1,"search");
   check(e("global-map").querySelectorAll("circle").length===1,"graph follows search");
   const button=e("rows").querySelector("button");

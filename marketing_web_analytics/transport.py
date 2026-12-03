@@ -12,7 +12,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Event
-from time import monotonic, sleep
+from time import monotonic, perf_counter, sleep
 from typing import BinaryIO
 from urllib.parse import urlsplit
 
@@ -181,6 +181,9 @@ class HttpTransport:
         self.policy = policy
         self.limits = limits
         self._attempts = 0
+        self._pacing_seconds = 0.0
+        self._hop_seconds = 0.0
+        self._max_hop_seconds = 0.0
         self._body_bytes = 0
         self._last_start: float | None = None
         self._session_deadline: float | None = None
@@ -192,6 +195,18 @@ class HttpTransport:
     @property
     def attempts(self) -> int:
         return self._attempts
+
+    @property
+    def pacing_seconds(self) -> float:
+        return self._pacing_seconds
+
+    @property
+    def hop_seconds(self) -> float:
+        return self._hop_seconds
+
+    @property
+    def max_hop_seconds(self) -> float:
+        return self._max_hop_seconds
 
     @property
     def body_bytes(self) -> int:
@@ -231,10 +246,14 @@ class HttpTransport:
         if now + delay >= self._session_deadline:
             raise SessionDeadlineExceeded("No time remains for the next HTTP attempt")
         if delay:
-            if self._cancellation is None:
-                sleep(delay)
-            elif self._cancellation.wait(delay):
-                raise CrawlCancelled("Crawl cancelled during pacing")
+            started = perf_counter()
+            try:
+                if self._cancellation is None:
+                    sleep(delay)
+                elif self._cancellation.wait(delay):
+                    raise CrawlCancelled("Crawl cancelled during pacing")
+            finally:
+                self._pacing_seconds += perf_counter() - started
         if self._cancellation is not None and self._cancellation.is_set():
             raise CrawlCancelled("Crawl cancelled")
         self._last_start = monotonic()
@@ -249,7 +268,13 @@ class HttpTransport:
         self, url: str, media_types: frozenset[str]
     ) -> tuple[int, str | None, str | None, bytes | None, str | None]:
         deadline = self._begin_attempt()
-        result = self._run_hop(url, media_types, deadline)
+        started = perf_counter()
+        try:
+            result = self._run_hop(url, media_types, deadline)
+        finally:
+            elapsed = perf_counter() - started
+            self._hop_seconds += elapsed
+            self._max_hop_seconds = max(self._max_hop_seconds, elapsed)
         body = result[3]
         if body is not None:
             if len(body) > self.remaining_body_bytes:

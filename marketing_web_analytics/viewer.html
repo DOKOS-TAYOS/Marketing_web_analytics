@@ -352,6 +352,11 @@ function details(){
 }
 function select(id,reveal=false){
  selected=id;
+ // A table selection must be visible in the graph even when their page sizes differ.
+ if(!reveal){
+  const index=data.nodes.filter(matches).findIndex(n=>n.id===id);
+  if(index>=0&&(index<graphOffset||index>=graphOffset+graphPageSize))graphOffset=Math.floor(index/graphPageSize)*graphPageSize;
+ }
  if(reveal){
   const fromOtherView=activeView!=="explore";setView("explore");if(fromOtherView)setDetail("summary");
   if(!matches(byId.get(id)))clearFilters();
