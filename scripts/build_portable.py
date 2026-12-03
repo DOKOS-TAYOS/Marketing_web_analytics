@@ -22,7 +22,7 @@ def build(package: Path, output: Path) -> None:
     source = ROOT / "web"
     template = (source / "portable.html").read_text(encoding="utf-8")
     engine = (package / "dist/sql-wasm.js").read_text(encoding="utf-8")
-    app = (source / "portable.js").read_text(encoding="utf-8")
+    app = (source / "portable.js").read_text(encoding="utf-8") + "\n" + (source / "analyst.js").read_text(encoding="utf-8")
     css = (source / "portable.css").read_text(encoding="utf-8")
     license_text = (package / "LICENSE").read_text(encoding="utf-8")
     # Raw-text elements cannot contain a closing HTML tag.

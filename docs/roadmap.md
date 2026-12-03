@@ -113,4 +113,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #26 are merged; main CI passed. Operator feedback requests a substantially more visual graph-first UI and reusable standalone HTML independent from graph JSON and SQLite. This increment implements a new portable viewer, deterministic bounded force layout, hover inspection, direct local SQLite with embedded sql.js, --data-only crawl and in-place interactive terminal updates. CI and operator visual acceptance pending. Existing report/export commands remain available. No real Google access or additional crawl executed.
+PRs #1 through #27 are merged and main CI passed. The analyst workspace increment expands the portable viewer with rankings, query inspection, daily history, shortest paths over the full snapshot, structural review and CSV/JSON reports. CI pending. Actual Google consent remains unverified. Cross-snapshot structural history and period comparisons remain available in the older report commands.
