@@ -1,17 +1,18 @@
 """Opt-in real Chromium tests using only synthetic local files."""
 
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
 from datetime import date, timedelta
-from time import perf_counter
 from pathlib import Path
+from time import perf_counter
+
+from browser_paths import find_chromium
 
 from marketing_web_analytics.analytics import store_day, summarize_pages
-from marketing_web_analytics.graph import Page, build_graph
 from marketing_web_analytics.demo import create_demo
+from marketing_web_analytics.graph import Page, build_graph
 from marketing_web_analytics.gsc import SearchDay, SearchRow
 from marketing_web_analytics.viewer import _hash, render_viewer
 
@@ -20,7 +21,7 @@ from marketing_web_analytics.viewer import _hash, render_viewer
                      "Enable with MWA_REQUIRE_BROWSER=1")
 class BrowserTests(unittest.TestCase):
     def dump_dom(self, document: str, *, window_size: str = "1440,900") -> str:
-        browser = shutil.which("google-chrome") or shutil.which("chromium")
+        browser = find_chromium()
         self.assertIsNotNone(browser, "Chromium executable required")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "viewer.html"

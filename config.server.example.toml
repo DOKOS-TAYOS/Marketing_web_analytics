@@ -1,0 +1,48 @@
+# Copy to a private server.toml. Paths are relative to that file/data_root.
+[server]
+data_root = "data"
+hosts = ["127.0.0.1", "localhost"]
+username = "operator"
+
+[[datasets]]
+id = "demo"
+label = "Synthetic demo"
+graph = "demo/graph.json"
+database = "demo/analytics.sqlite"
+property = "sc-domain:example.com"
+
+
+# Optional AI configuration. Uncomment only explicitly selected profiles.
+# Create the private state directory before starting. USD nanos = USD * 1e9.
+# Rates are USD nanos per token, numerically USD per million tokens * 1000.
+# Verify the current price before enabling OpenAI; values below are illustrative.
+# [ai]
+# state_directory = "data/ai-state"
+# Set positive limits explicitly only after authorizing paid inference.
+# monthly_budget_nanos = 0
+# per_call_budget_nanos = 0
+# cache = false
+#
+# [ai.openai]
+# model = "gpt-6-luna"
+# revision = "operator-verified-model-v1"
+# max_output_tokens = 512
+# timeout_seconds = 60
+# input_rate = 100
+# output_rate = 500
+# Set OPENAI_API_KEY in the process environment.
+#
+# [ai.llama_cpp]
+# model = "local-model"
+# revision = "gguf-content-version"
+# base_url = "http://127.0.0.1:8080/v1"
+# max_output_tokens = 512
+# timeout_seconds = 120
+# Optional MWA_LLAMA_API_KEY in the process environment.
+# For a private HTTPS endpoint: ca_file = "trusted-inference-ca.pem"
+
+
+# Optional commercial intelligence. Create a private state directory first.
+# [intelligence]
+# taxonomy = "config.taxonomy.example.toml"
+# state_directory = "data/analysis-state"

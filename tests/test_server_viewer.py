@@ -1,0 +1,75 @@
+"""Server viewer data and authenticated page contract (no external requests)."""
+
+import importlib.util
+import unittest
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from marketing_web_analytics.demo import create_demo
+from marketing_web_analytics.server.data import viewer_dates, viewer_records
+from marketing_web_analytics.server.settings import Dataset
+
+
+class ViewerDataTests(unittest.TestCase):
+    def test_records_and_dates(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "demo"
+            create_demo(root)
+            dataset = Dataset("demo", "Demo", root / "graph.json",
+                              root / "analytics.sqlite", "sc-domain:example.com")
+            self.assertEqual(viewer_dates(dataset)["start"], "2026-11-01")
+            result = viewer_records(dataset, date(2026, 11, 1), date(2026, 11, 2))
+            self.assertEqual(result["days"], 2)
+            self.assertEqual(len(result["records"]), 6)
+            self.assertEqual(sum(r[4] for r in result["records"]), 570)
+            self.assertEqual(len(result["coverage"]), 2)
+            with self.assertRaises(ValueError):
+                viewer_records(dataset, date(2024, 1, 1), date(2026, 11, 2))
+            with self.assertRaises(ValueError):
+                viewer_records(dataset, date(2026, 11, 2), date(2026, 11, 1))
+
+
+@unittest.skipUnless(importlib.util.find_spec("fastapi") and importlib.util.find_spec("httpx"),
+                     "Install optional server dependencies")
+class ViewerHTTPTests(unittest.TestCase):
+    def test_page_and_static_assets(self):
+        from fastapi.testclient import TestClient
+        from marketing_web_analytics.server.app import create_app
+        from marketing_web_analytics.server.settings import Settings
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "demo"
+            create_demo(root)
+            dataset = Dataset("demo", "Demo", root / "graph.json",
+                              root / "analytics.sqlite", "sc-domain:example.com")
+            settings = Settings((dataset,), ("testserver",), "operator", "x" * 24)
+            auth = ("operator", "x" * 24)
+            with TestClient(create_app(settings)) as client:
+                self.assertEqual(client.get("/").status_code, 401)
+                self.assertEqual(client.get("/ready").status_code, 401)
+                self.assertEqual(client.get("/ready", auth=auth).status_code, 200)
+                self.assertEqual(client.get("/api/v1/status").status_code, 401)
+                status = client.get("/api/v1/status", auth=auth).json()
+                self.assertEqual(status["datasets"], 1)
+                self.assertEqual(status["providers"], [])
+                self.assertEqual(status["scope"], "current_process")
+                self.assertEqual(client.get("/api/v1/ai/usage").status_code, 401)
+                usage = client.get("/api/v1/ai/usage", auth=auth)
+                self.assertEqual(usage.status_code, 200)
+                self.assertEqual(usage.json(), {"openai": None})
+                self.assertEqual(client.get("/assets/viewer.js").status_code, 401)
+                page = client.get("/", auth=auth)
+                self.assertEqual(page.status_code, 200, page.text[:300])
+                self.assertIn("connect-src 'self'", page.headers["Content-Security-Policy"])
+                self.assertNotIn("'unsafe-inline'", page.headers["Content-Security-Policy"])
+                self.assertNotIn("__WASM__", page.text)
+                self.assertIn('id="analysis-chat"', page.text)
+                self.assertIn('src="/assets/viewer.js"', page.text)
+                self.assertEqual(client.get("/assets/viewer.js", auth=auth).status_code, 200)
+                self.assertEqual(client.get("/assets/unknown", auth=auth).status_code, 404)
+                self.assertEqual(client.get("/api/v1/sites/demo/dates", auth=auth).status_code, 200)
+                response = client.get("/api/v1/sites/demo/viewer-records", auth=auth,
+                                      params={"start": "2026-11-01", "end": "2026-11-02"})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(len(response.json()["records"]), 6)

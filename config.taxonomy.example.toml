@@ -1,0 +1,44 @@
+# Illustrative taxonomy; adapt it to the actual company's offering.
+version = "example-1"
+
+[[categories]]
+id = "technology_ai"
+dimension = "technology"
+label = "Inteligencia artificial"
+aliases = ["inteligencia artificial", "artificial intelligence", "machine learning", "aprendizaje automático", "IA"]
+
+[[categories]]
+id = "technology_vision"
+dimension = "technology"
+label = "Visión artificial"
+aliases = ["visión artificial", "computer vision", "machine vision"]
+
+[[categories]]
+id = "technology_quantum"
+dimension = "technology"
+label = "Computación cuántica"
+aliases = ["computación cuántica", "quantum computing", "quantum optimization"]
+
+[[categories]]
+id = "sector_energy"
+dimension = "sector"
+label = "Energía"
+aliases = ["energía", "energy", "fotovoltaica", "solar energy"]
+
+[[categories]]
+id = "sector_logistics"
+dimension = "sector"
+label = "Logística"
+aliases = ["logística", "logistics", "supply chain"]
+
+[[categories]]
+id = "application_optimization"
+dimension = "application"
+label = "Optimización"
+aliases = ["optimización", "optimization", "optimisation"]
+
+[[categories]]
+id = "intent_commercial"
+dimension = "intent"
+label = "Posible intención comercial"
+aliases = ["presupuesto", "proveedor", "precio", "pricing", "quote", "supplier"]

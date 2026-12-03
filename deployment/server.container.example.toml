@@ -1,0 +1,40 @@
+# Copy to deployment/config/server.toml. No secrets here.
+[server]
+data_root = "/data"
+hosts = ["127.0.0.1", "localhost"]
+username = "operator"
+
+[[datasets]]
+id = "demo"
+label = "Synthetic demo"
+graph = "demo/graph.json"
+database = "demo/analytics.sqlite"
+property = "sc-domain:example.com"
+
+[intelligence]
+taxonomy = "/config/taxonomy.toml"
+state_directory = "/state/analysis"
+
+# Enable only if needed. Create /state/ai before starting.
+# [ai]
+# state_directory = "/state/ai"
+# monthly_budget_nanos = 0
+# per_call_budget_nanos = 0
+# cache = false
+#
+# [ai.llama_cpp]
+# model = "local-model"
+# revision = "gguf-content-version"
+# base_url = "https://inference.internal.example/v1"
+# ca_file = "/config/inference-ca.pem"
+# max_output_tokens = 1024
+# timeout_seconds = 60
+#
+# [ai.openai]
+# model = "gpt-6-luna"
+# revision = "operator-verified-model-v1"
+# max_output_tokens = 1024
+# timeout_seconds = 60
+# input_rate = 100
+# output_rate = 500
+# Rates above are illustrative. Verify pricing before enabling spend.

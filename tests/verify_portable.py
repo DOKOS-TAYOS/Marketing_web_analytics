@@ -1,12 +1,13 @@
 """Exercise the compiled HTML, real SQLite WASM and local file loading in Chromium."""
 
-import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
-from pathlib import Path
+
+from browser_paths import find_chromium
 
 from marketing_web_analytics.demo import create_demo
 from marketing_web_analytics.graph import Page, build_graph, write_snapshot
@@ -69,7 +70,7 @@ def verify_office(directory: Path) -> None:
 
 def main() -> None:
     screenshot_directory = Path(sys.argv[2])
-    browser = shutil.which("google-chrome") or shutil.which("chromium")
+    browser = find_chromium()
     if not browser:
         raise RuntimeError("Chromium is required")
     with tempfile.TemporaryDirectory() as directory:

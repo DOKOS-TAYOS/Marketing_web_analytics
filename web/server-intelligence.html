@@ -1,0 +1,26 @@
+<section class="panel analysis-panel" id="analysis-intelligence" hidden>
+ <div class="analysis-heading"><div><h2>Inteligencia comercial</h2><div class="muted" id="intel-scope"></div></div><div id="intel-taxonomy" class="muted"></div></div>
+ <div class="analysis-controls">
+ <label>Etiquetas del informe<select id="intel-provider"><option value="">Solo reglas léxicas</option></select></label>
+ <label><span>Agrupación opcional</span><span><input id="intel-clusters" type="checkbox"> TF-IDF / K-means</span></label>
+ <button id="intel-report" class="primary" disabled>Generar informe sin llamadas IA</button>
+ </div>
+ <div class="analysis-controls">
+ <label>Máximo de términos nuevos<input id="intel-max-new" type="number" min="1" max="1200" value="120"></label>
+ <label id="intel-cloud-label" hidden><span>Transferencia a OpenAI</span><span><input id="intel-cloud" type="checkbox"> Autorizo términos y gasto</span></label>
+ <label id="intel-budget-label" hidden>Presupuesto máximo estimado (USD)<input id="intel-budget" type="number" min="0" max="1000000" step="0.01" value="0.10"></label>
+ <button id="intel-classify" disabled>Clasificar términos con IA</button>
+ </div>
+ <p class="notice">Las categorías pueden solaparse. Las señales reflejan visibilidad orgánica, no demanda total. Selecciona hasta 250 días; se compara con el periodo anterior de igual duración.</p>
+ <div class="analysis-controls"><label>Trabajos recientes<select id="intel-jobs"><option value="">Selecciona un trabajo</option></select></label><button id="intel-refresh">Actualizar</button><button id="intel-cancel" disabled>Cancelar trabajo</button><button id="intel-download" disabled>Exportar JSON</button></div>
+ <p id="intel-status" role="status" aria-live="polite"></p><progress id="intel-progress" hidden max="1" value="0"></progress>
+ <div id="intel-result"></div>
+ <section id="intel-review" hidden>
+  <h3>Revisar etiquetas</h3>
+  <label>Consulta<select id="intel-review-term"></select></label>
+  <label>Categorías (selección múltiple)<select id="intel-review-labels" multiple size="7"></select></label>
+  <div class="analysis-controls"><button id="intel-review-save">Guardar revisión</button><button id="intel-review-reset">Quitar revisión manual</button></div>
+  <p class="muted">Una selección vacía confirma que no hay categoría. Quitar revisión restaura las etiquetas del modelo o las reglas. Genera un nuevo informe para actualizar los resultados.</p>
+  <p id="intel-review-status" role="status"></p>
+ </section>
+</section>

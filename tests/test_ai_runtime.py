@@ -1,0 +1,149 @@
+"""Synthetic chat, cache and budget integration tests; no external inference."""
+
+import importlib.util
+import os
+import unittest
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from marketing_web_analytics.analytics import store_day
+from marketing_web_analytics.gsc import SearchDay, SearchRow
+
+OPTIONAL = all(importlib.util.find_spec(module) is not None
+               for module in ("fastapi", "httpx", "pydantic"))
+
+
+@unittest.skipUnless(OPTIONAL, "Install the server and ai extras")
+class RuntimeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        from marketing_web_analytics.ai.config import AIConfig, Profile
+        from marketing_web_analytics.ai.usage import Rates
+        from marketing_web_analytics.server.settings import Dataset, Settings
+
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        db = root / "source.sqlite"
+        prop = "sc-domain:example.com"
+        for day, clicks, impressions, position in ((1, 2, 10, 4), (2, 6, 30, 8)):
+            store_day(db, SearchDay(prop, date(2026, 11, day),
+                                     (SearchRow("https://example.com/a", "example product",
+                                                clicks, impressions, position),),
+                                     1, "visible_exhausted"))
+        self.dataset = Dataset("demo", "Demo", root / "graph.json", db, prop)
+        self.ai = AIConfig(root, (
+            Profile("openai", "gpt-6-luna", "test1", "https://api.openai.com/v1",
+                    "synthetic", 512, 60, Rates(100, 500)),
+            Profile("llama_cpp", "gguf-test", "test1", "http://127.0.0.1:8080/v1",
+                    "", 512, 60),
+        ), 100_000_000, 10_000_000, True)
+        self.settings = Settings((self.dataset,), ("testserver",), "operator",
+                                 "x" * 24, self.ai)
+        self.body = {"provider": "openai", "site_id": "demo", "start": "2026-11-02",
+                     "end": "2026-11-02", "question": "Compare with previous period",
+                     "allow_cloud": True}
+        self.headers = {"X-MWA-Request": "chat", "Origin": "http://testserver"}
+        self.auth = ("operator", "x" * 24)
+
+    @staticmethod
+    def plan(operation: str = "compare_previous", group: str = "total",
+             query: str | None = None):
+        from marketing_web_analytics.ai.chat import ChatPlan
+        return ChatPlan(operation=operation, group=group, sort="impressions",
+                        page=None, query=query, limit=10)
+
+    def test_api_comparison_and_exact_cache(self):
+        from fastapi.testclient import TestClient
+        from marketing_web_analytics.ai.providers import Usage
+        from marketing_web_analytics.server.app import create_app
+
+        with patch("marketing_web_analytics.ai.providers.StructuredProvider.generate",
+                   return_value=(self.plan(), Usage(100, 20, 0))) as generate:
+            with TestClient(create_app(self.settings)) as client:
+                self.assertEqual(client.get("/api/v1/ai/providers").status_code, 401)
+                self.assertEqual(len(client.get("/api/v1/ai/providers", auth=self.auth).json()), 2)
+                for bad_headers in ({}, {"X-MWA-Request": "chat", "Origin": "http://evil.example"}):
+                    response = client.post("/api/v1/chat", json=self.body,
+                                           auth=self.auth, headers=bad_headers)
+                    self.assertEqual(response.status_code, 403)
+                for update in ({"allow_cloud": False}, {"site_id": "other"},
+                               {"question": "search test@example.com"}, {"provider": "other"}):
+                    response = client.post("/api/v1/chat", json={**self.body, **update},
+                                           auth=self.auth, headers=self.headers)
+                    self.assertIn(response.status_code, (400, 404))
+                self.assertEqual(generate.call_count, 0)
+                response = client.post("/api/v1/chat", json=self.body,
+                                       auth=self.auth, headers=self.headers)
+                self.assertEqual(response.status_code, 200, response.text)
+                data = response.json()
+                self.assertEqual(data["data"]["delta"]["clicks"], 4)
+                self.assertEqual(data["data"]["delta"]["position"], 4)
+                self.assertEqual(data["cost_nanos"], 20_000)
+                self.assertFalse(data["cached"])
+                second = client.post("/api/v1/chat", json=self.body,
+                                     auth=self.auth, headers=self.headers).json()
+                self.assertTrue(second["cached"])
+                self.assertEqual(second["cost_nanos"], 0)
+                self.assertEqual(generate.call_count, 1)
+                outbound = generate.call_args.args[1]
+                self.assertEqual(set(outbound.data), {"question", "start", "end"})
+                self.assertNotIn("example product", str(outbound.data))
+                usage = client.get("/api/v1/ai/usage", auth=self.auth).json()["openai"]
+                self.assertEqual(usage["settled_nanos"], 20_000)
+                self.assertEqual(usage["held_nanos"], 0)
+                local = client.post("/api/v1/chat", json={**self.body, "provider": "llama_cpp",
+                                                          "allow_cloud": False},
+                                    auth=self.auth, headers=self.headers)
+                self.assertEqual(local.status_code, 200)
+                self.assertEqual(local.json()["cost_nanos"], 0)
+                self.assertEqual(generate.call_count, 2)
+                self.assertEqual(client.get("/api/v1/ai/usage", auth=self.auth).json()["openai"],
+                                 usage)
+
+    def test_budget_denial_failure_and_invented_filter(self):
+        from dataclasses import replace
+        from fastapi.testclient import TestClient
+        from marketing_web_analytics.ai.providers import ProviderError, Usage
+        from marketing_web_analytics.server.app import create_app
+
+        with patch("marketing_web_analytics.ai.providers.StructuredProvider.generate") as generate:
+            zero = replace(self.settings, ai=replace(self.ai, monthly_limit=0, per_call_limit=0))
+            with TestClient(create_app(zero)) as client:
+                self.assertEqual(client.post("/api/v1/chat", json=self.body, auth=self.auth,
+                                             headers=self.headers).status_code, 429)
+            generate.assert_not_called()
+            with TestClient(create_app(self.settings)) as client:
+                generate.side_effect = ProviderError("synthetic")
+                failed = client.post("/api/v1/chat", json=self.body, auth=self.auth,
+                                     headers=self.headers)
+                self.assertEqual(failed.status_code, 502)
+                self.assertGreater(client.get("/api/v1/ai/usage", auth=self.auth).json()
+                                   ["openai"]["held_nanos"], 0)
+                generate.side_effect = None
+                generate.return_value = (self.plan("metrics", "query", "invented"), Usage(10, 10))
+                bad = client.post("/api/v1/chat", json=self.body, auth=self.auth,
+                                  headers=self.headers)
+                self.assertEqual(bad.status_code, 400)
+                large = client.post("/api/v1/chat", content=b"x" * 17000, auth=self.auth,
+                                    headers={**self.headers, "Content-Type": "application/json"})
+                self.assertEqual(large.status_code, 413)
+
+    def test_config_does_not_read_keys_from_toml(self):
+        from marketing_web_analytics.ai.config import load_ai_config
+
+        config = {"state_directory": ".", "monthly_budget_nanos": 10_000_000,
+                  "per_call_budget_nanos": 1_000_000, "cache": False,
+                  "openai": {"model": "gpt-6-luna", "revision": "test1",
+                             "max_output_tokens": 512, "timeout_seconds": 60,
+                             "input_rate": 100, "output_rate": 500}}
+        with patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
+            with self.assertRaises(ValueError):
+                load_ai_config(config, Path(self.temp.name))
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "synthetic"}):
+            self.assertEqual(load_ai_config(config, Path(self.temp.name)).profiles[0].model,
+                             "gpt-6-luna")
+            config["openai"]["api_key"] = "do-not-read"
+            with self.assertRaises(ValueError):
+                load_ai_config(config, Path(self.temp.name))

@@ -1,0 +1,219 @@
+"""Authenticated same-origin analytics API with optional bounded inference."""
+
+import hmac
+import sqlite3
+from contextlib import asynccontextmanager
+from threading import BoundedSemaphore
+from time import monotonic
+from datetime import date
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .data import aggregate, graph_data, viewer_data, viewer_dates, viewer_records
+from .web_ui import web_router
+from .settings import Dataset, Settings, load_settings
+from .observability import Observability
+
+
+def create_app(settings: Settings) -> FastAPI:
+    runner = None
+    observation = Observability()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        if runner is not None:
+            runner.store.recover()
+        try:
+            yield
+        finally:
+            if runner is not None:
+                from starlette.concurrency import run_in_threadpool
+                await run_in_threadpool(runner.close)
+
+    app = FastAPI(title="Marketing Web Analytics", docs_url=None,
+                  redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.hosts))
+    basic = HTTPBasic()
+    catalog = {dataset.id: dataset for dataset in settings.datasets}
+
+    def authenticate(credentials: Annotated[HTTPBasicCredentials, Depends(basic)]) -> None:
+        username_ok = hmac.compare_digest(credentials.username.encode(), settings.username.encode())
+        password_ok = hmac.compare_digest(credentials.password.encode(), settings.password.encode())
+        if not (username_ok and password_ok):
+            raise HTTPException(401, headers={"WWW-Authenticate": "Basic"})
+
+    def dataset(site_id: str) -> Dataset:
+        result = catalog.get(site_id)
+        if result is None:
+            raise HTTPException(404, "Unknown dataset")
+        return result
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        started = monotonic()
+        try:
+            response = await call_next(request)
+        except Exception:
+            # Report a sanitized failure rather than raw provider or dataset details.
+            response = JSONResponse({"detail": "Internal service error"}, status_code=500)
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        method = request.method if request.method in {"GET", "POST", "HEAD", "OPTIONS"} else "OTHER"
+        observation.record(method, route, response.status_code, monotonic() - started)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        if "Content-Security-Policy" not in response.headers:
+            response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_parameters(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse({"detail": "Invalid request parameters"}, status_code=422)
+
+    @app.exception_handler(ValueError)
+    async def invalid_data(request: Request, exc: ValueError) -> JSONResponse:
+        return JSONResponse({"detail": "Invalid request or unsupported dataset"}, status_code=400)
+
+    @app.exception_handler(OSError)
+    @app.exception_handler(sqlite3.Error)
+    async def unavailable_data(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"detail": "Dataset unavailable or query limit exceeded"}, status_code=503)
+
+    @app.get("/health")
+    def health() -> dict:
+        return {"status": "ok"}
+
+    @app.get("/ready", dependencies=[Depends(authenticate)])
+    def ready() -> dict:
+        from .web_ui import WEB_ROOT
+        if not (WEB_ROOT / "portable.html").is_file() or any(
+                not item.graph.is_file() or (item.database is not None and not item.database.is_file())
+                for item in settings.datasets):
+            raise HTTPException(503, "Configured data or web resources unavailable")
+        return {"status": "ready", "network_checked": False}
+
+    @app.get("/api/v1/status", dependencies=[Depends(authenticate)])
+    def status() -> dict:
+        return {**observation.summary(), "datasets": len(catalog),
+                "providers": [{"provider": key, "model": engine.model}
+                              for key, engine in engines.items()],
+                "intelligence_enabled": runner is not None,
+                "active_jobs": sum(job["state"] in {"queued", "running"}
+                                   for job in runner.store.recent()) if runner else 0}
+
+    @app.get("/api/v1/sites", dependencies=[Depends(authenticate)])
+    def sites() -> list[dict]:
+        return [{"id": item.id, "label": item.label, "property": item.property,
+                 "has_analytics": item.database is not None} for item in settings.datasets]
+
+    @app.get("/api/v1/sites/{site_id}/graph", dependencies=[Depends(authenticate)])
+    def graph(site_id: str) -> dict:
+        return graph_data(dataset(site_id))
+
+    @app.get("/api/v1/sites/{site_id}/viewer-data", dependencies=[Depends(authenticate)])
+    def viewer(site_id: str, start: date, end: date) -> dict:
+        return viewer_data(dataset(site_id), start, end)
+
+    @app.get("/api/v1/sites/{site_id}/metrics", dependencies=[Depends(authenticate)])
+    def metrics(site_id: str, start: date, end: date,
+                group: Literal["page", "query", "day", "total"] = "page",
+                page: Annotated[str | None, Query(max_length=8192)] = None,
+                query: Annotated[str | None, Query(max_length=8192)] = None,
+                limit: Annotated[int, Query(ge=1, le=500)] = 100,
+                offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+                sort: Literal["impressions", "clicks", "ctr", "position"] = "impressions") -> dict:
+        return aggregate(dataset(site_id), start, end, group, page=page, query=query,
+                         limit=limit, offset=offset, sort=sort)
+
+    @app.get("/api/v1/sites/{site_id}/dates", dependencies=[Depends(authenticate)])
+    def dates(site_id: str) -> dict:
+        return viewer_dates(dataset(site_id))
+
+    @app.get("/api/v1/sites/{site_id}/viewer-records", dependencies=[Depends(authenticate)])
+    def records(site_id: str, start: date, end: date) -> dict:
+        return viewer_records(dataset(site_id), start, end)
+
+    app.include_router(web_router(authenticate))
+
+    gate = BoundedSemaphore(1)
+    engines = {}
+    labels = None
+    if settings.ai is not None:
+        from ..ai.runtime import build_engines
+        from .chat_api import chat_router
+
+        from ..ai.config import private_database
+        from ..intelligence.documents import DocumentStore
+
+        documents = DocumentStore(private_database(settings.ai.state_directory, 'documents.sqlite'))
+        engines = build_engines(settings.ai)
+        app.include_router(chat_router(engines, authenticate, dataset, documents, gate=gate))
+        if settings.taxonomy is not None:
+            from ..intelligence.semantic import LabelStore
+            labels = LabelStore(private_database(settings.ai.state_directory, "query-labels.sqlite"))
+    else:
+        @app.get("/api/v1/ai/providers", dependencies=[Depends(authenticate)])
+        def disabled_providers() -> list:
+            return []
+
+        @app.get("/api/v1/ai/usage", dependencies=[Depends(authenticate)])
+        def disabled_usage() -> dict:
+            return {"openai": None}
+
+    if settings.taxonomy is not None and settings.analysis_state is not None:
+        from ..ai.config import private_database
+        from ..intelligence.jobs import JobRunner, JobStore
+        from ..intelligence.taxonomy import load_taxonomy
+        from ..intelligence.review import ReviewStore
+        from .intelligence_api import intelligence_router
+
+        runner = JobRunner(JobStore(private_database(settings.analysis_state, "analysis-jobs.sqlite")))
+        app.include_router(intelligence_router(runner, load_taxonomy(settings.taxonomy),
+                                               authenticate, dataset, engines, labels, gate,
+                                               ReviewStore(private_database(settings.analysis_state, 'manual-labels.sqlite'))))
+    else:
+        @app.get("/api/v1/analysis/config", dependencies=[Depends(authenticate)])
+        def disabled_analysis() -> dict:
+            return {"enabled": False}
+
+    return app
+
+
+def main() -> None:
+    """Run on loopback by default; container mode requires network isolation."""
+    import argparse
+    import json
+    import uvicorn
+    from .preflight import check
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--check-config", action="store_true", help="Validate without inference or writes")
+    parser.add_argument("--container", action="store_true", help="Bind container interface; publish only to host loopback")
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("Invalid port")
+    try:
+        settings = load_settings(args.config)
+        verified = check(settings)
+        if args.check_config:
+            print(json.dumps(verified, ensure_ascii=True))
+            return
+        app = create_app(settings)
+    except (OSError, ValueError, sqlite3.Error):
+        parser.exit(2, "Invalid configuration or dataset; review the operator manual.\n")
+    uvicorn.run(app, host="0.0.0.0" if args.container else "127.0.0.1", port=args.port,
+                access_log=False, proxy_headers=False, limit_concurrency=8,
+                timeout_keep_alive=5, workers=1, timeout_graceful_shutdown=30)
+
+
+if __name__ == "__main__":
+    main()

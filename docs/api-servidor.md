@@ -1,0 +1,65 @@
+# API HTTP privada del servidor
+
+API interna, versión de ruta v1. No es una API pública multiusuario.
+Todas las rutas salvo GET /health exigen autenticación HTTP Basic de
+operador. Usa loopback o túnel SSH; no envíes credenciales en URLs.
+No hay CORS. Los POST requieren el encabezado X-MWA-Request indicado,
+Content-Type: application/json para cuerpos JSON y origen coincidente
+si el navegador lo envía. Los identificadores y fechas se validan en
+servidor. No se admiten SQL, rutas de fichero, endpoints de modelos ni
+claves arbitrarios desde el cliente.
+
+| Método y ruta | Parámetros / resultado |
+| --- | --- |
+| GET /health | Estado del proceso |
+| GET /ready | Presencia de fuentes y recursos; sin comprobar la red |
+| GET /api/v1/status | Estado, contadores y perfiles |
+| GET /api/v1/sites | Catálogo registrado |
+| GET /api/v1/sites/{site_id}/graph | Grafo estructural validado |
+| GET /api/v1/sites/{site_id}/dates | Primera y última fecha registrada |
+| GET /api/v1/sites/{site_id}/viewer-data | start, end; resumen detallado, hasta 366 días |
+| GET /api/v1/sites/{site_id}/viewer-records | start, end; hasta 500 días, 500.000 filas y 64 MiB de dimensiones de texto |
+| GET /api/v1/sites/{site_id}/metrics | start, end, group, page, query, sort, limit, offset; hasta 366 días |
+| GET /api/v1/ai/providers | Perfiles habilitados, lista vacía si no hay IA |
+| GET /api/v1/ai/usage | Presupuesto y consumo de OpenAI o null |
+| POST /api/v1/chat | X-MWA-Request: chat; ver manual-chatbot.md |
+| GET /api/v1/analysis/config | Estado y revisión de taxonomía, categorías |
+| GET /api/v1/jobs | 30 trabajos recientes sin resultados completos |
+| GET /api/v1/jobs/{identifier} | Estado, progreso y resultado |
+| POST /api/v1/jobs | X-MWA-Request: analysis; crea trabajo, HTTP 202 |
+| POST /api/v1/jobs/{identifier}/cancel | X-MWA-Request: analysis; cancelación cooperativa |
+| POST /api/v1/analysis/review | X-MWA-Request: analysis; revisión manual |
+
+Las rutas de chat y trabajos solo están disponibles si sus módulos están
+configurados; las rutas de descubrimiento siguen indicando el estado.
+Las fechas se expresan YYYY-MM-DD. En metrics, group admite page, query,
+day, total; sort admite impressions, clicks, ctr, position. Los filtros
+page y query son literales exactos. limit admite 1 a 500 (100 por defecto)
+y offset 0 a 100.000. El resultado incluye cobertura, filas visibles y
+has_next. No confundir cobertura agotada de filas visibles con totalidad
+de búsquedas. CTR y posición son null si no hay impresiones.
+
+Ejemplo de informe sin IA (cuerpo JSON de POST /api/v1/jobs):
+
+~~~json
+{"kind":"report","site_id":"demo","start":"2026-11-02","end":"2026-11-02","provider":null,"clusters":false,"allow_cloud":false}
+~~~
+
+Para clasificación: kind=classify, provider=llama_cpp u openai, max_new
+entre 1 y 1200, clusters=false. Para OpenAI se exige allow_cloud=true;
+max_cost_nanos es el límite estimado adicional por trabajo. La operación
+report puede elegir provider para leer etiquetas persistentes sin llamadas
+al modelo. La duración máxima es 250 días, comparados con otros tantos
+inmediatamente anteriores. El servidor admite un trabajo activo.
+
+Para revisión manual, envía site_id, start, end, term (consulta exacta),
+revision (hash de taxonomía del informe) y labels (lista de IDs válidos).
+Una lista vacía confirma ausencia de etiquetas; null elimina la revisión.
+Regenera el informe para reflejar cambios.
+
+Errores: 400 datos o configuración inválidos, 401 autenticación, 403
+origen no permitido, 404 recurso ausente, 409 conflicto de estado/revisión,
+413 cuerpo grande, 415 tipo de contenido, 422 parámetros, 429 concurrencia
+o presupuesto, 502 proveedor, 503 datos no disponibles. No reintentes
+automáticamente operaciones que puedan generar gasto. El texto y las
+métricas deben interpretarse con los avisos de cobertura y privacidad.

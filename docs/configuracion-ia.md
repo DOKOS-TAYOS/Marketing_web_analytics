@@ -1,0 +1,94 @@
+# Configuración de IA
+
+La IA es opcional. Puedes instalar el servidor sin activarla. Elige uno o
+ambos perfiles de proveedor en config.server.example.toml; cada petición
+selecciona expresamente un perfil habilitado. Nunca hay cambio automático
+de proveedor, descarga de modelos o llamadas de comprobación facturables.
+
+## Instalación inicial
+
+Instala los extras en un entorno virtual Python 3.11 o posterior:
+
+    python -m pip install ".[server,ai]"
+
+Crea una carpeta privada para el estado derivado. Por ejemplo, data/ai-state
+junto a server.toml. Restringe sus permisos al usuario que ejecuta la
+aplicación (ACL en Windows; permisos de propietario en Linux). No uses una
+base de datos de Search Console como almacenamiento de IA.
+
+Copia config.server.example.toml a server.toml, ajusta los datasets y
+descomenta la tabla [ai] y los perfiles que vayas a utilizar. Configura
+MWA_OPERATOR_PASSWORD en el entorno del proceso. No guardes claves en TOML,
+Git, el navegador o los registros.
+
+## GPT-6 Luna
+
+Configura [ai.openai], su identificador de modelo disponible en tu cuenta y
+OPENAI_API_KEY en el entorno. Usa una clave con permisos mínimos de un
+proyecto dedicado. Verifica las tarifas actuales en la documentación de
+OpenAI y actualiza la configuración antes de activar la API. El adaptador
+usa exclusivamente https://api.openai.com/v1/responses y solicita store=false;
+esto no equivale a garantía de retención cero por parte del proveedor.
+
+Los valores monetarios son enteros en milmillonésimas de USD. Un presupuesto
+mensual de 10 USD se expresa como 10000000000. Una tarifa de 0,10 USD por
+millón de tokens se expresa como 100. Las tarifas del ejemplo son ilustrativas.
+Ambos ejemplos de configuración empiezan con presupuesto cero. Habilitar el
+perfil OpenAI requiere su clave, pero no autoriza gasto hasta configurar
+límites positivos y dar permiso explícito por operación. Una suscripción
+ChatGPT no sustituye la clave ni la facturación de API.
+
+Cada llamada reserva una estimación conservadora basada en bytes de entrada,
+margen de protocolo y máximo de tokens de salida. Se liquida con el uso
+devuelto cuando es válido. Un fallo sin consumo conocido mantiene la reserva;
+el reinicio no la elimina. No es un límite de facturación del proveedor:
+configura también sus controles de gasto y revisa la factura.
+
+## llama.cpp
+
+Inicia llama-server por separado con un GGUF que admita salidas estructuradas.
+Configura el alias del modelo, endpoint, timeout y una revisión que identifique
+el modelo y su configuración. Para una instalación nativa en la misma máquina
+puedes utilizar http://127.0.0.1:8080/v1. Para otro equipo, usa un endpoint HTTPS
+privado aprobado por el administrador y autenticación mediante MWA_LLAMA_API_KEY
+cuando proceda. El runtime local no se instala automáticamente. No expongas
+llama-server directamente a Internet.
+
+## Caché y protección de datos
+
+La caché es optativa y está desactivada en el ejemplo. Cuando se habilita,
+guarda planes validados en SQLite durante siete días, con un máximo de
+10.000 entradas. Su clave incluye el proveedor, modelo, revisión, esquema,
+instrucciones, contexto y ámbito del dataset. Cambia la revisión al sustituir
+el GGUF, su plantilla o un alias. Las etiquetas semánticas persistentes incorporan el dataset, proveedor,
+modelo, endpoint, revisión y hash de taxonomía; las correcciones manuales
+son independientes del modelo.
+
+No guarda el texto original de la pregunta como columna, pero los planes
+pueden contener filtros sensibles. Protege la carpeta y sus copias. Para
+borrar la caché, detén el proceso y retira exclusivamente ai-cache.sqlite y
+sus archivos auxiliares. No borres ai-usage.sqlite para resetear el gasto.
+
+El chatbot solo envía al modelo la pregunta y las fechas seleccionadas, no
+la base de datos. Para OpenAI, se exige autorización explícita y se rechazan
+algunos identificadores reconocibles. Este filtro no detecta toda la
+información sensible. No envíes datos corporativos no autorizados, secretos
+ni datos personales. Si no puedes autorizar la transferencia, usa un modelo
+local autorizado o desactiva la IA.
+
+## Estado
+
+La instalación y los contratos simulados se han comprobado en CI y en
+una validación sintética local. La interoperabilidad con modelos reales
+sigue pendiente antes de habilitar los perfiles. El frontend permite elegir los perfiles configurados; no modifica secretos ni endpoints. Véase [manual de chatbot](manual-chatbot.md).
+
+
+## Endpoint HTTPS privado
+
+Si llama.cpp usa un certificado de una CA privada, configura ca_file en
+[ai.llama_cpp] con la ruta al certificado PEM de esa CA (relativa a
+server.toml o absoluta dentro del contenedor). El certificado debe estar
+autorizado por el administrador y corresponder al hostname del endpoint.
+Se valida TLS y el nombre del servidor; no existe un modo de ignorar
+errores de certificado. No incluyas claves privadas en ca_file. La
+configuración personalizada no se aplica a OpenAI.
