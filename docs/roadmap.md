@@ -38,7 +38,7 @@ See [delivery plan](delivery-plan.md) for ordered blocks, dependencies and accep
 - [x] Record scope and configured budgets in complete crawl snapshots (PR #12, integrated).
 - [ ] Complete scope edge-case review.
 - [x] Implement offline configuration CLI and internal crawl orchestration with unique atomic outputs, logs and exit codes (PR #10, integrated).
-- [x] Add an explicit restricted single-host HTTPS pilot CLI, with mandatory authorization and synthetic regressions (current PR; CI pending).
+- [x] Add an explicit restricted single-host HTTPS pilot CLI, with mandatory authorization and synthetic regressions (PR #18, integrated).
 - [ ] Enable general live CLI only after authorized real pilot and review of interruption behavior.
 - [x] Add synthetic full-pipeline integration tests for multiple origins, scope, robots and export (PR #10, integrated).
 - [ ] Complete security regressions and authorized controlled end-to-end smoke test only after security gates pass.
@@ -54,7 +54,8 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (PR #11, integrated).
 - [x] Add bounded global depth distribution and filter navigation (PR #12, integrated).
 - [x] Add bounded global directed graph sample with real edges and explicit truncation (PR #16, integrated).
-- [ ] Evaluate large-graph layout only if the pilot demonstrates a need.
+- [x] Add filtered paginated global graph navigation and metric sizing (current PR; CI pending).
+- [ ] Evaluate simultaneous large-graph layout only if the pilot demonstrates a need.
 - [x] Implement initial ES/EN interface, inert data embedding and render caps (PR #11, integrated).
 - [ ] Broader accessibility review and larger-data performance validation.
 
@@ -76,7 +77,8 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Add opt-in bounded interactive date filtering, query drilldown, daily observations and unmatched coverage (PR #14, integrated).
 - [x] Compute query-visible page CTR and impression-weighted position in local store (PR #12, integrated).
 - [x] Expose selected-page query-visible metrics, coverage and missing data in viewer (PR #12, integrated).
-- [ ] Validate offline operation, metric correctness, localization and larger datasets.
+- [x] Add equal-length period comparison and shared-query inspection with coverage and missing-data safeguards (current PR; CI pending).
+- [ ] Validate larger datasets and pilot usefulness.
 
 ## Phase 5: explainable opportunities
 - [x] Define initial explicit structural and query-visible CTR review signals (PR #16, integrated).
@@ -103,4 +105,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #17 are merged; all three PR #17 CI jobs passed, including installed-package smoke, Chromium and optional OAuth library checks where configured. This increment provides an experimental restricted pilot command with unchanged safety controls. Real website and property validation remain outstanding. The general live crawler stays gated.
+PRs #1 through #18 are merged; push CI on main passed. The current increment extends offline exploration and comparative SEO analysis; CI pending. Actual authorized website and Search Console pilots remain outstanding.

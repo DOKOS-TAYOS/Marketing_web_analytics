@@ -33,7 +33,7 @@ svg line{stroke:currentColor;stroke-opacity:.6} svg path{fill:currentColor}
 .neighbors button{width:100%;text-align:left;overflow-wrap:anywhere;font-size:.82rem}
 .muted{color:var(--muted);font-size:.82rem}
 #overview{margin-bottom:20px} #overview svg rect{fill:var(--accent);stroke:none} #analytics-info,#metrics{white-space:pre-wrap;overflow-wrap:anywhere} #overview-controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-#global-map{margin-top:12px} #global-map circle{fill:var(--accent);stroke:currentColor} #global-map circle[data-observed="false"]{fill:none} #global-map circle[data-active="true"]{stroke-width:3} #global-map path{fill:none;stroke:currentColor;stroke-opacity:.55} #global-map marker path{fill:currentColor;stroke:none} #signal-list li{margin:8px 0;overflow-wrap:anywhere} #signal-list button{max-width:100%;overflow-wrap:anywhere;text-align:left} [hidden]{display:none!important} #analytics-detail table{table-layout:auto} #analytics-detail td{overflow-wrap:anywhere} #analytics-detail th:first-child{width:auto}
+#global-map{margin-top:12px} #global-map circle{fill:var(--accent);stroke:currentColor} #global-map circle[data-observed="false"]{fill:none} #global-map circle[data-active="true"]{stroke-width:3} #global-map circle[data-missing="true"]{fill:none;stroke-dasharray:2 2} #global-map circle:focus-visible{stroke-width:4} #shared-list details{margin:8px 0;overflow-wrap:anywhere} #shared-list button{overflow-wrap:anywhere;text-align:left} #compare-table table{table-layout:auto} #compare-table th:first-child{width:auto} #global-map path{fill:none;stroke:currentColor;stroke-opacity:.55} #global-map marker path{fill:currentColor;stroke:none} #signal-list li{margin:8px 0;overflow-wrap:anywhere} #signal-list button{max-width:100%;overflow-wrap:anywhere;text-align:left} [hidden]{display:none!important} #analytics-detail table{table-layout:auto} #analytics-detail td{overflow-wrap:anywhere} #analytics-detail th:first-child{width:auto}
 @media(max-width:850px){main{grid-template-columns:1fr}body{padding:12px}}
 </style>
 </head>
@@ -41,8 +41,9 @@ svg line{stroke:currentColor;stroke-opacity:.6} svg path{fill:currentColor}
 <header><div><h1>Marketing Web Analytics</h1><p id="site"></p></div><label><span data-i="language">Language</span><select id="lang"><option value="en">English</option><option value="es">Español</option></select></label></header>
 <p id="coverage"></p>
 <section id="overview"><h2 data-i="overview">Snapshot depth distribution</h2><p class="muted" data-i="overviewNote">Counts by shortest hyperlink distance, not a hierarchy.</p><svg id="depth-chart" viewBox="0 0 660 170" role="img"></svg><div id="overview-controls"></div><p id="analytics-info" hidden></p><div id="date-controls" class="controls" hidden><label><span data-i="start">Start</span><input id="date-start" type="date"></label><label><span data-i="end">End</span><input id="date-end" type="date"></label><button id="apply-dates" data-i="apply">Apply</button><span id="date-error" role="status"></span></div><details id="unmatched-panel" hidden><summary data-i="unmatched">Unmatched analytics URLs</summary><ul id="unmatched"></ul></details></section>
-<section id="global-section"><h2 data-i="global">Directed graph overview</h2><p class="muted" id="global-count"></p><svg id="global-map" viewBox="0 0 660 330" role="img"></svg><p class="muted" data-i="globalNote">Deterministic sample; use the page list for all nodes. Actual edges only.</p></section>
+<section id="global-section"><h2 data-i="global">Directed graph overview</h2><div class="controls"><button id="graph-prev" data-i="prev">Previous</button><button id="graph-next" data-i="next">Next</button><label><span data-i="graphSize">Node size</span><select id="graph-size"><option value="uniform" data-i="uniform">Uniform</option><option value="clicks" data-i="clicks">Clicks</option><option value="impressions" data-i="impressions">Impressions</option><option value="links" data-i="incoming">Incoming</option></select></label></div><p class="muted" id="global-count" aria-live="polite"></p><svg id="global-map" viewBox="0 0 660 330" role="img"></svg><p class="muted" data-i="globalNote">Paginated filtered subgraph; only edges between displayed nodes. Missing metrics are not zero.</p></section>
 <section><h2 data-i="signals">Review opportunities</h2><p class="muted" data-i="signalNote">Review signals, not causal findings. Analytics signals refer to the exported date range.</p><label><span data-i="kind">Signal</span><select id="signal-kind"><option value="all" data-i="all">All</option><option value="linked_error" data-i="linked_error">Linked HTTP error</option><option value="not_reached" data-i="not_reached">Not reached by observed links</option><option value="deep_page" data-i="deep_page">Deep page</option><option value="review_ctr" data-i="review_ctr">Review CTR</option></select></label><p class="muted" id="signal-count"></p><ul id="signal-list"></ul></section>
+<section id="shared-section" hidden><h2 data-i="shared">Queries shared by multiple pages</h2><p class="muted" data-i="sharedNote">Review signals only; multiple URLs for a query do not establish harmful competition. Visible observations across all returned URLs, including unmatched URLs.</p><label><span data-i="query">Query</span><input id="shared-search" type="search" autocomplete="off"></label><p id="shared-count" aria-live="polite"></p><div id="shared-list"></div></section>
 <main>
 <section>
 <h2 data-i="pages">Pages</h2>
@@ -56,7 +57,7 @@ svg line{stroke:currentColor;stroke-opacity:.6} svg path{fill:currentColor}
 </section>
 <section>
 <h2 id="details-heading" tabindex="-1" data-i="details">Page details</h2>
-<pre id="detail"></pre><p id="metrics" hidden></p><div id="analytics-detail" hidden><h3 data-i="trend">Daily observations</h3><div id="daily"></div><h3 data-i="queries">Queries (first 100)</h3><div id="queries"></div></div>
+<pre id="detail"></pre><p id="metrics" hidden></p><div id="comparison" hidden><h3 data-i="compare">Previous equal-length period</h3><p id="compare-coverage"></p><div id="compare-table"></div></div><div id="analytics-detail" hidden><h3 data-i="trend">Daily observations</h3><div id="daily"></div><h3 data-i="queries">Queries (first 100)</h3><div id="queries"></div></div>
 <h2 data-i="links">Directed hyperlink neighborhood</h2>
 <p class="muted" data-i="explain">Arrows represent actual links, not URL hierarchy. Only the first 12 neighbors in each direction are drawn.</p>
 <svg id="diagram" viewBox="0 0 660 410" role="img" aria-label="Directed hyperlink neighborhood"></svg>
@@ -70,11 +71,11 @@ svg line{stroke:currentColor;stroke-opacity:.6} svg path{fill:currentColor}
 const data=JSON.parse(document.getElementById("graph-data").textContent);
 const el=id=>document.getElementById(id);
 const labels={
- en:{language:"Language",pages:"Pages",search:"Search URL or title",state:"State",all:"All",observed:"Observed",unobserved:"Unobserved",errors:"Errors",depth:"Depth",unreachable:"Unreachable",prev:"Previous",next:"Next",url:"URL",status:"HTTP",details:"Page details",links:"Directed hyperlink neighborhood",explain:"Arrows represent actual links, not URL hierarchy. Only the first 12 neighbors in each direction are drawn.",incoming:"Incoming",outgoing:"Outgoing",title:"Title",description:"Description",canonical:"Canonical",robots:"Robots",sources:"Discovery sources",error:"Error",coverage:"Coverage",stop:"Stop reason",unknown:"Unknown",selected:"Selected",neighbors:"Neighbors shown",overview:"Snapshot depth distribution",overviewNote:"Counts by shortest hyperlink distance, not a hierarchy.",unmatched:"Unmatched analytics URLs (first 100)",analytics:"Query-visible metrics, not total traffic",missing:"No returned rows",clicks:"Clicks",impressions:"Impressions",position:"Position",days:"Collected days",capped:"Capped days",start:"Start",end:"End",apply:"Apply",dateError:"Choose dates within the exported interval.",trend:"Daily observations",queries:"Queries (first 100)",query:"Query",date:"Date",global:"Directed graph overview",globalNote:"Deterministic sample; use the page list for all nodes. Actual edges only.",signals:"Review opportunities",signalNote:"Review signals, not causal findings. Analytics signals refer to the exported date range.",kind:"Signal",linked_error:"Linked HTTP error",not_reached:"Not reached by observed links",deep_page:"Deep page (depth ≥ 4)",review_ctr:"Review CTR (≥100 impressions, CTR ≤2%, position 4–20)"},
- es:{language:"Idioma",pages:"Páginas",search:"Buscar URL o título",state:"Estado",all:"Todas",observed:"Observadas",unobserved:"No observadas",errors:"Errores",depth:"Profundidad",unreachable:"Inalcanzable",prev:"Anterior",next:"Siguiente",url:"URL",status:"HTTP",details:"Detalles de página",links:"Vecindad de hipervínculos dirigidos",explain:"Las flechas son enlaces reales, no jerarquía de URL. Se dibujan hasta 12 vecinos por dirección.",incoming:"Entrantes",outgoing:"Salientes",title:"Título",description:"Descripción",canonical:"Canónica",robots:"Robots",sources:"Procedencia",error:"Error",coverage:"Cobertura",stop:"Motivo de finalización",unknown:"Desconocido",selected:"Seleccionada",neighbors:"Vecinos mostrados",overview:"Distribución de profundidad",overviewNote:"Recuento por distancia mínima de hipervínculos, no una jerarquía.",unmatched:"URL analíticas sin correspondencia (primeras 100)",analytics:"Métricas de consultas visibles, no tráfico total",missing:"Sin filas devueltas",clicks:"Clics",impressions:"Impresiones",position:"Posición",days:"Días recogidos",capped:"Días limitados",start:"Inicio",end:"Fin",apply:"Aplicar",dateError:"Selecciona fechas dentro del intervalo exportado.",trend:"Observaciones diarias",queries:"Consultas (primeras 100)",query:"Consulta",date:"Fecha",global:"Vista global del grafo dirigido",globalNote:"Muestra determinista; usa el listado para todos los nodos. Solo enlaces reales.",signals:"Oportunidades de revisión",signalNote:"Indicios para revisar, no conclusiones causales. Los indicios analíticos corresponden al intervalo exportado.",kind:"Indicio",linked_error:"Error HTTP enlazado",not_reached:"No alcanzada por enlaces observados",deep_page:"Página profunda (profundidad ≥ 4)",review_ctr:"Revisar CTR (≥100 impresiones, CTR ≤2%, posición 4–20)"}
+ en:{language:"Language",pages:"Pages",search:"Search URL or title",state:"State",all:"All",observed:"Observed",unobserved:"Unobserved",errors:"Errors",depth:"Depth",unreachable:"Unreachable",prev:"Previous",next:"Next",url:"URL",status:"HTTP",details:"Page details",links:"Directed hyperlink neighborhood",explain:"Arrows represent actual links, not URL hierarchy. Only the first 12 neighbors in each direction are drawn.",incoming:"Incoming",outgoing:"Outgoing",title:"Title",description:"Description",canonical:"Canonical",robots:"Robots",sources:"Discovery sources",error:"Error",coverage:"Coverage",stop:"Stop reason",unknown:"Unknown",selected:"Selected",neighbors:"Neighbors shown",overview:"Snapshot depth distribution",overviewNote:"Counts by shortest hyperlink distance, not a hierarchy.",unmatched:"Unmatched analytics URLs (first 100)",analytics:"Query-visible metrics, not total traffic",missing:"No returned rows",clicks:"Clicks",impressions:"Impressions",position:"Position",days:"Collected days",capped:"Capped days",start:"Start",end:"End",apply:"Apply",dateError:"Choose dates within the exported interval.",trend:"Daily observations",queries:"Queries (first 100)",query:"Query",date:"Date",global:"Directed graph overview",globalNote:"Paginated filtered subgraph; only edges between displayed nodes. Missing metrics are not zero.",graphSize:"Node size",uniform:"Uniform",compare:"Previous equal-length period",previous:"Previous",current:"Current",delta:"Change",metric:"Metric",noBaseline:"Previous interval is outside the export.",partial:"Incomplete visible-result coverage; comparison withheld.",shared:"Queries shared by multiple pages",sharedNote:"Review signals only; multiple URLs for a query do not establish harmful competition. Visible observations across all returned URLs, including unmatched URLs.",pp:"pp",matched:"Matched",notMatched:"Outside graph",signals:"Review opportunities",signalNote:"Review signals, not causal findings. Analytics signals refer to the exported date range.",kind:"Signal",linked_error:"Linked HTTP error",not_reached:"Not reached by observed links",deep_page:"Deep page (depth ≥ 4)",review_ctr:"Review CTR (≥100 impressions, CTR ≤2%, position 4–20)"},
+ es:{language:"Idioma",pages:"Páginas",search:"Buscar URL o título",state:"Estado",all:"Todas",observed:"Observadas",unobserved:"No observadas",errors:"Errores",depth:"Profundidad",unreachable:"Inalcanzable",prev:"Anterior",next:"Siguiente",url:"URL",status:"HTTP",details:"Detalles de página",links:"Vecindad de hipervínculos dirigidos",explain:"Las flechas son enlaces reales, no jerarquía de URL. Se dibujan hasta 12 vecinos por dirección.",incoming:"Entrantes",outgoing:"Salientes",title:"Título",description:"Descripción",canonical:"Canónica",robots:"Robots",sources:"Procedencia",error:"Error",coverage:"Cobertura",stop:"Motivo de finalización",unknown:"Desconocido",selected:"Seleccionada",neighbors:"Vecinos mostrados",overview:"Distribución de profundidad",overviewNote:"Recuento por distancia mínima de hipervínculos, no una jerarquía.",unmatched:"URL analíticas sin correspondencia (primeras 100)",analytics:"Métricas de consultas visibles, no tráfico total",missing:"Sin filas devueltas",clicks:"Clics",impressions:"Impresiones",position:"Posición",days:"Días recogidos",capped:"Días limitados",start:"Inicio",end:"Fin",apply:"Aplicar",dateError:"Selecciona fechas dentro del intervalo exportado.",trend:"Observaciones diarias",queries:"Consultas (primeras 100)",query:"Consulta",date:"Fecha",global:"Vista global del grafo dirigido",globalNote:"Subgrafo filtrado y paginado; solo enlaces entre nodos mostrados. Las métricas ausentes no son cero.",graphSize:"Tamaño de nodo",uniform:"Uniforme",compare:"Período anterior de igual duración",previous:"Anterior",current:"Actual",delta:"Cambio",metric:"Métrica",noBaseline:"El intervalo anterior queda fuera de la exportación.",partial:"Cobertura visible incompleta; comparación no disponible.",shared:"Consultas compartidas por varias páginas",sharedNote:"Indicios para revisar; varias URL para una consulta no prueban competencia perjudicial. Observaciones visibles de todas las URL devueltas, incluso sin correspondencia.",pp:"pp",matched:"En el grafo",notMatched:"Fuera del grafo",signals:"Oportunidades de revisión",signalNote:"Indicios para revisar, no conclusiones causales. Los indicios analíticos corresponden al intervalo exportado.",kind:"Indicio",linked_error:"Error HTTP enlazado",not_reached:"No alcanzada por enlaces observados",deep_page:"Página profunda (profundidad ≥ 4)",review_ctr:"Revisar CTR (≥100 impresiones, CTR ≤2%, posición 4–20)"}
 };
 let lang="en",selected=null,offset=0;
-let analyticsView=data.analytics;
+let analyticsView=data.analytics, graphOffset=0, baseline=null, sharedGroups=[];
 const t=k=>labels[lang][k], byId=new Map(data.nodes.map(n=>[n.id,n]));
 const incoming=new Map(), outgoing=new Map();
 for(const e of data.edges){
@@ -112,27 +113,34 @@ function svg(name,attrs,text){
  const node=document.createElementNS(ns,name);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));
  if(text!==undefined)node.textContent=text;return node;
 }
-// A bounded circular overview, not a force layout or inferred tree.
-const overviewNodes=[...data.nodes].sort((a,b)=>(a.depth??Infinity)-(b.depth??Infinity)||a.url.localeCompare(b.url)).slice(0,60);
-const overviewIds=new Set(overviewNodes.map(n=>n.id));
-const overviewEdges=data.edges.filter(e=>overviewIds.has(e.source)&&overviewIds.has(e.target)).slice(0,120);
+// Every filtered node is accessible in bounded pages, without a fake tree.
+const graphPageSize=60, graphEdgeLimit=120;
 function globalOverview(){
+ const filtered=data.nodes.filter(matches);
+ graphOffset=Math.max(0,Math.min(graphOffset,Math.max(0,Math.floor((filtered.length-1)/graphPageSize)*graphPageSize)));
+ const nodes=filtered.slice(graphOffset,graphOffset+graphPageSize), ids=new Set(nodes.map(n=>n.id));
+ const edges=[];let totalEdges=0;
+ for(const n of nodes){for(const e of outgoing.get(n.id)||[]){if(ids.has(e.target)){totalEdges++;if(edges.length<graphEdgeLimit)edges.push(e);}}}
  const root=el("global-map");root.replaceChildren();root.setAttribute("aria-label",t("global"));
- const coords=new Map();
- overviewNodes.forEach((n,i)=>{const a=2*Math.PI*i/overviewNodes.length-Math.PI/2;coords.set(n.id,[330+280*Math.cos(a),165+140*Math.sin(a)]);});
+ const coords=new Map(),mode=el("graph-size").value;
+ function value(n){if(mode==="uniform")return 1;if(mode==="links")return (incoming.get(n.id)||[]).length;return analyticsView?.matched[n.id]?.[mode]??null;}
+ const maximum=Math.max(1,...nodes.map(n=>value(n)??0));
+ nodes.forEach((n,i)=>{const a=2*Math.PI*i/nodes.length-Math.PI/2,v=value(n),radius=mode==="uniform"?6:v===null?4:4+6*Math.sqrt(v/maximum);coords.set(n.id,[330+280*Math.cos(a),165+140*Math.sin(a),radius]);});
  const defs=svg("defs",{}),marker=svg("marker",{id:"global-arrow",markerWidth:7,markerHeight:7,refX:6,refY:3.5,orient:"auto"});
  marker.append(svg("path",{d:"M0 0 L7 3.5 L0 7 Z"}));defs.append(marker);root.append(defs);
- for(const e of overviewEdges){
-  const [x,y]=coords.get(e.source),[u,v]=coords.get(e.target),distance=Math.hypot(u-x,v-y);
-  const d=distance===0?"M"+(x+4)+" "+y+" c18 -22 18 22 0 4":
-   "M"+(x+6*(u-x)/distance)+" "+(y+6*(v-y)/distance)+" L"+(u-8*(u-x)/distance)+" "+(v-8*(v-y)/distance);
+ for(const e of edges){
+  const [x,y,r]=coords.get(e.source),[u,v,s]=coords.get(e.target),distance=Math.hypot(u-x,v-y);
+  const d=distance===0?"M"+(x+r)+" "+y+" c18 -22 18 22 0 4":
+   "M"+(x+r*(u-x)/distance)+" "+(y+r*(v-y)/distance)+" L"+(u-(s+2)*(u-x)/distance)+" "+(v-(s+2)*(v-y)/distance);
   root.append(svg("path",{d,"marker-end":"url(#global-arrow)"}));
  }
- for(const n of overviewNodes){
-  const [x,y]=coords.get(n.id),circle=svg("circle",{cx:x,cy:y,r:6,"data-observed":n.observed,"data-active":n.id===selected});
-  circle.append(svg("title",{},n.url));circle.addEventListener("click",()=>select(n.id));root.append(circle);
+ for(const n of nodes){
+  const [x,y,r]=coords.get(n.id),circle=svg("circle",{cx:x,cy:y,r,"data-observed":n.observed,"data-active":n.id===selected,"data-missing":value(n)===null,tabindex:0,role:"button","aria-label":n.url});
+  circle.append(svg("title",{},n.url));const activate=()=>{select(n.id);el("details-heading").focus();};
+  circle.addEventListener("click",activate);circle.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}});root.append(circle);
  }
- el("global-count").textContent=overviewNodes.length+"/"+data.nodes.length+" · "+overviewEdges.length+"/"+data.edges.length+" "+t("links");
+ el("global-count").textContent=(nodes.length?graphOffset+1:0)+"–"+(graphOffset+nodes.length)+"/"+filtered.length+" ("+data.nodes.length+") · "+edges.length+"/"+totalEdges+" "+t("links");
+ el("graph-prev").disabled=graphOffset===0;el("graph-next").disabled=graphOffset+graphPageSize>=filtered.length;
 }
 function signalList(){
  const kind=el("signal-kind").value,items=data.signals.filter(s=>kind==="all"||s.kind===kind);
@@ -157,7 +165,7 @@ function overview(){
   root.append(svg("rect",{x:x+2,y:140-height,width:Math.max(1,width-4),height}));
   root.append(svg("text",{x:x+width/2,y:156,"text-anchor":"middle"},key==="null"?"∅":key));
   const b=document.createElement("button");b.type="button";b.textContent=(key==="null"?t("unreachable"):key)+": "+count;
-  b.addEventListener("click",()=>{el("depth").value=key;offset=0;rows();});controls.append(b);
+  b.addEventListener("click",()=>{el("depth").value=key;offset=0;graphOffset=0;rows();globalOverview();});controls.append(b);
  });
 }
 function analyticsInfo(){
@@ -189,7 +197,64 @@ function applyDates(){
  analyticsView={...a,start,end,matched,unmatched_count:unmatched.length,unmatched_sample:unmatched.slice(0,100),
   coverage:a.coverage.filter(d=>d.day>=start&&d.day<=end),
   requested_days:(Date.parse(end+"T00:00:00Z")-Date.parse(start+"T00:00:00Z"))/86400000+1};
- analyticsInfo();details();
+ refreshAnalyticReview();analyticsInfo();details();globalOverview();sharedList();
+}
+function covered(a,start,end){
+ const expected=(Date.parse(end+"T00:00:00Z")-Date.parse(start+"T00:00:00Z"))/86400000+1;
+ const days=a.coverage.filter(d=>d.day>=start&&d.day<=end);
+ return days.length===expected&&days.every(d=>d.status==="visible_exhausted");
+}
+function refreshAnalyticReview(){
+ const a=data.analytics,v=analyticsView;baseline=null;sharedGroups=[];
+ if(!a?.records||!v)return;
+ const dayMs=86400000,from=Date.parse(v.start+"T00:00:00Z"),to=Date.parse(v.end+"T00:00:00Z");
+ const start=new Date(from-(to-from+dayMs)).toISOString().slice(0,10),end=new Date(from-dayMs).toISOString().slice(0,10);
+ baseline={start,end,status:start<a.start?"outside":!covered(a,start,end)||!covered(a,v.start,v.end)?"partial":"ok",pages:new Map()};
+ const grouped=new Map();
+ for(const [day,page,query,c,i,p] of a.records){
+  if(baseline.status==="ok"&&day>=start&&day<=end)addMetrics(baseline.pages,page,c,i,p);
+  if(day<v.start||day>v.end||!i||!query)continue;
+  if(!grouped.has(query))grouped.set(query,new Map());
+  addMetrics(grouped.get(query),page,c,i,p);
+ }
+ for(const [query,pages] of grouped){
+  if(pages.size<2)continue;
+  const entries=[...pages].sort((a,b)=>b[1].impressions-a[1].impressions||a[0].localeCompare(b[0]));
+  sharedGroups.push({query,entries,impressions:entries.reduce((sum,e)=>sum+e[1].impressions,0)});
+ }
+ sharedGroups.sort((a,b)=>b.impressions-a.impressions||a.query.localeCompare(b.query));
+}
+function comparison(node){
+ const panel=el("comparison"),target=el("compare-table"),a=analyticsView;
+ panel.hidden=!baseline;target.replaceChildren();if(!baseline)return;
+ el("compare-coverage").textContent=baseline.start+" / "+baseline.end+" · "+a.start+" / "+a.end;
+ if(baseline.status!=="ok"){target.textContent=t(baseline.status==="outside"?"noBaseline":"partial");return;}
+ const old=baseline.pages.get(node.url),now=a.matched[node.id];
+ if(!old||!now){target.textContent=t("missing");return;}
+ const previous=ratios(old),table=document.createElement("table"),head=document.createElement("thead"),tr=document.createElement("tr"),body=document.createElement("tbody");
+ for(const k of ["metric","previous","current","delta"]){const th=document.createElement("th");th.scope="col";th.textContent=t(k);tr.append(th);}head.append(tr);table.append(head);
+ for(const key of ["clicks","impressions","ctr","position"]){
+  const x=previous[key],y=now[key],scale=key==="ctr"?100:1,precision=key==="ctr"||key==="position"?2:0;
+  const fmt=z=>z===null?"—":(z*scale).toFixed(precision)+(key==="ctr"?"%":"");
+  const delta=x===null||y===null?null:(y-x)*scale,row=document.createElement("tr");
+  for(const text of [t(key)||"CTR",fmt(x),fmt(y),delta===null?"—":(delta>0?"+":"")+delta.toFixed(precision)+(key==="ctr"?" "+t("pp"):"")]){const td=document.createElement("td");td.textContent=text;row.append(td);}body.append(row);
+ }
+ table.append(body);target.append(table);
+}
+function sharedList(){
+ const panel=el("shared-section"),target=el("shared-list");panel.hidden=!data.analytics?.records;target.replaceChildren();if(panel.hidden)return;
+ const q=el("shared-search").value.toLowerCase(),items=sharedGroups.filter(g=>g.query.toLowerCase().includes(q));
+ el("shared-count").textContent=Math.min(items.length,100)+"/"+items.length+" · "+(covered(data.analytics,analyticsView.start,analyticsView.end)?t("analytics"):t("partial"));
+ for(const group of items.slice(0,100)){
+  const detail=document.createElement("details"),heading=document.createElement("summary"),list=document.createElement("ul");
+  heading.textContent=group.query+" · "+group.entries.length+" "+t("pages")+" · "+group.impressions+" "+t("impressions");detail.append(heading);
+  for(const [url,value] of group.entries.slice(0,50)){
+   const li=document.createElement("li"),id=byUrl.get(url),m=ratios(value);
+   if(id)li.append(button(byId.get(id),url));else li.append(document.createTextNode(url+" ("+t("notMatched")+")"));
+   li.append(document.createTextNode(" · "+m.clicks+" / "+m.impressions+" · "+t("position")+": "+(m.position===null?"—":m.position.toFixed(2))));list.append(li);
+  }
+  detail.append(list);if(group.entries.length>50)detail.append(document.createTextNode("50/"+group.entries.length));target.append(detail);
+ }
 }
 function metricTable(target,kind,entries){
  target.replaceChildren();if(!entries.length){target.textContent=t("missing");return;}
@@ -247,7 +312,7 @@ function details(){
   for(const e of items.slice(0,neighborListLimit)){const other=byId.get(isIn?e.source:e.target), li=document.createElement("li");li.append(button(other,other.url+" ×"+e.count));el(id).append(li);}
  }
  el("neighbor-count").textContent=t("neighbors")+": "+Math.min(ins.length,neighborListLimit)+"/"+ins.length+" "+t("incoming")+" · "+Math.min(outs.length,neighborListLimit)+"/"+outs.length+" "+t("outgoing");
- draw(n,ins,outs);detailedAnalytics(n);
+ draw(n,ins,outs);detailedAnalytics(n);comparison(n);
 }
 function select(id){selected=id;for(const b of el("rows").querySelectorAll("button")){const active=b.dataset.nodeId===id;b.setAttribute("aria-current",String(active));b.closest("tr").dataset.selected=String(active);}details();globalOverview();}
 function localize(){
@@ -255,15 +320,19 @@ function localize(){
  for(const node of document.querySelectorAll("[data-i]"))node.textContent=t(node.dataset.i);
  el("site").textContent=data.site;
  el("coverage").textContent=t("coverage")+": "+data.coverage.observed+" / "+data.coverage.discovered+" · "+data.edges.length+" "+t("links")+"\n"+data.crawl_id+" · "+data.created_at+(data.stop_reason?" · "+t("stop")+": "+data.stop_reason:"");
- overview();globalOverview();signalList();analyticsInfo();rows();details();
+ overview();globalOverview();signalList();analyticsInfo();sharedList();rows();details();
 }
-for(const id of ["search","state","depth"])el(id).addEventListener("input",()=>{offset=0;rows();});
+for(const id of ["search","state","depth"])el(id).addEventListener("input",()=>{offset=0;graphOffset=0;rows();globalOverview();});
+el("graph-prev").addEventListener("click",()=>{graphOffset-=graphPageSize;globalOverview();});
+el("graph-next").addEventListener("click",()=>{graphOffset+=graphPageSize;globalOverview();});
+el("graph-size").addEventListener("change",globalOverview);
+el("shared-search").addEventListener("input",sharedList);
 el("signal-kind").addEventListener("change",signalList);
 el("prev").addEventListener("click",()=>{offset-=pageSize;rows();});
 el("next").addEventListener("click",()=>{offset+=pageSize;rows();});
 el("lang").addEventListener("change",()=>{lang=el("lang").value;localize();});
 if(data.analytics?.records){el("date-controls").hidden=false;for(const id of ["date-start","date-end"]){el(id).min=data.analytics.start;el(id).max=data.analytics.end;}el("date-start").value=data.analytics.start;el("date-end").value=data.analytics.end;el("apply-dates").addEventListener("click",applyDates);}
-selected=(data.nodes.find(n=>n.url===data.site)||data.nodes[0]).id;localize();
+selected=(data.nodes.find(n=>n.url===data.site)||data.nodes[0]).id;refreshAnalyticReview();localize();
 </script>
 </body>
 </html>
