@@ -88,7 +88,8 @@ class StructuredProvider:
         if not 1 <= self.timeout_seconds <= 600:
             raise ValueError("Invalid provider timeout")
 
-    def generate(self, model: str, request: StructuredRequest) -> tuple[BaseModel, Usage]:
+    def encode(self, model: str, request: StructuredRequest) -> tuple[str, bytes]:
+        """Build the exact bounded outbound payload for accounting and transport."""
         schema = request.schema.model_json_schema()
         data = json.dumps(request.data, ensure_ascii=False, allow_nan=False)
         if self.kind == "openai":
@@ -107,6 +108,10 @@ class StructuredProvider:
         encoded = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
         if len(encoded) > MAX_REQUEST_BYTES:
             raise ValueError("Inference request exceeds size limit")
+        return route, encoded
+
+    def generate(self, model: str, request: StructuredRequest) -> tuple[BaseModel, Usage]:
+        route, encoded = self.encode(model, request)
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key

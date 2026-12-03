@@ -6,6 +6,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..ai.config import AIConfig, load_ai_config
 from ..gsc import validate_property
 
 
@@ -24,6 +25,7 @@ class Settings:
     hosts: tuple[str, ...]
     username: str
     password: str = field(repr=False)
+    ai: AIConfig | None = None
 
 
 def _path(root: Path, value: object) -> Path:
@@ -42,7 +44,7 @@ def load_settings(path: Path) -> Settings:
     if len(raw) > 256 * 1024:
         raise ValueError("Server configuration too large")
     config = tomllib.loads(raw.decode("utf-8"))
-    if set(config) != {"server", "datasets"}:
+    if not {"server", "datasets"} <= set(config) <= {"server", "datasets", "ai"}:
         raise ValueError("Expected server and datasets tables")
     server = config["server"]
     if not isinstance(server, dict) or set(server) != {"data_root", "hosts", "username"}:
@@ -84,4 +86,10 @@ def load_settings(path: Path) -> Settings:
         database = _path(root, entry["database"]) if "database" in entry else None
         prop = validate_property(entry["property"]) if database else None
         datasets.append(Dataset(identifier, label, graph, database, prop))
-    return Settings(tuple(datasets), tuple(hosts), username, password)
+    ai = load_ai_config(config['ai'], path.resolve().parent) if 'ai' in config else None
+    if ai is not None:
+        sources = {item.graph for item in datasets} | {item.database for item in datasets}
+        for name in ('ai-usage.sqlite', 'ai-cache.sqlite'):
+            if (ai.state_directory / name).resolve() in sources:
+                raise ValueError('AI state must not overwrite source datasets')
+    return Settings(tuple(datasets), tuple(hosts), username, password, ai)

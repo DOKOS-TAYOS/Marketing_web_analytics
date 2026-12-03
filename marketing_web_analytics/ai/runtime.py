@@ -1,0 +1,23 @@
+"""Compose explicitly enabled provider profiles into bounded inference engines."""
+
+from .cache import InferenceCache
+from .config import AIConfig, private_database
+from .pipeline import InferenceEngine
+from .providers import StructuredProvider
+from .usage import UsageLedger
+
+
+def build_engines(config: AIConfig) -> dict[str, InferenceEngine]:
+    cache = (InferenceCache(private_database(config.state_directory, "ai-cache.sqlite"))
+             if config.cache else None)
+    ledger = (UsageLedger(private_database(config.state_directory, "ai-usage.sqlite"))
+              if any(p.kind == "openai" for p in config.profiles) else None)
+    return {
+        p.kind: InferenceEngine(
+            StructuredProvider(p.kind, p.base_url, p.api_key, p.max_output_tokens,
+                               p.timeout_seconds),
+            p.model, p.revision, cache, ledger if p.kind == "openai" else None,
+            p.rates, config.monthly_limit, config.per_call_limit,
+        )
+        for p in config.profiles
+    }
