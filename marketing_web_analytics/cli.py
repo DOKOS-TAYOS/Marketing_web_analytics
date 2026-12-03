@@ -20,6 +20,7 @@ from .crawlseo import import_file
 from .demo import create_demo
 from .site import SiteSession
 from .snapshot import load_snapshot
+from .reports import compare_files, page_report, write_report
 from .viewer import export_viewer
 from .transport import CrawlCancelled, TransportError
 
@@ -96,6 +97,18 @@ def main(argv: list[str] | None = None) -> int:
     viewer.add_argument("--end", type=date.fromisoformat)
     viewer.add_argument("--interactive-analytics", action="store_true",
                         help="Include bounded sensitive query-level data for local date filters")
+    pages = commands.add_parser("export-pages", help="Export portable page-level SEO data")
+    pages.add_argument("graph", type=Path)
+    pages.add_argument("--output", type=Path, required=True)
+    pages.add_argument("--format", choices=("json", "csv"), default="csv")
+    pages.add_argument("--analytics-db", type=Path)
+    pages.add_argument("--property")
+    pages.add_argument("--start", type=date.fromisoformat)
+    pages.add_argument("--end", type=date.fromisoformat)
+    comparison = commands.add_parser("compare-graphs", help="Compare two historical snapshots")
+    comparison.add_argument("before", type=Path)
+    comparison.add_argument("after", type=Path)
+    comparison.add_argument("--output", type=Path, required=True)
     gsc = commands.add_parser("collect-gsc", help="Experimental authorized Search Console collection")
     gsc.add_argument("--client-secrets", required=True, type=Path)
     gsc.add_argument("--database", required=True, type=Path)
@@ -155,20 +168,32 @@ def main(argv: list[str] | None = None) -> int:
                       result.stored_days, result.reused_days, result.requested_days,
                       result.capped_days, result.requests, result.stop_reason)
             return 0 if result.stop_reason == "finished" and not result.capped_days else 1
-        if args.command == "render-graph":
+        if args.command == "compare-graphs":
+            compare_files(args.before, args.after, args.output)
+            _LOG.info("Offline snapshot comparison written")
+            return 0
+        if args.command in ("render-graph", "export-pages"):
             options = (args.analytics_db, args.property, args.start, args.end)
             if any(value is not None for value in options) and not all(value is not None for value in options):
                 raise ValueError("All analytics options must be provided together")
-            if args.interactive_analytics and args.analytics_db is None:
+            detailed = getattr(args, "interactive_analytics", False)
+            if detailed and args.analytics_db is None:
                 raise ValueError("Interactive analytics requires a database and date range")
             summary = None
             if args.analytics_db is not None:
                 if args.output.resolve() == args.analytics_db.resolve():
                     raise ValueError("Viewer cannot replace analytics database")
                 summary = summarize_pages(args.analytics_db, args.property, args.start, args.end,
-                                          include_details=args.interactive_analytics)
-            export_viewer(args.graph, args.output, summary=summary)
-            _LOG.info("Offline viewer written")
+                                          include_details=detailed)
+            if args.command == "export-pages":
+                if args.output.resolve() == args.graph.resolve():
+                    raise ValueError("Report cannot replace source graph")
+                write_report(args.output, page_report(load_snapshot(args.graph), summary),
+                             format=args.format)
+                _LOG.info("Offline page report written")
+            else:
+                export_viewer(args.graph, args.output, summary=summary)
+                _LOG.info("Offline viewer written")
             return 0
         if args.command == "validate-graph":
             graph = load_snapshot(args.graph)
