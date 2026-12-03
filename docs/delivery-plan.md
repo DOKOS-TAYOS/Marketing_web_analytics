@@ -52,3 +52,7 @@ PR #25 integrated and main CI passed. Follow-up: measure actual pacing and HTTP 
 ## Reusable viewer correction
 
 Operator feedback: compact workspace improved usability but appearance remains inadequate. Replace the circular sample with a graph-first force-directed map, local hover and neighborhood emphasis, and separate the application from its data. A standalone HTML with embedded SQLite WASM is built once in CI; local JSON/SQLite are selected in the browser. Add --data-only acquisition and in-place TTY progress. Keep existing exports for compatibility; verify real browser file loading, repeated replacements and screenshots before acceptance. Prioritize user visual feedback before further expansion. The operator reported 25 seconds on a subsequent crawl; no comparable timing breakdown supplied.
+
+## Analyst workspace increment
+
+Operator requests ranking by pages and queries, connectivity, shortest paths, historical charts and reports. Expand the portable viewer with separate analyst views, full-graph BFS, daily visible-result metrics, structural review signals and filtered exports. Keep the existing data contracts and local-only runtime. Distinguish organic clicks from visits and page-query impressions from unique search volume. Real Google acquisition validation remains pending.
