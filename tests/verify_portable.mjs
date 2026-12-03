@@ -127,7 +127,7 @@ async function run(width,height){
   await change("term-overlap","all");
   for(const order of ["clicks","ctr","position","pages","impressions"])await change("term-sort",order);
   await input("term-search","product");
-  await evaluate("$('term-table').querySelector('button').click()");
+  await evaluate("$('term-table').querySelector('tbody button').click()");
   await check("$('term-detail').textContent.includes('/products')","query drilldown");
   await input("term-search","");
   await evaluate("$('term-detail').querySelector('button').click()");
