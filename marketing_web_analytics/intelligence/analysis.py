@@ -41,6 +41,7 @@ def lexical_clusters(terms: list[dict], *, max_terms: int = 2000, clusters: int 
         raise ValueError("Invalid lexical sample size")
     if type(clusters) is not int or not 2 <= clusters <= 50:
         raise ValueError("Invalid cluster count")
+    import numpy as np
     from sklearn.cluster import KMeans
     from sklearn.feature_extraction.text import TfidfVectorizer
 
@@ -50,7 +51,7 @@ def lexical_clusters(terms: list[dict], *, max_terms: int = 2000, clusters: int 
         if term["current"] is None:
             continue
         key = normalize(term["query"])
-        if not key:
+        if not key or len(key) > 512:
             continue
         eligible += 1
         if key in unique:
@@ -64,7 +65,7 @@ def lexical_clusters(terms: list[dict], *, max_terms: int = 2000, clusters: int 
     if not keys:
         return result
     matrix = TfidfVectorizer(analyzer="char", ngram_range=(2, 5), max_features=20_000,
-                             dtype=float).fit_transform([" " + key + " " for key in keys])
+                             dtype=np.float64).fit_transform([" " + key + " " for key in keys])
     if len(keys) == 1:
         labels = [0]
     else:

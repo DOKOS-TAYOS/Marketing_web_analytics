@@ -53,7 +53,30 @@ La cobertura agotada de filas visibles no implica cobertura total de Google.
 
 ## Estado
 
-La interfaz de inteligencia comercial, la clasificación mediante modelos,
-las etiquetas manuales y los trabajos persistentes se incorporarán en
-incrementos siguientes. Este primer informe es reproducible con datos
+La interfaz de inteligencia comercial, las etiquetas manuales y los trabajos persistentes se incorporarán en incrementos siguientes. Este primer informe es reproducible con datos
 sintéticos y no incurre en gasto de API.
+
+
+## Clasificación semántica incremental
+
+Tras configurar un proveedor de IA, puedes clasificar los términos únicos
+del intervalo mediante lotes de hasta 12. Por defecto procesa como máximo
+120 términos nuevos por ejecución; no se envían observaciones históricas,
+métricas ni documentos al proveedor. Ejemplo local:
+
+    python -m marketing_web_analytics.intelligence.classify --config server.toml --taxonomy config.taxonomy.toml --site demo --start 2026-11-02 --end 2026-11-02 --provider llama_cpp --max-new 120
+
+Para OpenAI, selecciona --provider openai y añade --allow-cloud únicamente
+si autorizas la transferencia y el gasto. Las reservas se comparten con
+el chatbot. Se omiten términos largos, vacíos o con identificadores
+reconocibles cuando se usa OpenAI. El filtro no garantiza anonimización.
+
+El resultado de cada lote se guarda en query-labels.sqlite, incluyendo
+clasificaciones vacías, y se reutiliza al repetir el comando. El ámbito
+incluye dataset, revisión de taxonomía, proveedor, modelo, endpoint y
+revisión del modelo. Si una ejecución falla, los lotes ya guardados se
+conservan. Las respuestas deben contener exactamente un índice por término
+y solo IDs de categorías existentes. El informe determinista todavía usa
+las reglas léxicas; la integración de las etiquetas semánticas en los
+informes y la revisión manual quedan pendientes. No se han validado modelos
+reales ni calibrado la calidad de clasificación.

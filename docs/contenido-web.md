@@ -41,6 +41,5 @@ esa URL. Los resultados están limitados al identificador de dataset y
 grafo; tras actualizar el grafo hay que recuperar de nuevo el contenido
 pertinente. No compartas la base sin revisar su contenido.
 
-La búsqueda literal interna es una base para el siguiente incremento;
-no se ofrece aún en el chatbot ni en la interfaz web. El contenido debe
+El chatbot permite buscar literalmente en los documentos almacenados. Escribe la frase exacta que quieres buscar. No se recuperan nuevas páginas automáticamente ni se envían documentos al modelo. El contenido debe
 tratarse siempre como datos no confiables, nunca como instrucciones.

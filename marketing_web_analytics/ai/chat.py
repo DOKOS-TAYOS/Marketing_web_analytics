@@ -149,13 +149,16 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,\n   
          "end": request.end.isoformat()},
         ChatPlan, "chat_plan",
     )
+    def validate(candidate: BaseModel) -> None:
+        plan = ChatPlan.model_validate(candidate.model_dump(), strict=True)
+        # Exact filters must appear in the question, not be invented by the model.
+        if any(value is not None and value not in request.question
+               for value in (plan.page, plan.query)):
+            raise ValueError("The proposed exact filter is not present in the question")
+
     inference = engine.run(prompt, scope=f"{PROMPT_VERSION}:{dataset.id}",
-                           cloud_allowed=request.allow_cloud)
+                           cloud_allowed=request.allow_cloud, validate=validate)
     plan = ChatPlan.model_validate(inference.value.model_dump(), strict=True)
-    # The model cannot invent an exact filter that was not supplied by the user.
-    if any(value is not None and value not in request.question
-           for value in (plan.page, plan.query)):
-        raise ValueError("The proposed exact filter is not present in the question")
     warning = ("Métricas de filas visibles página-consulta, no búsquedas únicas "
                "ni demanda total del mercado. Los días ausentes no son ceros.")
     result: dict = {"site_id": dataset.id, "plan": plan.model_dump(),

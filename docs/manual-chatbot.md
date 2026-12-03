@@ -2,7 +2,7 @@
 
 El primer incremento admite consultas de un solo turno sobre una web y un
 intervalo seleccionados. No dispone todavía de memoria conversacional,
-búsqueda de contenido web ni análisis de múltiples webs.
+recuperación web en directo ni análisis de múltiples webs.
 Los cálculos se realizan siempre con los datos originales; no se solicita
 al modelo que invente cifras ni ejecute SQL.
 
@@ -24,6 +24,7 @@ Si hay datos Google, debes aplicar un intervalo válido antes de consultar.
 - Comparación con el intervalo inmediatamente anterior de igual duración
   (hasta 183 días, para leer ambos intervalos en una transacción).
 - Resumen estructural del grafo registrado, independiente de las fechas.
+- Búsqueda literal en documentos previamente recuperados, con URL, fecha y hash. No envía documentos al modelo.
 - Respuesta explícita de operación no disponible.
 
 Ejemplos: "¿Cuáles son las 10 consultas con más clics?", "Muestra la evolución

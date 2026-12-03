@@ -3,6 +3,7 @@
 import hashlib
 import json
 from dataclasses import dataclass
+from collections.abc import Callable
 
 from pydantic import BaseModel
 
@@ -31,7 +32,8 @@ class InferenceEngine:
     per_call_limit: int = 0
 
     def run(self, request: StructuredRequest, *, scope: str,
-            cloud_allowed: bool = False) -> InferenceResult:
+            cloud_allowed: bool = False,
+            validate: Callable[[BaseModel], None] | None = None) -> InferenceResult:
         cloud = self.provider.kind == "openai"
         if cloud and (not cloud_allowed or self.ledger is None or self.rates is None):
             raise ValueError("Cloud inference requires explicit permission and budget configuration")
@@ -47,6 +49,8 @@ class InferenceEngine:
             if cached is not None:
                 try:
                     value = request.schema.model_validate_json(cached, strict=True)
+                    if validate is not None:
+                        validate(value)
                 except ValueError:
                     pass  # Never trust a stale or damaged cached response.
                 else:
@@ -78,6 +82,8 @@ class InferenceEngine:
             except ValueError:
                 cost = None
             self.ledger.settle(reservation, cost)
+        if validate is not None:
+            validate(value)
         if self.cache is not None:
             self.cache.put(key, value.model_dump_json())
         return InferenceResult(value, usage, False, cost)

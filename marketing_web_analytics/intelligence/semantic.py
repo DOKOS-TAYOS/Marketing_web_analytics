@@ -139,12 +139,15 @@ def classify_terms(site_id: str, terms: list[str], taxonomy: Taxonomy,
         request = StructuredRequest(_INSTRUCTIONS, {"categories": categories,
             "terms": [{"index": i, "text": term} for i, term in enumerate(batch)]},
             LabelBatch, "query_labels")
-        result = engine.run(request, scope=scope, cloud_allowed=allow_cloud)
+        def validate(candidate: BaseModel) -> None:
+            value = LabelBatch.model_validate(candidate.model_dump(), strict=True)
+            if (len(value.items) != len(batch)
+                    or {item.index for item in value.items} != set(range(len(batch)))
+                    or any(not set(item.labels) <= known_ids for item in value.items)):
+                raise ValueError("Model returned invalid category identifiers or indexes")
+
+        result = engine.run(request, scope=scope, cloud_allowed=allow_cloud, validate=validate)
         value = LabelBatch.model_validate(result.value.model_dump(), strict=True)
-        if (len(value.items) != len(batch)
-                or {item.index for item in value.items} != set(range(len(batch)))
-                or any(not set(item.labels) <= known_ids for item in value.items)):
-            raise ValueError("Model returned invalid category identifiers or indexes")
         labels = {batch[item.index]: sorted(item.labels) for item in value.items}
         store.put(scope, labels)
         if not result.cached:
