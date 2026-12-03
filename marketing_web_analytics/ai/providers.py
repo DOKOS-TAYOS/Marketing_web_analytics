@@ -139,10 +139,12 @@ class StructuredProvider:
             if self.kind == "openai":
                 if payload.get("status") != "completed":
                     raise ProviderError("Incomplete model response")
-                text = "".join(part["text"] for item in payload.get("output", [])
-                               if item.get("type") == "message"
-                               for part in item.get("content", [])
-                               if part.get("type") == "output_text")
+                parts = [part for item in payload.get("output", [])
+                         if item.get("type") == "message"
+                         for part in item.get("content", [])]
+                if not parts or any(part.get("type") != "output_text" for part in parts):
+                    raise ProviderError("Refused or unexpected model output")
+                text = "".join(part["text"] for part in parts)
                 counts = Usage(_tokens(usage.get("input_tokens")),
                                _tokens(usage.get("output_tokens")),
                                _tokens((usage.get("input_tokens_details") or {}).get("cached_tokens")))

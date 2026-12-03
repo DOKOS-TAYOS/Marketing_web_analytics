@@ -214,3 +214,23 @@ a real multilingual quality/cost evaluation. Existing deterministic
 grouping and model labels do not require a separate embedding model.
 Real-model acceptance, dependency pinning, independent security review
 and full regression on the final revision remain open.
+
+
+## Eighth increment: cross-cutting hardening and acceptance preparation
+
+The seventh increment passed Tests 47211399333 and Container smoke
+47211399450. Aggregate queries now check coverage and actual observation
+counts within the same read transaction, HTTP validation errors are
+sanitized, and CLI reports/classification respect manual reviews.
+The Linux Python 3.13 container runtime is constrained to the resolved
+versions in successful CI, with its base digest pinned. The pinned
+container smoke passed run 47213462825.
+
+The synthetic provider evaluation suite is opt-in and defaults to dry-run.
+It shares the cloud ledger and an explicit run budget, exercises both
+chat and multilabel classification, and records timing and quality
+metrics without real corporate data. Provider outputs with refusal
+mixed into text are rejected. The acceptance checklist and residual
+risks are documented in [platform acceptance](aceptacion-plataforma.md).
+No actual inference or live Search Console acceptance has been performed.
+The final revision still requires its own CI verification.

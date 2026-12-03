@@ -87,3 +87,13 @@ No se ha realizado una auditoría independiente, prueba de carga corporativa,
 validación de modelos reales ni aceptación de un servidor de producción.
 No distribuyas la aplicación públicamente mientras la licencia global
 permanezca sin confirmar.
+
+
+## Evaluación previa a la aceptación
+
+Consulta [evaluación de IA](evaluacion-ia.md) para probar un modelo
+específico con datos sintéticos, sin reutilizar respuestas anteriores.
+La CI no verifica las capacidades reales del proveedor ni su precio.
+El operador debe conservar la revisión del modelo, los resultados y
+la configuración aprobada. No confundas el coste local de API igual a
+cero con el coste energético o de infraestructura del servidor.

@@ -14,6 +14,10 @@ from .runtime import build_engines
 from .usage import BudgetExceeded
 from ..demo import create_demo
 from ..intelligence.semantic import LabelStore, classify_terms
+from ..intelligence.content import Document
+from ..intelligence.documents import DocumentStore
+from ..server.data import graph_data
+from hashlib import sha256
 from ..intelligence.taxonomy import Category, Taxonomy
 from ..server.settings import Dataset, load_settings
 
@@ -67,6 +71,12 @@ def evaluate(engine, *, allow_cloud: bool, max_cost_nanos: int) -> dict:
         create_demo(demo)
         dataset = Dataset("synthetic-eval", "Synthetic", demo / "graph.json",
                           demo / "analytics.sqlite", "sc-domain:example.com")
+        graph = graph_data(dataset)
+        documents = DocumentStore(root / "documents.sqlite")
+        content = "Synthetic solar product guide."
+        documents.put(Document(dataset.id, graph["crawl_id"], graph["site"],
+                               "2026-11-02T00:00:00Z", sha256(content.encode()).hexdigest(),
+                               content, False))
         for identifier, question, expected in CASES:
             started = perf_counter()
             row = {"id": identifier}
@@ -74,9 +84,13 @@ def evaluate(engine, *, allow_cloud: bool, max_cost_nanos: int) -> dict:
                 request = ChatRequest(provider=engine.provider.kind, site_id=dataset.id,
                                       start=date(2026, 11, 2), end=date(2026, 11, 2),
                                       question=question, allow_cloud=allow_cloud)
-                value = answer(dataset, request, engine, run_budget=budget)
+                value = answer(dataset, request, engine, documents, run_budget=budget)
                 plan = value["plan"]
-                row.update({"passed": all(plan[key] == expected_value for key, expected_value in expected.items()),
+                passed = all(plan[key] == expected_value for key, expected_value in expected.items())
+                if identifier == "documents":
+                    passed = passed and any("solar" in item["excerpt"]
+                                            for item in (value["data"] or {}).get("documents", []))
+                row.update({"passed": passed,
                             "expected": expected, "actual": plan, "usage": value["usage"],
                             "cost_nanos": value["cost_nanos"]})
             except BudgetExceeded:

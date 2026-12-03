@@ -100,3 +100,30 @@ class ServerOptionalTests(unittest.TestCase):
             with self.assertRaises(ProviderError):
                 StructuredProvider("openai", "https://api.openai.com/v1", "key").generate(
                     "gpt-6-luna", request)
+
+
+    def test_refused_or_invalid_model_output(self):
+        from unittest.mock import patch
+        import httpx
+        from marketing_web_analytics.ai.chat import ChatPlan
+        from marketing_web_analytics.ai.providers import ProviderError, StructuredProvider, StructuredRequest
+
+        request = StructuredRequest("Plan only.", {}, ChatPlan, "chat_plan")
+        provider = StructuredProvider("openai", "https://api.openai.com/v1", "synthetic")
+        plan = ChatPlan(operation="unsupported", group="total", sort="clicks",
+                        page=None, query=None, limit=1)
+        valid = {"type": "output_text", "text": plan.model_dump_json()}
+        bodies = [
+            {"status": "incomplete", "output": []},
+            {"status": "completed", "output": [{"type": "message",
+                "content": [valid, {"type": "refusal", "refusal": "synthetic"}]}]},
+            {"status": "completed", "output": [{"type": "message",
+                "content": [{"type": "output_text", "text": '{"operation":"sql"}'}]}]},
+        ]
+        for body in bodies:
+            with self.subTest(body=body["status"]), patch(
+                "marketing_web_analytics.ai.providers.httpx.Client",
+                return_value=httpx.Client(transport=httpx.MockTransport(
+                    lambda req: httpx.Response(200, json=body)))):
+                with self.assertRaises(ProviderError):
+                    provider.generate("synthetic", request)

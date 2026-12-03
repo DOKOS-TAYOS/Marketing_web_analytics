@@ -111,10 +111,11 @@ se ejecuta como usuario sin privilegios, con filesystem de solo lectura,
 capabilities eliminadas, tmpfs temporal y datos/configuración montados en
 solo lectura. Solo /state es persistente y escribible. El contenedor debe
 mantener salida a los proveedores seleccionados; restringe su red a nivel
-de infraestructura. La imagen se construye con dependencias resueltas en
-ese momento y una etiqueta de imagen base, no un digest congelado.
-Para una liberación reproducible y aprobada, fija los digests y el conjunto
-de dependencias tras la evaluación de seguridad.
+de infraestructura. La imagen usa un digest de base y restricciones de versiones de runtime
+obtenidas de una CI satisfactoria (constraints-linux-py313.txt). Esto
+reduce variaciones; no constituye un lock con hashes de todos los
+artefactos ni fija todas las dependencias de construcción. Evalúa
+vulnerabilidades y actualiza las restricciones con pruebas antes de liberar.
 
 Docker no instala ni inicia el runtime de IA. La dirección 127.0.0.1 dentro
 del contenedor es la del propio contenedor, no el host. Usa un endpoint
