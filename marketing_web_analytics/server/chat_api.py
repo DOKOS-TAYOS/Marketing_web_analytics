@@ -16,9 +16,10 @@ from .settings import Dataset
 
 def chat_router(engines: dict[str, InferenceEngine], authenticate: Callable,
                 dataset: Callable[[str], Dataset],
-                documents: DocumentStore | None = None) -> APIRouter:
+                documents: DocumentStore | None = None, *,
+                gate: BoundedSemaphore | None = None) -> APIRouter:
     router = APIRouter(prefix="/api/v1", dependencies=[Depends(authenticate)])
-    gate = BoundedSemaphore(1)
+    gate = gate if gate is not None else BoundedSemaphore(1)
 
     @router.get("/ai/providers")
     def providers() -> list[dict]:

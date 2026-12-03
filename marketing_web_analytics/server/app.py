@@ -2,6 +2,8 @@
 
 import hmac
 import sqlite3
+from contextlib import asynccontextmanager
+from threading import BoundedSemaphore
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
@@ -17,8 +19,21 @@ from .settings import Dataset, Settings, load_settings
 
 
 def create_app(settings: Settings) -> FastAPI:
+    runner = None
+
+    @asynccontextmanager
+    async def lifespan(app):
+        if runner is not None:
+            runner.store.recover()
+        try:
+            yield
+        finally:
+            if runner is not None:
+                from starlette.concurrency import run_in_threadpool
+                await run_in_threadpool(runner.close)
+
     app = FastAPI(title="Marketing Web Analytics", docs_url=None,
-                  redoc_url=None, openapi_url=None)
+                  redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.hosts))
     basic = HTTPBasic()
     catalog = {dataset.id: dataset for dataset in settings.datasets}
@@ -93,6 +108,9 @@ def create_app(settings: Settings) -> FastAPI:
 
     app.include_router(web_router(authenticate))
 
+    gate = BoundedSemaphore(1)
+    engines = {}
+    labels = None
     if settings.ai is not None:
         from ..ai.runtime import build_engines
         from .chat_api import chat_router
@@ -101,11 +119,29 @@ def create_app(settings: Settings) -> FastAPI:
         from ..intelligence.documents import DocumentStore
 
         documents = DocumentStore(private_database(settings.ai.state_directory, 'documents.sqlite'))
-        app.include_router(chat_router(build_engines(settings.ai), authenticate, dataset, documents))
+        engines = build_engines(settings.ai)
+        app.include_router(chat_router(engines, authenticate, dataset, documents, gate=gate))
+        if settings.taxonomy is not None:
+            from ..intelligence.semantic import LabelStore
+            labels = LabelStore(private_database(settings.ai.state_directory, "query-labels.sqlite"))
     else:
         @app.get("/api/v1/ai/providers", dependencies=[Depends(authenticate)])
         def disabled_providers() -> list:
             return []
+
+    if settings.taxonomy is not None and settings.analysis_state is not None:
+        from ..ai.config import private_database
+        from ..intelligence.jobs import JobRunner, JobStore
+        from ..intelligence.taxonomy import load_taxonomy
+        from .intelligence_api import intelligence_router
+
+        runner = JobRunner(JobStore(private_database(settings.analysis_state, "analysis-jobs.sqlite")))
+        app.include_router(intelligence_router(runner, load_taxonomy(settings.taxonomy),
+                                               authenticate, dataset, engines, labels, gate))
+    else:
+        @app.get("/api/v1/analysis/config", dependencies=[Depends(authenticate)])
+        def disabled_analysis() -> dict:
+            return {"enabled": False}
 
     return app
 
