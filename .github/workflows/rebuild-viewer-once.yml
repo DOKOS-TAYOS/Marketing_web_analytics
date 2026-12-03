@@ -1,0 +1,34 @@
+# Temporary branch-only build migration. Remove before merging.
+name: Rebuild tracked viewer once
+on:
+  push:
+    branches: ['feat/analyst-workbench']
+permissions:
+  contents: write
+jobs:
+  rebuild:
+    if: github.repository == 'DOKOS-TAYOS/Marketing_web_analytics' && github.ref == 'refs/heads/feat/analyst-workbench'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Rebuild
+        run: |
+          npm install --prefix .portable-deps --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sql.js@1.17.0
+          python scripts/build_portable.py --sql-js .portable-deps/node_modules/sql.js --output dist/viewer.html
+      - name: Commit only compiled output
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git add -- dist/viewer.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Rebuild portable viewer"
+          gh auth setup-git
+          git push origin HEAD:refs/heads/feat/analyst-workbench

@@ -101,6 +101,10 @@ async function run(width,height){
   await show("pages");
   await check("!$('analysis-pages').hidden&&$('workspace').hidden","page ranking view");
   await check("$('rank-table').querySelector('tbody tr').textContent.includes('/guide')","ranked by clicks");
+  await evaluate("$('rank-table').querySelectorAll('th button')[5].click()");
+  await check("$('rank-table').querySelectorAll('th')[5].getAttribute('aria-sort')==='ascending'","rank header ascending");
+  await evaluate("$('rank-table').querySelectorAll('th button')[5].click()");
+  await check("$('rank-table').querySelectorAll('th')[5].getAttribute('aria-sort')==='descending'","rank header descending");
   await change("rank-sort","impressions");
   await check("$('rank-table').querySelector('tbody tr').textContent.includes('/products')","ranked by impressions");
   for(const order of ["ctr","position","incoming","outgoing","depth","url"])await change("rank-sort",order);
@@ -111,6 +115,14 @@ async function run(width,height){
   await check("$('rank-table').querySelectorAll('tbody tr').length===0","empty ranking");
   await input("rank-search","");await change("rank-sort","clicks");
   await show("terms");await check("$('term-table').querySelectorAll('tbody tr').length===3","query ranking");
+  await input("term-page-input","https://example.com/products");await evaluate("$('term-page-add').click()");
+  await check("termRows().length===1&&termRows()[0].term==='example product'","single page query scope");
+  await input("term-page-input","https://example.com/guide");await evaluate("$('term-page-add').click()");
+  await check("termScope.size===2&&termRows().length===2","multiple page query scope");
+  await evaluate("$('term-page-clear').click()");
+  await check("termRows().length===3","clear URL scope");
+  await evaluate("$('term-table').querySelectorAll('th button')[0].click()");
+  await check("$('term-table').querySelectorAll('th')[0].getAttribute('aria-sort')==='ascending'","query sortable header");
   await change("term-overlap","shared");await check("$('term-table').querySelectorAll('tbody tr').length===0","shared filter empty");
   await change("term-overlap","all");
   for(const order of ["clicks","ctr","position","pages","impressions"])await change("term-sort",order);
@@ -126,6 +138,13 @@ async function run(width,height){
   for(const key of ["impressions","ctr","position","clicks"])await change("history-metric",key);
   await change("history-scope","all");await check("historyRows().length===2&&historyRows()[0].metrics.impressions===260","all property rows including unmatched");
   await change("history-scope","page");await change("history-scope","term");
+  await change("history-scope","compare");
+  await input("history-page-input","https://example.com/products");await evaluate("$('history-page-add').click()");
+  await input("history-term-input","example product");await evaluate("$('history-term-add').click()");
+  await check("comparisonSeries.length===2&&$('history-chart').querySelectorAll('circle').length===4&&selectedHistory().length===2","multiple history series");
+  await evaluate("$('history-clear').click()");
+  await check("comparisonSeries.length===0","clear series");
+  await change("history-scope","term");
   await show("routes");
   await input("route-from","https://example.com/");await input("route-to","https://example.com/guide");
   await evaluate("$('route-run').click()");
@@ -145,6 +164,11 @@ async function run(width,height){
   await show("reports");await check("reportData().analytics.totals.impressions===570&&$('report-content').textContent.includes('Indicios')","report totals");
   await check("csvText(['x'],[['=1+1']]).includes(\"'=1+1\")","formula text safe");
   if(width===1440){
+   await evaluate("buildPrintReport()");
+   await check("$('print-report').querySelectorAll('svg').length>=4&&$('print-report').textContent.includes('Páginas con más clics')","visual report contents");
+   const pdf=await send("Page.printToPDF",{printBackground:true,preferCSSPageSize:true});
+   const bytes=Buffer.from(pdf.data,"base64");if(bytes.subarray(0,5).toString()!=="%PDF-"||bytes.length<10000)throw Error("PDF export");
+   await writeFile(join(screenshots,"analyst-report.pdf"),bytes);
    const downloads=join(root,"downloads");await mkdir(downloads);
    await send("Page.setDownloadBehavior",{behavior:"allow",downloadPath:downloads});
    await evaluate("$('report-json').click();$('report-pages').click();$('report-terms').click();$('report-history').click();$('report-audit').click()");
