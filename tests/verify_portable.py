@@ -52,7 +52,15 @@ def verify_office(directory: Path) -> None:
         if "Informe de rendimiento web" not in texts or not document.findall(".//w:tbl", wns):
             raise RuntimeError("Missing editable report content")
         pictures = [name for name in archive.namelist() if name.startswith("word/media/")]
-        if len(pictures) < 4 or len(document.findall(".//w:drawing", wns)) != len(pictures):
+        legends = {}
+        for paragraph in document.findall(".//w:p", wns):
+            color = paragraph.find(".//w:color", wns)
+            if color is not None:
+                label = "".join(n.text or "" for n in paragraph.findall(".//w:t", wns))
+                legends[color.get("{" + wns["w"] + "}val")] = label
+        if "URL: https://example.com/products" not in legends.get("087E83", "") or "Consulta: example guide" not in legends.get("3959A7", ""):
+            raise RuntimeError("Missing or incorrect Word series color legend")
+        if len(pictures) < 5 or len(document.findall(".//w:drawing", wns)) != len(pictures):
             raise RuntimeError("Missing chart images")
         for name in pictures:
             if not archive.read(name).startswith(b"\x89PNG\r\n\x1a\n"):

@@ -194,6 +194,7 @@ async function run(width,height){
    if(!report||report.analytics.totals.impressions!==570)throw Error("downloaded report");
    if(!(await readFile(join(downloads,"pages.csv"),"utf8")).includes("not-in-graph"))throw Error("downloaded unmatched URL");
    if(!(await readFile(join(downloads,"terms.csv"),"utf8")).includes("example product"))throw Error("downloaded queries");
+   await evaluate("addSeries('page','https://example.com/products');addSeries('term','example guide')");
    await evaluate("$('report-pages-xlsx').click();$('report-terms-xlsx').click();$('report-history-xlsx').click();$('report-audit-xlsx').click();$('report-docx').click()");
    const safety=await evaluate("Array.from(officeWorkbook({headers:['query','clicks'],rows:[['=1+1',3],['a & <b>',0]],contextHeaders:['property'],context:['test']}))");
    await writeFile(join(screenshots,"text-safety.xlsx"),Buffer.from(safety));

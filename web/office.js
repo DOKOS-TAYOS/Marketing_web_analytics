@@ -115,7 +115,10 @@ function officeDocument(root){
   }
   if(node.localName==="table")return wordTable([...node.rows].map(row=>[...row.cells].map(cell=>cell.textContent)));
   if(node.classList.contains("metric-grid"))return wordTable([["Métrica","Valor"],...[...node.children].map(c=>[c.children[0].textContent,c.children[1].textContent])]);
-  if(node.classList.contains("series-legend"))return [...node.children].map(c=>wordParagraph(c.textContent)).join("");
+  if(node.classList.contains("series-legend"))return [...node.children].map((c,i)=>{
+   const color=SERIES_COLORS[i%SERIES_COLORS.length].slice(1).toUpperCase();
+   return '<w:p><w:r><w:rPr><w:color w:val="'+color+'"/><w:b/></w:rPr><w:t>■</w:t></w:r><w:r><w:t xml:space="preserve"> '+xmlValue(c.textContent)+' (#'+color+')</w:t></w:r></w:p>';
+  }).join("");
   const style={h1:"Title",h2:"Heading1",h3:"Heading2"}[node.localName];
   if(style||node.localName==="p")return wordParagraph(node.textContent,style||"");
   return [...node.children].map(convert).join("");

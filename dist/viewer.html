@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-zcpd9wwAnFM4Fj5/DX5XBRdULSyVqTRzpukBR1CglLg=' 'wasm-unsafe-eval'; style-src 'sha256-xusxf6IXc7FoTZCGZNKdZdr/j4JaAkfCVpUb/PqzonY='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-UGeP2Z55rj8h1syTiGx0R5zHy0b25RbGUonIwSn4+G4=' 'wasm-unsafe-eval'; style-src 'sha256-xusxf6IXc7FoTZCGZNKdZdr/j4JaAkfCVpUb/PqzonY='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Marketing Web Analytics | Explorer</title>
 <style>
 :root{color-scheme:light;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;--ink:#19313e;--sub:#607580;--line:#dce6e8;--accent:#087e83;--light:#e6f4f3;--paper:#fff;--bg:#f4f7f7}
@@ -1034,7 +1034,10 @@ function officeDocument(root){
   }
   if(node.localName==="table")return wordTable([...node.rows].map(row=>[...row.cells].map(cell=>cell.textContent)));
   if(node.classList.contains("metric-grid"))return wordTable([["Métrica","Valor"],...[...node.children].map(c=>[c.children[0].textContent,c.children[1].textContent])]);
-  if(node.classList.contains("series-legend"))return [...node.children].map(c=>wordParagraph(c.textContent)).join("");
+  if(node.classList.contains("series-legend"))return [...node.children].map((c,i)=>{
+   const color=SERIES_COLORS[i%SERIES_COLORS.length].slice(1).toUpperCase();
+   return '<w:p><w:r><w:rPr><w:color w:val="'+color+'"/><w:b/></w:rPr><w:t>■</w:t></w:r><w:r><w:t xml:space="preserve"> '+xmlValue(c.textContent)+' (#'+color+')</w:t></w:r></w:p>';
+  }).join("");
   const style={h1:"Title",h2:"Heading1",h3:"Heading2"}[node.localName];
   if(style||node.localName==="p")return wordParagraph(node.textContent,style||"");
   return [...node.children].map(convert).join("");
