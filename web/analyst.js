@@ -10,7 +10,13 @@ function coverageText(){return analytics?analytics.property+" · "+analytics.sta
 function summary(target,items){$(target).replaceChildren(...items.map(([k,v])=>{const d=text("div",null,"summary-item");d.append(text("span",k),text("strong",v));return d;}));}
 function table(target,headers,rows,empty="No hay resultados para esta selección."){
  const root=$(target);root.replaceChildren();if(!rows.length){root.append(text("p",empty,"empty"));return;}
- const t=text("table",null,"data-table"),head=text("thead"),tr=text("tr");for(const [i,value] of headers.entries()){
+ const t=text("table",null,"data-table"),head=text("thead"),tr=text("tr");
+ // Fixed CSS pixel widths per column role; row height remains content-driven.
+ const widths={"URL":320,"Consulta":260,"Serie":340,"Fecha":112,"Cobertura":174,"Indicio":190,"Evidencia":360,"Grupo o página":320,"URL con impr.":125,"HTTP":78,"Prof.":78,"Entrantes":108,"Salientes":108,"Clics":96,"Impr.":112,"CTR":90,"Posición":104,"Observadas":112,"Errores":96,"Enlaces internos":144};
+ const columns=text("colgroup"),sizes=headers.map(h=>target==="hierarchy-table"&&h==="URL"?96:widths[h]??112);
+ for(const size of sizes){const col=text("col");col.style.width=size+"px";columns.append(col);}
+ t.style.width=sizes.reduce((a,b)=>a+b,0)+"px";t.append(columns);
+ for(const [i,value] of headers.entries()){
  const th=text("th");th.scope="col";
  const keys=target==="rank-table"?["url","http","depth","incoming","outgoing","clicks","impressions","ctr","position"]:target==="term-table"?["term","pages","clicks","impressions","ctr","position"]:null;
  if(keys){const isRank=target==="rank-table",key=keys[i],select=$(isRank?"rank-sort":"term-sort"),direction=isRank?rankDirection:termDirection,active=select.value===key,asc=direction??defaultAscending(key);

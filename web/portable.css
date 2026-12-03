@@ -41,3 +41,10 @@ main{display:grid;grid-template-columns:minmax(210px,250px) minmax(0,1fr) minmax
  #print-report svg{max-width:100%;height:auto}
  #print-report .print-chart{margin:8px 0}
 }
+
+/* Keep map outlines in screen pixels and analyst table columns independent of cell text. */
+#map .edge,#map .node,#map .map-label{vector-effect:non-scaling-stroke}
+.data-table{table-layout:fixed;min-width:0}
+.data-table td:first-child{min-width:0}
+.data-table th{white-space:normal;overflow-wrap:anywhere}
+.data-table .sort-header{white-space:normal;overflow-wrap:anywhere;max-width:100%}

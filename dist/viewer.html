@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-UGeP2Z55rj8h1syTiGx0R5zHy0b25RbGUonIwSn4+G4=' 'wasm-unsafe-eval'; style-src 'sha256-xusxf6IXc7FoTZCGZNKdZdr/j4JaAkfCVpUb/PqzonY='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-GH5dWdU3+mlXGMv6/CNACSmXNRJ9hE97VvHJh4Ls28Q=' 'wasm-unsafe-eval'; style-src 'sha256-GxsHX2P98j1GZWbk7So+K2YpD4ijWV5HCjpRGV9Ea2g='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Marketing Web Analytics | Explorer</title>
 <style>
 :root{color-scheme:light;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;--ink:#19313e;--sub:#607580;--line:#dce6e8;--accent:#087e83;--light:#e6f4f3;--paper:#fff;--bg:#f4f7f7}
@@ -46,6 +46,13 @@ main{display:grid;grid-template-columns:minmax(210px,250px) minmax(0,1fr) minmax
  #print-report svg{max-width:100%;height:auto}
  #print-report .print-chart{margin:8px 0}
 }
+
+/* Keep map outlines in screen pixels and analyst table columns independent of cell text. */
+#map .edge,#map .node,#map .map-label{vector-effect:non-scaling-stroke}
+.data-table{table-layout:fixed;min-width:0}
+.data-table td:first-child{min-width:0}
+.data-table th{white-space:normal;overflow-wrap:anywhere}
+.data-table .sort-header{white-space:normal;overflow-wrap:anywhere;max-width:100%}
 </style>
 </head>
 <body>
@@ -444,15 +451,32 @@ function sectionColors(){
  if(ranked.length>8)legend.append(text("span","+"+(ranked.length-8)+" secciones"));
  for(const n of visible){const el=nodeElements.get(n.id);if(enabled&&n.observed&&!bad(n)){el.style.fill=GROUP_COLORS[Math.floor(hash(sectionKey(n))*GROUP_COLORS.length)%GROUP_COLORS.length];el.classList.add("section-colored");}else{el.style.removeProperty("fill");el.classList.remove("section-colored");}}
 }
+// Layout coordinates stay fixed; symbol dimensions are independent of zoom.
+let mapUnit=1,symbolScale=1,geometryScale=0;
+function mapScale(bounds=view){
+ const rect=$("map").getBoundingClientRect();
+ return Math.min(rect.width/bounds[2],rect.height/bounds[3]);
+}
+function syncMapGeometry(){
+ const scale=mapScale();if(!scale||scale===geometryScale)return;
+ geometryScale=scale;mapUnit=1/scale;
+ for(const [id,el] of nodeElements){const p=coords.get(id);p.r=p.baseRadius*symbolScale*mapUnit;el.setAttribute("r",p.r);}
+ for(const [id,size] of [["arrow",7],["arrow-active",8]]){
+  const marker=$(id);marker.setAttribute("markerWidth",size*mapUnit);marker.setAttribute("markerHeight",size*mapUnit);
+  marker.setAttribute("viewBox","0 0 "+size+" "+size);
+ }
+ for(const [el,e] of edgeElements)el.setAttribute("d",edgeGeometry(e));
+ if(graph)updateMapCount();
+}
 function edgeGeometry(e){
  const a=coords.get(e.source),b=coords.get(e.target),dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
- if(e.source===e.target)return "M"+(a.x+a.r)+" "+a.y+" c42 -38 42 38 0 3";
- if(d<=a.r+b.r+8)return "";
+ if(e.source===e.target){const r=a.r,u=mapUnit;return "M"+(a.x+r)+" "+a.y+" C"+(a.x+r+42*u)+" "+(a.y-42*u)+" "+(a.x-42*u)+" "+(a.y-r-42*u)+" "+a.x+" "+(a.y-r-6*u);}
+ if(d<=a.r+b.r+8*mapUnit)return "";
  const reciprocal=outgoing.get(e.target).some(x=>x.target===e.source);
- const curve=reciprocal?Math.min(34,d*.16):0;
+ const curve=reciprocal?Math.min(34*mapUnit,d*.16):0;
  const cx=(a.x+b.x)/2-dy/d*curve,cy=(a.y+b.y)/2+dx/d*curve;
  const da=Math.hypot(cx-a.x,cy-a.y),db=Math.hypot(cx-b.x,cy-b.y);
- const x1=a.x+(cx-a.x)*a.r/da,y1=a.y+(cy-a.y)*a.r/da,x2=b.x+(cx-b.x)*(b.r+6)/db,y2=b.y+(cy-b.y)*(b.r+6)/db;
+ const x1=a.x+(cx-a.x)*a.r/da,y1=a.y+(cy-a.y)*a.r/da,x2=b.x+(cx-b.x)*(b.r+6*mapUnit)/db,y2=b.y+(cy-b.y)*(b.r+6*mapUnit)/db;
  return "M"+x1+" "+y1+" Q"+cx+" "+cy+" "+x2+" "+y2;
 }
 function updateMapCount(){const drawn=edgeElements.filter(([el])=>!!el.getAttribute("d")).length;$("graph-count").textContent=mapCountPrefix+drawn+"/"+mapCountTotal+" enlaces internos al mapa"+mapCountSuffix;}
@@ -517,29 +541,30 @@ function renderMap(items=filtered()){
   for(const [a,b] of springs){const dx=b.x-a.x,dy=b.y-a.y,d=Math.max(1,Math.hypot(dx,dy)),f=(d-(a.g===b.g?82:220))*(a.g===b.g?.014:.0018),x=dx/d*f,y=dy/d*f;a.ax+=x;a.ay+=y;b.ax-=x;b.ay-=y;}
   for(const p of points){if(p.fixed)continue;p.vx=Math.max(-18,Math.min(18,(p.vx+p.ax)*.72));p.vy=Math.max(-18,Math.min(18,(p.vy+p.ay)*.72));p.x=Math.max(-5000,Math.min(5000,p.x+p.vx));p.y=Math.max(-5000,Math.min(5000,p.y+p.vy));}
  }
- const mode=$("size").value,max=Math.max(1,...nodes.map(n=>mode==="links"?count(n):metrics.get(n.id)?.[mode]??0));for(const n of nodes)coords.get(n.id).r=radius(n,max);
+ const mode=$("size").value,max=Math.max(1,...nodes.map(n=>mode==="links"?count(n):metrics.get(n.id)?.[mode]??0));for(const n of nodes){const p=coords.get(n.id);p.baseRadius=p.r=radius(n,max);}
  $("edges").replaceChildren();$("nodes").replaceChildren();$("labels").replaceChildren();
  for(const e of edges){const el=svg("path",{d:edgeGeometry(e),class:"edge","marker-end":"url(#arrow)"});$("edges").append(el);edgeElements.push([el,e]);}
  for(const n of nodes){const p=coords.get(n.id),el=svg("circle",{cx:p.x,cy:p.y,r:p.r,class:"node"+(bad(n)?" error":!n.observed?" unknown":"")+(manualPositions.has(n.id)?" pinned":""),tabindex:0,role:"button","aria-label":n.url,"data-id":n.id});el.addEventListener("pointerenter",e=>showHover(n,e));el.addEventListener("pointermove",e=>moveHover(e));el.addEventListener("pointerleave",hideHover);el.addEventListener("focus",()=>highlight(n.id));el.addEventListener("blur",()=>highlight(selected));el.addEventListener("click",()=>{if(suppressClick===n.id){suppressClick=null;return;}hideHover();choose(n.id,true);});el.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();choose(n.id,true);}else if(e.shiftKey&&["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)){e.preventDefault();const p=coords.get(n.id),step=view[2]/50;updateNodePosition(n.id,p.x+(e.key==="ArrowRight"?step:e.key==="ArrowLeft"?-step:0),p.y+(e.key==="ArrowDown"?step:e.key==="ArrowUp"?-step:0));}});$("nodes").append(el);nodeElements.set(n.id,el);}
  mapCountPrefix=(routeActive?"Ruta mínima · ":"")+nodes.length+"/"+items.length+" páginas "+(routeActive?"de la ruta":"filtradas")+" · ";mapCountTotal=total;mapCountSuffix=(clusters?" · "+clusters.count+" comunidades":"")+(hideDownloads&&!routeActive?" · descargas ocultas":"")+(items.length>nodes.length?" · Selecciona una página para explorar su entorno":"");updateMapCount();sectionColors();
  homeView=fitBounds();
- if(!sameSet){view=[...homeView];}setView();
+ if(!sameSet){view=[...homeView];symbolScale=Math.min(1,mapScale(homeView)||1);}
+ geometryScale=0;setView();
  hovering=false;highlight(selected);
 }
 function fitBounds(){
  if(!coords.size)return [0,0,1000,800];
  const pts=[...coords.values()],rect=$("map").getBoundingClientRect(),aspect=Math.max(.5,Math.min(3,rect.width/Math.max(1,rect.height)));
- const minX=Math.min(...pts.map(p=>p.x-p.r)),maxX=Math.max(...pts.map(p=>p.x+p.r)),minY=Math.min(...pts.map(p=>p.y-p.r)),maxY=Math.max(...pts.map(p=>p.y+p.r));
+ const minX=Math.min(...pts.map(p=>p.x-p.baseRadius)),maxX=Math.max(...pts.map(p=>p.x+p.baseRadius)),minY=Math.min(...pts.map(p=>p.y-p.baseRadius)),maxY=Math.max(...pts.map(p=>p.y+p.baseRadius));
  const pad=pts.length<20?90:65;let w=Math.max(280,maxX-minX+2*pad),h=Math.max(230,maxY-minY+2*pad);
  if(w/h<aspect)w=h*aspect;else h=w/aspect;return [(minX+maxX-w)/2,(minY+maxY-h)/2,w,h];
 }
 function highlight(id){
- focusId=id;const adjacent=new Set([id]);if(id&&incoming.has(id)){for(const e of incoming.get(id))adjacent.add(e.source);for(const e of outgoing.get(id))adjacent.add(e.target);}
+ syncMapGeometry();focusId=id;const adjacent=new Set([id]);if(id&&incoming.has(id)){for(const e of incoming.get(id))adjacent.add(e.source);for(const e of outgoing.get(id))adjacent.add(e.target);}
  const active=coords.has(id);for(const [key,el] of nodeElements){el.classList.toggle("selected",key===selected);el.classList.toggle("neighbor",active&&key!==id&&adjacent.has(key));el.classList.toggle("dim",!routeMap&&active&&!adjacent.has(key));el.classList.toggle("hover-dim",hovering&&active&&!adjacent.has(key));}
  for(const [el,e] of edgeElements){const on=routeMap!==null||active&&(e.source===id||e.target===id);el.classList.toggle("active",on);el.classList.toggle("dim",active&&!on);el.classList.toggle("hover-dim",hovering&&active&&!on);el.setAttribute("marker-end",on?"url(#arrow-active)":"url(#arrow)");}
  $("labels").replaceChildren();const names=[id,...visible.filter(n=>n.id!==id&&(routeMap||visible.length<=18||adjacent.has(n.id))).sort((a,b)=>count(b)-count(a)).slice(0,visible.length<=18?18:9).map(n=>n.id)];
- const rect=$("map").getBoundingClientRect(),scale=Math.max(.1,Math.min(rect.width/view[2],rect.height/view[3])),font=Math.max(7,Math.min(22,12/scale)),boxes=[];
- for(const key of names){const p=coords.get(key);if(!p)continue;const name=label(byId.get(key)).slice(0,38),w=name.length*font*.57+4,gap=5/scale;
+ const scale=mapScale()||1,font=Math.min(22,12/scale),boxes=[];
+ for(const key of names){const p=coords.get(key);if(!p)continue;const name=label(byId.get(key)).slice(0,38),w=name.length*font*.57+4/scale,gap=5/scale;
   const options=[[p.x+p.r+gap,p.y+font*.3],[p.x-p.r-gap-w,p.y+font*.3],[p.x-w/2,p.y-p.r-gap],[p.x-w/2,p.y+p.r+gap+font]];
   for(const [x,y] of options){const b=[x,y-font,x+w,y+font*.35];if(b[0]<view[0]||b[1]<view[1]||b[2]>view[0]+view[2]||b[3]>view[1]+view[3]||boxes.some(a=>b[0]<a[2]&&b[2]>a[0]&&b[1]<a[3]&&b[3]>a[1]))continue;
    if(visible.some(n=>{if(n.id===key)return false;const v=coords.get(n.id);return v.x+v.r>b[0]&&v.x-v.r<b[2]&&v.y+v.r>b[1]&&v.y-v.r<b[3];}))continue;
@@ -551,7 +576,7 @@ function highlight(id){
 function showHover(n,event){if(drag?.moved)return;const h=$("hover"),m=metrics.get(n.id);h.replaceChildren(text("strong",label(n)),text("span",n.url),text("span","HTTP "+(n.status??"—")+" · "+count(n)+" entrantes · "+outgoing.get(n.id).length+" salientes"));if(analytics)h.append(text("span",fmt(m?.clicks)+" clics · "+fmt(m?.impressions)+" impresiones · CTR "+ctr(m?.ctr)));h.hidden=false;hovering=true;highlight(n.id);moveHover(event);}
 function moveHover(event){const h=$("hover");if(h.hidden)return;const rect=$("graph-wrap").getBoundingClientRect();h.style.left=Math.max(4,Math.min(event.clientX-rect.left+12,rect.width-h.offsetWidth-5))+"px";h.style.top=Math.max(4,Math.min(event.clientY-rect.top+12,rect.height-h.offsetHeight-5))+"px";}
 function hideHover(){$("hover").hidden=true;hovering=false;highlight(selected);}
-function setView(){ $("map").setAttribute("viewBox",view.join(" "));const percent=Math.round(100*homeView[2]/view[2]);$("zoom-slider").value=String(Math.max(25,Math.min(800,percent)));$("zoom-value").textContent=percent+"%";}
+function setView(){ $("map").setAttribute("viewBox",view.join(" "));syncMapGeometry();const percent=Math.round(100*homeView[2]/view[2]);$("zoom-slider").value=String(Math.max(25,Math.min(800,percent)));$("zoom-value").textContent=percent+"%";}
 function zoom(f,anchor=null){const [x,y,w,h]=view,n=Math.max(homeView[2]/8,Math.min(homeView[2]*4,w*f)),s=n/w,p=anchor||{x:x+w/2,y:y+h/2};view=[p.x+(x-p.x)*s,p.y+(y-p.y)*s,n,h*s];setView();highlight(focusId);}
 function installSplitter(id,side){
  const el=$(id),workspace=$("workspace"),other=()=>workspace.querySelector(side==="left"?".right":".left").getBoundingClientRect().width;
@@ -564,6 +589,7 @@ function installSplitter(id,side){
  el.addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();resize(panel()+(e.key==="ArrowRight"?16:-16)*(side==="left"?1:-1));}});
 }
 installSplitter("resize-left","left");installSplitter("resize-right","right");
+new ResizeObserver(()=>{if(graph&&!$("workspace").hidden)highlight(focusId);}).observe($("map"));
 function refresh({layout=true}={}){if(!graph)return;const items=filtered();if(!items.some(n=>n.id===selected))selected=items[0]?.id??null;renderList(items);if(layout&&!$("workspace").hidden)renderMap(items);renderInspector();}
 async function fileBytes(file,limit=MAX_FILE){if(!file||file.size<1||file.size>limit)throw Error("Archivo vacío o superior a "+(limit/1024**2)+" MiB.");return new Uint8Array(await file.arrayBuffer());}
 function query(database,sql,params=[]){const stmt=database.prepare(sql);try{stmt.bind(params);const result=[];while(stmt.step())result.push(stmt.get());return result;}finally{stmt.free();}}
@@ -656,7 +682,13 @@ function coverageText(){return analytics?analytics.property+" · "+analytics.sta
 function summary(target,items){$(target).replaceChildren(...items.map(([k,v])=>{const d=text("div",null,"summary-item");d.append(text("span",k),text("strong",v));return d;}));}
 function table(target,headers,rows,empty="No hay resultados para esta selección."){
  const root=$(target);root.replaceChildren();if(!rows.length){root.append(text("p",empty,"empty"));return;}
- const t=text("table",null,"data-table"),head=text("thead"),tr=text("tr");for(const [i,value] of headers.entries()){
+ const t=text("table",null,"data-table"),head=text("thead"),tr=text("tr");
+ // Fixed CSS pixel widths per column role; row height remains content-driven.
+ const widths={"URL":320,"Consulta":260,"Serie":340,"Fecha":112,"Cobertura":174,"Indicio":190,"Evidencia":360,"Grupo o página":320,"URL con impr.":125,"HTTP":78,"Prof.":78,"Entrantes":108,"Salientes":108,"Clics":96,"Impr.":112,"CTR":90,"Posición":104,"Observadas":112,"Errores":96,"Enlaces internos":144};
+ const columns=text("colgroup"),sizes=headers.map(h=>target==="hierarchy-table"&&h==="URL"?96:widths[h]??112);
+ for(const size of sizes){const col=text("col");col.style.width=size+"px";columns.append(col);}
+ t.style.width=sizes.reduce((a,b)=>a+b,0)+"px";t.append(columns);
+ for(const [i,value] of headers.entries()){
  const th=text("th");th.scope="col";
  const keys=target==="rank-table"?["url","http","depth","incoming","outgoing","clicks","impressions","ctr","position"]:target==="term-table"?["term","pages","clicks","impressions","ctr","position"]:null;
  if(keys){const isRank=target==="rank-table",key=keys[i],select=$(isRank?"rank-sort":"term-sort"),direction=isRank?rankDirection:termDirection,active=select.value===key,asc=direction??defaultAscending(key);
