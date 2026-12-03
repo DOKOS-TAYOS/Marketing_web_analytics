@@ -6,27 +6,42 @@ from ..server.settings import Dataset
 from datetime import date
 
 
-def summarize_categories(terms: list[dict], taxonomy: Taxonomy) -> dict:
+def summarize_categories(terms: list[dict], taxonomy: Taxonomy, *,
+                         semantic_labels: dict[str, list[str]] | None = None) -> dict:
     """Multi-label totals intentionally overlap; each raw term is counted once per label."""
     groups = {c.id: {"id": c.id, "dimension": c.dimension, "label": c.label,
-                     "term_count": 0, "clicks": 0, "impressions": 0}
+                     "term_count": 0, "clicks": 0, "impressions": 0,
+                     "previous_impressions": 0, "previous_term_count": 0}
               for c in taxonomy.categories}
     unlabeled = 0
+    semantic_count = 0
+    current_count = 0
+    valid_ids = set(groups)
     for term in terms:
         metrics = term["current"]
-        labels = taxonomy.classify(term["query"])
+        semantic = semantic_labels is not None and term["query"] in semantic_labels
+        labels = semantic_labels[term["query"]] if semantic else taxonomy.classify(term["query"])
+        if not set(labels) <= valid_ids or len(set(labels)) != len(labels):
+            raise ValueError("Invalid classification category")
         term["labels"] = list(labels)
-        if metrics is None:
-            continue
-        if not labels:
-            unlabeled += 1
+        term["label_source"] = "semantic" if semantic else "lexical"
+        if metrics is not None:
+            current_count += 1
+            semantic_count += int(semantic)
+            unlabeled += int(not labels)
         for label in labels:
             group = groups[label]
-            group["term_count"] += 1
-            group["clicks"] += metrics["clicks"]
-            group["impressions"] += metrics["impressions"]
+            if metrics is not None:
+                group["term_count"] += 1
+                group["clicks"] += metrics["clicks"]
+                group["impressions"] += metrics["impressions"]
+            if term["previous"] is not None:
+                group["previous_impressions"] += term["previous"]["impressions"]
+                group["previous_term_count"] += 1
     return {"version": taxonomy.version, "revision": taxonomy.revision,
-            "method": "exact-token-phrase-v1", "overlapping": True,
+            "method": "semantic-with-lexical-for-unprocessed-v1" if semantic_labels is not None else "exact-token-phrase-v1",
+            "overlapping": True, "semantic_current_terms": semantic_count,
+            "current_terms": current_count,
             "unclassified_current_terms": unlabeled,
             "categories": sorted(groups.values(), key=lambda c: (-c["impressions"], c["id"]))}
 
@@ -80,19 +95,28 @@ def lexical_clusters(terms: list[dict], *, max_terms: int = 2000, clusters: int 
 
 
 def report(dataset: Dataset, start: date, end: date, taxonomy: Taxonomy, *,
-           limit: int = 100, include_clusters: bool = False) -> dict:
+           limit: int = 100, include_clusters: bool = False,
+           semantic_loader=None) -> dict:
     if type(limit) is not int or not 1 <= limit <= 500:
         raise ValueError("Invalid result limit")
     result = analyze_terms(dataset, start, end)
     terms = result.pop("terms")
-    result["taxonomy"] = summarize_categories(terms, taxonomy)
+    semantic = semantic_loader([t["query"] for t in terms]) if semantic_loader else None
+    result["taxonomy"] = summarize_categories(terms, taxonomy, semantic_labels=semantic)
+    for category in result["taxonomy"]["categories"]:
+        before = category["previous_impressions"]
+        category["impression_growth"] = ((category["impressions"] - before) / before
+            if result["comparable"] and before > 0 and category["term_count"] > 0 else None)
+    # Transparent prioritization: review signals are ordered by visible impressions.
+    # The result is not a forecast or calibrated commercial probability.
     opportunities = [term for term in terms if term["signals"]]
     result.update({"total_terms": len(terms), "terms": terms[:limit],
                    "opportunity_count": len(opportunities),
                    "opportunities": opportunities[:limit],
                    "warnings": ["Visible Search Console rows, not total market demand.",
                                 "Categories overlap; do not sum them as exclusive totals.",
-                                "Signals are hypotheses for review, not commercial forecasts."]})
+                                "Signals are hypotheses for review, not commercial forecasts.",
+                                "Category changes can reflect visibility or classification coverage."]})
     if include_clusters:
         result["lexical"] = lexical_clusters(terms)
     return result

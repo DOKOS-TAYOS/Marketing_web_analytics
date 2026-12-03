@@ -26,6 +26,8 @@ class Settings:
     username: str
     password: str = field(repr=False)
     ai: AIConfig | None = None
+    taxonomy: Path | None = None
+    analysis_state: Path | None = None
 
 
 def _path(root: Path, value: object) -> Path:
@@ -44,7 +46,7 @@ def load_settings(path: Path) -> Settings:
     if len(raw) > 256 * 1024:
         raise ValueError("Server configuration too large")
     config = tomllib.loads(raw.decode("utf-8"))
-    if not {"server", "datasets"} <= set(config) <= {"server", "datasets", "ai"}:
+    if not {"server", "datasets"} <= set(config) <= {"server", "datasets", "ai", "intelligence"}:
         raise ValueError("Expected server and datasets tables")
     server = config["server"]
     if not isinstance(server, dict) or set(server) != {"data_root", "hosts", "username"}:
@@ -92,4 +94,19 @@ def load_settings(path: Path) -> Settings:
         for name in ('ai-usage.sqlite', 'ai-cache.sqlite', 'documents.sqlite', 'query-labels.sqlite'):
             if (ai.state_directory / name).resolve() in sources:
                 raise ValueError('AI state must not overwrite source datasets')
-    return Settings(tuple(datasets), tuple(hosts), username, password, ai)
+    taxonomy = analysis_state = None
+    if "intelligence" in config:
+        section = config["intelligence"]
+        if not isinstance(section, dict) or set(section) != {"taxonomy", "state_directory"}:
+            raise ValueError("Invalid intelligence configuration")
+        for key in ("taxonomy", "state_directory"):
+            if not isinstance(section[key], str) or not section[key]:
+                raise ValueError("Invalid intelligence path")
+        taxonomy = (path.resolve().parent / section["taxonomy"]).resolve(strict=True)
+        analysis_state = (path.resolve().parent / section["state_directory"]).resolve(strict=True)
+        if not taxonomy.is_file() or not analysis_state.is_dir():
+            raise ValueError("Taxonomy and private intelligence state directory must exist")
+        sources = {item.graph for item in datasets} | {item.database for item in datasets}
+        if (analysis_state / "analysis-jobs.sqlite").resolve() in sources:
+            raise ValueError("Analysis state must not overwrite source datasets")
+    return Settings(tuple(datasets), tuple(hosts), username, password, ai, taxonomy, analysis_state)

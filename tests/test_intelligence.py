@@ -61,3 +61,23 @@ class IntelligenceTests(unittest.TestCase):
         self.assertEqual(result["selected_normalized_terms"], 2)
         self.assertEqual(result["selected_raw_terms"], 3)
         self.assertEqual(sum(c["term_count"] for c in result["groups"]), 3)
+
+
+    def test_semantic_labels_replace_lexical_without_double_counting(self):
+        from marketing_web_analytics.intelligence.analysis import summarize_categories
+        from marketing_web_analytics.intelligence.taxonomy import Taxonomy, Category
+        taxonomy = Taxonomy("v1", "rev", (Category("ai", "technology", "AI", ("ai",)),
+                                         Category("energy", "sector", "Energy", ("energy",))))
+        terms = [
+            {"query": "ai", "current": {"clicks": 1, "impressions": 10},
+             "previous": {"impressions": 5}},
+            {"query": "energy", "current": {"clicks": 2, "impressions": 20},
+             "previous": None},
+        ]
+        result = summarize_categories(terms, taxonomy, semantic_labels={"ai": ["energy"]})
+        groups = {c["id"]: c for c in result["categories"]}
+        self.assertEqual(groups["ai"]["impressions"], 0)
+        self.assertEqual(groups["energy"]["impressions"], 30)
+        self.assertEqual(groups["energy"]["previous_impressions"], 5)
+        self.assertEqual(result["semantic_current_terms"], 1)
+        self.assertEqual([t["label_source"] for t in terms], ["semantic", "lexical"])

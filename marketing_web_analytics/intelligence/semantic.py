@@ -8,6 +8,7 @@ import hashlib
 import json
 import sqlite3
 from contextlib import closing
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Self
@@ -95,7 +96,8 @@ metrics, no commentary. Use at most 12 distinct category IDs per item."""
 
 def classify_terms(site_id: str, terms: list[str], taxonomy: Taxonomy,
                    engine: InferenceEngine, store: LabelStore, *,
-                   max_new: int = 120, allow_cloud: bool = False) -> dict:
+                   max_new: int = 120, allow_cloud: bool = False,
+                   checkpoint: Callable[[int, int], None] | None = None) -> dict:
     if type(max_new) is not int or not 1 <= max_new <= MAX_TERMS_PER_RUN:
         raise ValueError("Invalid classification limit")
     if engine.provider.kind == "openai" and not allow_cloud:
@@ -134,6 +136,8 @@ def classify_terms(site_id: str, terms: list[str], taxonomy: Taxonomy,
     cost = 0
     unknown_cost = False
     calls = 0
+    if checkpoint is not None:
+        checkpoint(0, len(selected))
     for start in range(0, len(selected), BATCH_SIZE):
         batch = selected[start:start+BATCH_SIZE]
         request = StructuredRequest(_INSTRUCTIONS, {"categories": categories,
@@ -156,6 +160,8 @@ def classify_terms(site_id: str, terms: list[str], taxonomy: Taxonomy,
             unknown_cost = True
         else:
             cost += result.cost_nanos
+        if checkpoint is not None:
+            checkpoint(min(start + len(batch), len(selected)), len(selected))
     return {"scope": scope, "eligible": len(eligible), "skipped": skipped,
             "reused": len(existing), "classified": len(selected),
             "remaining": len(missing)-len(selected), "model_calls": calls,

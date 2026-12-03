@@ -38,3 +38,9 @@ property = "sc-domain:example.com"
 # max_output_tokens = 512
 # timeout_seconds = 120
 # Optional MWA_LLAMA_API_KEY in the process environment.
+
+
+# Optional commercial intelligence. Create a private state directory first.
+# [intelligence]
+# taxonomy = "config.taxonomy.example.toml"
+# state_directory = "data/analysis-state"
