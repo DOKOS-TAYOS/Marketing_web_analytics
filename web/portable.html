@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__ENGINE_HASH__' 'sha256-__APP_HASH__' 'wasm-unsafe-eval'; style-src 'sha256-__CSS_HASH__'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Marketing Web Analytics | Explorer</title>
+<style>__CSS__</style>
+</head>
+<body>
+<header><div class="brand"><div class="mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M7 23 14 8 25 13 22 25 7 23 25 13" fill="none" stroke="white" stroke-width="1.5"/><g fill="white"><circle cx="7" cy="23" r="3"/><circle cx="14" cy="8" r="3"/><circle cx="25" cy="13" r="3"/><circle cx="22" cy="25" r="3"/></g></svg></div><div><h1>Marketing Web Analytics</h1><p id="site">Explorador local</p></div></div><div class="file-actions"><label class="upload primary">Abrir grafo<input id="graph-file" type="file" accept=".json,application/json"></label><label class="upload">Abrir SQLite<input id="db-file" type="file" accept=".sqlite,.sqlite3,.db"></label><button id="clear-db" disabled>Quitar datos Google</button></div></header>
+<div id="status" role="status" aria-live="polite">Abre el JSON de un rastreo. Puedes añadir después una base SQLite de Search Console.</div>
+<div class="toolbar" id="toolbar" hidden>
+<div class="stats"><div><strong id="n-observed">0</strong><span>Observadas</span></div><div><strong id="n-nodes">0</strong><span>Descubiertas</span></div><div><strong id="n-edges">0</strong><span>Enlaces</span></div><div><strong id="n-errors">0</strong><span>Errores</span></div></div>
+<div id="date-controls" hidden><label>Propiedad<select id="property"></select></label><label>Desde<input id="start" type="date"></label><label>Hasta<input id="end" type="date"></label><button id="apply" class="primary">Aplicar</button></div>
+</div>
+<main id="workspace" hidden>
+<aside class="left panel">
+<div class="panel-top"><h2>Páginas</h2><button id="reset">Restablecer</button></div>
+<label class="search">Buscar URL o título<input id="search" type="search" placeholder="p. ej. productos"></label>
+<div class="filters"><label>Estado<select id="state"><option value="all">Todos</option><option value="error">Errores</option><option value="observed">Observadas</option><option value="unknown">No observadas</option></select></label><label>Orden<select id="sort"><option value="links">Enlaces entrantes</option><option value="depth">Profundidad</option><option value="clicks">Clics</option><option value="impressions">Impresiones</option><option value="url">URL</option></select></label></div>
+<div id="page-count" class="muted"></div><div id="pages" class="page-list"></div><div class="pager"><button id="prev">Anterior</button><button id="next">Siguiente</button></div>
+</aside>
+<section class="graph panel"><div class="graph-top"><div><h2>Mapa de enlaces</h2><p id="graph-count" class="muted"></p></div><div class="graph-tools"><label>Tamaño<select id="size"><option value="links">Entrantes</option><option value="uniform">Uniforme</option><option value="clicks">Clics</option><option value="impressions">Impresiones</option></select></label><button id="fit" title="Restablecer posición y zoom">Ajustar</button><button id="zoom-in" aria-label="Acercar">+</button><button id="zoom-out" aria-label="Alejar">−</button></div></div>
+<div id="graph-wrap"><svg id="map" viewBox="0 0 1000 800" role="group" aria-label="Grafo dirigido de enlaces"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 7 3.5 0 7Z" fill="#809ca1"/></marker><marker id="arrow-active" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 8 4 0 8Z" fill="#087e83"/></marker></defs><g id="edges"></g><g id="nodes"></g><g id="labels"></g></svg><div id="hover" role="tooltip" hidden></div></div>
+<div class="graph-bottom"><div class="legend"><span><i class="dot ok"></i>Observada</span><span><i class="dot error"></i>Error</span><span><i class="dot unknown"></i>No observada</span></div><p class="muted">Arrastra el fondo para mover el mapa. Zoom con los botones o Ctrl + rueda sobre el mapa. Las flechas muestran enlaces reales.</p></div></section>
+<aside class="right panel"><div class="panel-top"><h2>Inspector</h2></div><div id="selected"></div><nav class="tabs" aria-label="Inspector"><button data-tab="detail" aria-pressed="true">Resumen</button><button data-tab="neighbors" aria-pressed="false">Enlaces</button><button data-tab="analytics" aria-pressed="false">Google</button><button data-tab="review" aria-pressed="false">Revisar</button></nav><div id="inspector" class="inspector-scroll"></div></aside>
+</main>
+<section id="welcome"><div class="welcome-inner"><h2>Explora tu sitio</h2><p>Abre el archivo JSON del rastreo para ver la estructura. Añade el SQLite generado por Marketing Web Analytics si quieres consultar clics, impresiones, consultas y posición.</p><p>Los archivos permanecen en tu equipo. No se conectará a Internet ni necesitas instalar Python.</p></div></section>
+<footer>Datos observados, no cobertura total de la web. Las métricas de Google representan filas visibles de Search Console; una métrica ausente no equivale a cero.</footer>
+<script type="application/octet-stream" id="wasm">__WASM__</script>
+<script type="text/plain" id="license">__LICENSE__</script>
+<script>__ENGINE__</script>
+<script>__APP__</script>
+</body></html>

@@ -6,6 +6,10 @@ Local-first website structure and organic search analytics for authorized websit
 
 **[Guía de usuario en español: instalación, web propia, Google Search Console e informes](docs/guia-usuario.md).** Step-by-step native workflow for beginners on Windows and Linux, including Google Cloud setup, private credential paths, recurring updates and troubleshooting. No CrawlSEO or server is needed.
 
+## Reusable portable viewer
+
+[Visor portátil: descarga y uso](docs/portable-viewer.md). The new reusable HTML accepts a local graph JSON and an application-produced SQLite database directly in the browser. Download the portable-viewer artifact from a successful main Actions run; no Python or Google authorization is required for viewing. Use `pilot-crawl --data-only` to skip generation of the older per-snapshot HTML. The previous report commands remain supported.
+
 ## Try the complete offline workflow
 
 From a repository checkout:

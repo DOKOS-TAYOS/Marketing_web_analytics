@@ -1,0 +1,34 @@
+# Visor portátil reutilizable
+
+El visor nuevo es una aplicación HTML autónoma. Se entrega como un único archivo `viewer.html`. Abre el HTML en Chrome o Edge, pulsa Abrir grafo y elige el JSON de rastreo. Opcionalmente pulsa Abrir SQLite y elige la base `analytics.sqlite` producida por el colector. Selecciona propiedad y fechas. No necesitas instalar nada, iniciar sesión en Google, ni reconstruir el HTML. Sustituye cualquiera de los dos archivos cuando actualices datos; las métricas y el grafo se recalculan localmente.
+
+## Obtener el archivo
+
+En GitHub Actions, abre una ejecución correcta de Tests de la rama main y descarga el artefacto portable-viewer. Extrae el ZIP: contiene viewer.html. Puedes conservarlo y compartirlo con quien tenga autorización para ver los datos. No publiques los datos corporativos. El SQLite contiene las consultas y propiedades almacenadas, no solo el intervalo seleccionado. Comparte únicamente un archivo que contenga información autorizada para el destinatario. No compartas el JSON de credenciales de Google. Cierra el colector antes de copiar la base. No se admiten bases arbitrarias o volcados SQL; se espera SQLite v1 producido por esta aplicación.
+
+El responsable de adquisición puede ejecutar:
+
+    marketing-web-analytics pilot-crawl --config config.toml --confirm-authorized --data-only
+
+Este modo genera únicamente el JSON, sin construir el informe HTML antiguo. La recogida Google sigue funcionando con collect-gsc --resume. Se conserva render-graph y report-bundle como exportación de informes autocontenidos con datos embebidos.
+
+## Interacción
+
+El mapa ocupa la zona central en pantallas anchas. El listado permite búsqueda por URL/título, estado y orden por enlaces entrantes, profundidad, clics o impresiones. Las páginas se seleccionan desde el listado o el mapa. Al pasar el ratón sobre una página se resaltan sus enlaces reales y se muestran título, URL, estado, grados y métricas cuando están disponibles. El inspector tiene resumen, enlaces, Google y señales de revisión. Arrastra el fondo, usa los botones de zoom o Ctrl+rueda; Ajustar vuelve al encuadre inicial. La selección también se puede realizar por teclado.
+
+El mapa utiliza una disposición de fuerzas determinista (repulsión entre nodos, atracción por enlaces reales, inicialización por prefijo de URL y centrado). No es un árbol, no supone similitud semántica y no crea enlaces inferidos. Muestra hasta 220 nodos y 2.500 enlaces internos al subconjunto, con contadores explícitos; el listado permite acceder a todas las páginas admitidas. La selección prioriza su entorno en el subconjunto cuando es necesario recomponerlo. Tamaño de nodos según el selector. El encuadre se ajusta al contenido real del mapa, con etiquetas visibles en grafos pequeños y colocación que evita solapamientos aproximados con otros nodos y etiquetas. Los nodos ajenos a la selección conservan visibilidad; el hover intensifica temporalmente el contraste. La disposición se calcula en el navegador; no se promete coste cero ni idéntica geometría al cambiar filtros. El coste de la disposición es O(iteraciones × (V²+E)) sobre el subconjunto acotado.
+
+## Datos y limitaciones
+
+El lector de SQLite utiliza sql.js 1.17.0 (MIT, licencia incluida en el HTML) y WebAssembly embebido. No usa CDN ni solicitudes de red durante la visualización. Solo abre archivos elegidos explícitamente por el usuario, en memoria, con consultas fijas parametrizadas y query_only/trusted_schema=OFF. La política CSP restringe red, scripts y objetos. El archivo original nunca se modifica. Carga únicamente bases de confianza producidas por la aplicación, no bases desconocidas. El lector funciona en el hilo del navegador con límites de 64 MiB por archivo y 100.000 observaciones para un intervalo de hasta 366 días; reduce las fechas si supera el límite. La validación de estructura en el navegador verifica alcance, referencias y profundidad BFS, pero no sustituye validate-graph para validación completa de identidad SHA-256 y miembros JSON duplicados.
+
+La asociación usa URL exacta. CTR = suma de clics / suma de impresiones; posición ponderada por impresiones. Las filas ausentes no son ceros. Se informa de días recogidos, limitados y URL sin correspondencia. El visor portátil ofrece métricas y consultas de página, enlaces y revisión básica; el informe antiguo sigue disponible para comparación temporal, consultas compartidas, exportaciones e históricos mientras se trasladan esas funciones. La validación real de Google sigue pendiente.
+
+## Construcción (solo mantenimiento)
+
+Desde la raíz del repositorio con Python y Node/npm, una vez:
+
+    npm install --prefix .portable-deps --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sql.js@1.17.0
+    python scripts/build_portable.py --sql-js .portable-deps/node_modules/sql.js --output dist/viewer.html
+
+La instalación obtiene el paquete de npm, no ejecuta sus scripts. La versión está fijada; npm verifica la integridad del paquete descargado según sus metadatos de registro. El empaquetador verifica nombre y versión y embebe la licencia, el JS, el binario WASM y los hashes CSP. El HTML se construye al cambiar el programa, no al cambiar los datos. CI genera el archivo y prueba apertura desde file://, JSON y SQLite reales sintéticos, sustitución de ficheros, hover, fechas y tres resoluciones. Las capturas son de datos ficticios. El build no se ejecuta en el equipo de marketing.

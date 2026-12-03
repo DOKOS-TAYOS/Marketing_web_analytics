@@ -3,6 +3,7 @@
 import argparse
 import logging
 import sqlite3
+import sys
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -53,11 +54,11 @@ def _pilot_config(config: Config) -> Config:
 def run_crawl(config: Config, cancellation: Event | None = None, *,
               render_report: bool = False) -> int:
     """Run the existing acquisition pipeline and retain partial snapshots."""
-    if render_report:
-        # Reject unusable output directories before issuing any request.
-        config.output_directory.mkdir(parents=True, exist_ok=True)
+    # Reject unusable output directories before issuing any request.
+    config.output_directory.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
-    with CrawlProgress(config.limits.max_pages, config.limits.max_requests) as progress:
+    with CrawlProgress(config.limits.max_pages, config.limits.max_requests,
+                       stream=sys.stderr if sys.stderr.isatty() else None) as progress:
         session = SiteSession(config, cancellation=cancellation, on_attempt=progress.request_started)
         result = crawl_pages(session, on_acquisition=progress.acquisition_finished,
                              on_phase=progress.set_phase)
@@ -69,7 +70,8 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
         result.export(graph, crawl_id)
         if render_report and result.stop_reason != "cancelled":
             export_viewer(graph, graph.with_suffix(".html"))
-            _LOG.info("Offline report written for snapshot %s", crawl_id)
+    if render_report and result.stop_reason != "cancelled":
+        _LOG.info("Offline report written for snapshot %s", crawl_id)
     total_elapsed = perf_counter() - started
     _LOG.info("Snapshot %s: %d requests, %d acquisitions, stop=%s, acquisition=%.2fs, total=%.2fs",
               crawl_id, result.requests, len(result.acquisitions), result.stop_reason,
@@ -103,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
     pilot = commands.add_parser("pilot-crawl", help="Experimental restricted authorized HTTPS pilot")
     pilot.add_argument("--config", type=Path, default=Path("config.toml"))
     pilot.add_argument("--confirm-authorized", action="store_true")
+    pilot.add_argument("--data-only", action="store_true",
+                       help="Write only graph JSON for the reusable portable viewer")
     validate = commands.add_parser("validate-graph", help="Validate a local JSON graph")
     validate.add_argument("graph", type=Path)
     viewer = commands.add_parser("render-graph", help="Generate a standalone HTML viewer")
@@ -243,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "pilot-crawl":
             if not args.confirm_authorized:
                 raise ValueError("Explicit site authorization required")
-            return run_crawl(_pilot_config(config), Event(), render_report=True)
+            return run_crawl(_pilot_config(config), Event(), render_report=not args.data_only)
         if not _LIVE_CRAWL_ENABLED:
             _LOG.error("Live crawl is disabled pending security validation")
             return 2

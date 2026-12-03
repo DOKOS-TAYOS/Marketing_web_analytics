@@ -51,3 +51,26 @@ jobs:
       - name: Verify CrawlSEO SQL export against synthetic PostgreSQL
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
         run: bash tests/verify_crawlseo_sql.sh
+
+      - name: Build reusable offline viewer
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        run: |
+          npm install --prefix .portable-deps --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sql.js@1.17.0
+          python scripts/build_portable.py --sql-js .portable-deps/node_modules/sql.js --output dist/viewer.html
+      - name: Verify reusable viewer in Chromium
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        run: python tests/verify_portable.py dist/viewer.html portable-previews
+      - name: Upload reusable offline viewer
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: portable-viewer
+          path: dist/viewer.html
+          if-no-files-found: error
+      - name: Upload synthetic viewer screenshots
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: portable-preview
+          path: portable-previews/
+          if-no-files-found: error
