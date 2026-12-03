@@ -1,6 +1,7 @@
 """Progress updates reflect acquisition results and include idle time."""
 
 import unittest
+from io import StringIO
 from threading import Event
 from unittest.mock import patch
 
@@ -42,3 +43,14 @@ class ProgressTests(unittest.TestCase):
                 with CrawlProgress(1, 2) as progress:
                     raise RuntimeError("fixture")
             self.assertFalse(progress._thread.is_alive())
+
+    def test_interactive_updates_reuse_one_line(self) -> None:
+        stream = StringIO()
+        with patch("marketing_web_analytics.progress._LOG.info") as log:
+            with CrawlProgress(10, 20, stream=stream) as progress:
+                progress.request_started()
+                progress._emit()
+            self.assertEqual(log.call_count, 1)
+        self.assertIn("1/20 requests", stream.getvalue())
+        self.assertNotIn("\n", stream.getvalue())
+        self.assertGreaterEqual(stream.getvalue().count("\r"), 3)

@@ -3,6 +3,7 @@
 import argparse
 import logging
 import sqlite3
+import sys
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -57,7 +58,8 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
         # Reject unusable output directories before issuing any request.
         config.output_directory.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
-    with CrawlProgress(config.limits.max_pages, config.limits.max_requests) as progress:
+    with CrawlProgress(config.limits.max_pages, config.limits.max_requests,
+                       stream=sys.stderr if sys.stderr.isatty() else None) as progress:
         session = SiteSession(config, cancellation=cancellation, on_attempt=progress.request_started)
         result = crawl_pages(session, on_acquisition=progress.acquisition_finished,
                              on_phase=progress.set_phase)
@@ -69,7 +71,8 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
         result.export(graph, crawl_id)
         if render_report and result.stop_reason != "cancelled":
             export_viewer(graph, graph.with_suffix(".html"))
-            _LOG.info("Offline report written for snapshot %s", crawl_id)
+    if render_report and result.stop_reason != "cancelled":
+        _LOG.info("Offline report written for snapshot %s", crawl_id)
     total_elapsed = perf_counter() - started
     _LOG.info("Snapshot %s: %d requests, %d acquisitions, stop=%s, acquisition=%.2fs, total=%.2fs",
               crawl_id, result.requests, len(result.acquisitions), result.stop_reason,
