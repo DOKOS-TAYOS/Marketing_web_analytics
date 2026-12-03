@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from .cache import InferenceCache
 from .providers import StructuredProvider, StructuredRequest, Usage
-from .usage import Rates, UsageLedger
+from .usage import BudgetExceeded, MAX_NANOS, Rates, UsageLedger
 
 
 @dataclass(frozen=True)
@@ -18,6 +18,29 @@ class InferenceResult:
     usage: Usage
     cached: bool
     cost_nanos: int | None
+
+
+@dataclass
+class RunBudget:
+    """Single sequential job's local admission limit; the durable ledger is authoritative."""
+
+    limit: int
+    committed: int = 0
+
+    def __post_init__(self) -> None:
+        if type(self.limit) is not int or not 0 <= self.limit <= MAX_NANOS:
+            raise ValueError("Invalid job budget")
+
+    def check(self, amount: int) -> None:
+        if self.committed + amount > self.limit:
+            raise BudgetExceeded("Job budget exhausted")
+
+    def hold(self, amount: int) -> None:
+        self.committed += amount
+
+    def settle(self, amount: int, actual: int | None) -> None:
+        if actual is not None:
+            self.committed += actual - amount
 
 
 @dataclass(frozen=True)
@@ -33,7 +56,8 @@ class InferenceEngine:
 
     def run(self, request: StructuredRequest, *, scope: str,
             cloud_allowed: bool = False,
-            validate: Callable[[BaseModel], None] | None = None) -> InferenceResult:
+            validate: Callable[[BaseModel], None] | None = None,
+            run_budget: RunBudget | None = None) -> InferenceResult:
         cloud = self.provider.kind == "openai"
         if cloud and (not cloud_allowed or self.ledger is None or self.rates is None):
             raise ValueError("Cloud inference requires explicit permission and budget configuration")
@@ -56,6 +80,7 @@ class InferenceEngine:
                 else:
                     return InferenceResult(value, Usage(0, 0, 0), True, 0)
         reservation = None
+        estimate = 0
         if cloud:
             assert self.ledger is not None and self.rates is not None
             # Deliberately conservative approximation: one token per serialized
@@ -63,8 +88,13 @@ class InferenceEngine:
             # Provider accounting may differ; settle actual counts when known.
             estimate = self.rates.cost(len(encoded) + 2048, self.provider.max_output_tokens)
             assert estimate is not None
-            reservation = self.ledger.reserve(max(1, estimate), monthly_limit=self.monthly_limit,
+            estimate = max(1, estimate)
+            if run_budget is not None:
+                run_budget.check(estimate)
+            reservation = self.ledger.reserve(estimate, monthly_limit=self.monthly_limit,
                                               per_call_limit=self.per_call_limit)
+            if run_budget is not None:
+                run_budget.hold(estimate)
         try:
             value, usage = self.provider.generate(self.model, request)
             value = request.schema.model_validate(value.model_dump(), strict=True)
@@ -82,6 +112,8 @@ class InferenceEngine:
             except ValueError:
                 cost = None
             self.ledger.settle(reservation, cost)
+            if run_budget is not None:
+                run_budget.settle(estimate, cost)
         if validate is not None:
             validate(value)
         if self.cache is not None:

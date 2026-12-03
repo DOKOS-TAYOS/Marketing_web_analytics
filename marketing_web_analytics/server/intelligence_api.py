@@ -25,6 +25,7 @@ class JobRequest(BaseModel):
     allow_cloud: bool = False
     clusters: bool = False
     max_new: int = 120
+    max_cost_nanos: int | None = None
 
     @model_validator(mode="after")
     def check(self) -> Self:
@@ -36,6 +37,10 @@ class JobRequest(BaseModel):
             raise ValueError("Classification requires a provider; no clustering")
         if self.kind == "classify" and self.provider == "openai" and not self.allow_cloud:
             raise ValueError("Explicit cloud permission required")
+        if self.max_cost_nanos is not None and (
+                self.kind != "classify" or self.provider != "openai"
+                or not 0 <= self.max_cost_nanos <= 10**15):
+            raise ValueError("Invalid classification cost limit")
         if self.kind == "report" and self.allow_cloud:
             raise ValueError("Reports do not call a model")
         return self
@@ -160,7 +165,7 @@ def intelligence_router(runner: JobRunner, taxonomy: Taxonomy, authenticate: Cal
                 terms = [term for term in terms if term not in reviewed]
                 return classify_terms(selected.id, terms, taxonomy, engine, labels,
                                       max_new=spec.max_new, allow_cloud=spec.allow_cloud,
-                                      checkpoint=checkpoint)
+                                      checkpoint=checkpoint, max_cost_nanos=spec.max_cost_nanos)
             finally:
                 gate.release()
 

@@ -77,3 +77,39 @@ class SemanticTests(unittest.TestCase):
                 self.assertIn("registered", result["data"]["documents"][0]["excerpt"])
                 self.assertNotIn("registered", str(generate.call_args.args[1].data))
                 self.assertEqual(generate.call_count, 1)
+
+
+    def test_job_budget_prevents_paid_call_and_preserves_partial_labels(self):
+        from marketing_web_analytics.ai.pipeline import InferenceEngine
+        from marketing_web_analytics.ai.providers import StructuredProvider, Usage
+        from marketing_web_analytics.ai.usage import UsageLedger, Rates
+        from marketing_web_analytics.intelligence.semantic import LabelStore, LabelBatch, LabelItem, classify_terms
+        from marketing_web_analytics.intelligence.taxonomy import Taxonomy, Category
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            taxonomy = Taxonomy("v1", "hash", (Category("ai", "technology", "AI", ("ai",)),))
+            provider = StructuredProvider("openai", "https://api.openai.com/v1", "synthetic")
+            ledger = UsageLedger(root / "ledger.sqlite")
+            engine = InferenceEngine(provider, "model", "revision", ledger=ledger,
+                                     rates=Rates(100, 500), monthly_limit=100_000_000,
+                                     per_call_limit=10_000_000)
+            store = LabelStore(root / "labels.sqlite")
+            terms = ["term " + str(i) for i in range(13)]
+            value = LabelBatch(items=[LabelItem(index=i, labels=["ai"]) for i in range(12)])
+            with patch.object(StructuredProvider, "generate", return_value=(value, Usage(10, 5))) as generate:
+                zero = classify_terms("demo", terms, taxonomy, engine, store,
+                                      allow_cloud=True, max_cost_nanos=0)
+                self.assertEqual(zero["stopped"], "budget_limit")
+                self.assertEqual(zero["classified"], 0)
+                generate.assert_not_called()
+                first = classify_terms("demo", terms[:12], taxonomy, engine, store,
+                                       allow_cloud=True, max_cost_nanos=10_000_000)
+                self.assertEqual(first["classified"], 12)
+                self.assertEqual(first["committed_nanos"], 3500)
+                next_run = classify_terms("demo", terms, taxonomy, engine, store,
+                                          allow_cloud=True, max_cost_nanos=0)
+                self.assertEqual(next_run["reused"], 12)
+                self.assertEqual(next_run["remaining"], 1)
+                self.assertEqual(generate.call_count, 1)
+                self.assertEqual(ledger.summary()["settled_nanos"], 3500)

@@ -9,6 +9,7 @@ function syncIntelligence(){
  $("intel-report").disabled=!ready;
  $("intel-classify").disabled=!ready||!provider||(cloud&&!$("intel-cloud").checked);
  $("intel-cloud-label").hidden=!cloud;
+ $("intel-budget-label").hidden=!cloud;
  $("intel-scope").textContent=serverCurrent?serverCurrent.label+" · "+(analytics?analytics.start+" / "+analytics.end:"Sin intervalo aplicado"):"Selecciona una web.";
  $("intel-cancel").disabled=!intelJob||!["queued","running"].includes(intelJob.state)||intelJob.cancel_requested;
  $("intel-download").disabled=!intelJob?.result;
@@ -30,6 +31,8 @@ function renderIntel(job){
  const data=job.result;
  if(data&&scope.kind==="classify"){
   root.append(text("h3","Clasificación incremental"));
+  if(data.stopped==="budget_limit")root.append(text("p","Presupuesto alcanzado: se conservan los lotes completados.","notice"));
+  if(data.budget_limit_nanos!=null)root.append(text("p","Presupuesto del trabajo: $"+(data.committed_nanos/1e9).toFixed(6)+" contabilizados o retenidos / $"+(data.budget_limit_nanos/1e9).toFixed(6),"muted"));
   intelTable(root,"intel-classification",["Indicador","Valor"],[["Términos elegibles",data.eligible],["Reutilizados",data.reused],["Clasificados",data.classified],["Pendientes",data.remaining],["Omitidos",data.skipped],["Llamadas",data.model_calls],["Coste API estimado",data.cost_nanos===null?"Desconocido":"$"+(data.cost_nanos/1e9).toFixed(6)]]);
   root.append(text("p","Genera un informe seleccionando el mismo proveedor para consultar las etiquetas guardadas.","muted"));
  }else if(data){
@@ -76,7 +79,7 @@ async function watchIntel(id){
 async function submitIntel(kind){
  const provider=$("intel-provider").value||null;
  if($(kind==="report"?"intel-report":"intel-classify").disabled)return;
- const body={kind,site_id:serverCurrent.id,start:analytics.start,end:analytics.end,provider,clusters:kind==="report"&&$("intel-clusters").checked,max_new:kind==="classify"?Number($("intel-max-new").value):120,allow_cloud:kind==="classify"&&provider==="openai"&&$("intel-cloud").checked};
+ const body={kind,site_id:serverCurrent.id,start:analytics.start,end:analytics.end,provider,clusters:kind==="report"&&$("intel-clusters").checked,max_new:kind==="classify"?Number($("intel-max-new").value):120,allow_cloud:kind==="classify"&&provider==="openai"&&$("intel-cloud").checked,max_cost_nanos:kind==="classify"&&provider==="openai"?Math.round(Number($("intel-budget").value)*1e9):null};
  intelPending=true;$("intel-cloud").checked=false;syncIntelligence();
  try{const response=await serverJSON("/api/v1/jobs",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"analysis"},body:JSON.stringify(body)});await refreshIntelJobs();$("intel-jobs").value=response.id;await watchIntel(response.id);}
  catch(e){intelStatus(serverError(e));}finally{intelPending=false;syncIntelligence();}

@@ -15,7 +15,8 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from ..ai.pipeline import InferenceEngine
+from ..ai.pipeline import InferenceEngine, RunBudget
+from ..ai.usage import BudgetExceeded
 from ..ai.privacy import check_cloud_text
 from ..ai.providers import StructuredRequest
 from .taxonomy import Taxonomy
@@ -97,11 +98,17 @@ metrics, no commentary. Use at most 12 distinct category IDs per item."""
 def classify_terms(site_id: str, terms: list[str], taxonomy: Taxonomy,
                    engine: InferenceEngine, store: LabelStore, *,
                    max_new: int = 120, allow_cloud: bool = False,
-                   checkpoint: Callable[[int, int], None] | None = None) -> dict:
+                   checkpoint: Callable[[int, int], None] | None = None,
+                   max_cost_nanos: int | None = None) -> dict:
     if type(max_new) is not int or not 1 <= max_new <= MAX_TERMS_PER_RUN:
         raise ValueError("Invalid classification limit")
     if engine.provider.kind == "openai" and not allow_cloud:
         raise ValueError("Explicit cloud permission required")
+    cloud = engine.provider.kind == "openai"
+    if max_cost_nanos is not None and not cloud:
+        raise ValueError("Job cost limit only applies to OpenAI")
+    run_budget = (RunBudget(min(engine.monthly_limit, engine.per_call_limit * 10)
+                            if max_cost_nanos is None else max_cost_nanos) if cloud else None)
     if len(terms) > 100_000 or any(not isinstance(term, str) for term in terms):
         raise ValueError("Invalid terms")
     eligible = []
@@ -136,6 +143,8 @@ def classify_terms(site_id: str, terms: list[str], taxonomy: Taxonomy,
     cost = 0
     unknown_cost = False
     calls = 0
+    classified = 0
+    stopped = None
     if checkpoint is not None:
         checkpoint(0, len(selected))
     for start in range(0, len(selected), BATCH_SIZE):
@@ -150,10 +159,16 @@ def classify_terms(site_id: str, terms: list[str], taxonomy: Taxonomy,
                     or any(not set(item.labels) <= known_ids for item in value.items)):
                 raise ValueError("Model returned invalid category identifiers or indexes")
 
-        result = engine.run(request, scope=scope, cloud_allowed=allow_cloud, validate=validate)
+        try:
+            result = engine.run(request, scope=scope, cloud_allowed=allow_cloud,
+                                validate=validate, run_budget=run_budget)
+        except BudgetExceeded:
+            stopped = "budget_limit"
+            break
         value = LabelBatch.model_validate(result.value.model_dump(), strict=True)
         labels = {batch[item.index]: sorted(item.labels) for item in value.items}
         store.put(scope, labels)
+        classified += len(batch)
         if not result.cached:
             calls += 1
         if result.cost_nanos is None:
@@ -163,6 +178,8 @@ def classify_terms(site_id: str, terms: list[str], taxonomy: Taxonomy,
         if checkpoint is not None:
             checkpoint(min(start + len(batch), len(selected)), len(selected))
     return {"scope": scope, "eligible": len(eligible), "skipped": skipped,
-            "reused": len(existing), "classified": len(selected),
-            "remaining": len(missing)-len(selected), "model_calls": calls,
+            "reused": len(existing), "classified": classified,
+            "remaining": len(missing)-classified, "model_calls": calls,
+            "stopped": stopped, "budget_limit_nanos": run_budget.limit if run_budget else None,
+            "committed_nanos": run_budget.committed if run_budget else 0,
             "cost_nanos": None if unknown_cost else cost}

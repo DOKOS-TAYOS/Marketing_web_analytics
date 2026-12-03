@@ -8,6 +8,7 @@
  <div class="analysis-controls">
  <label>Máximo de términos nuevos<input id="intel-max-new" type="number" min="1" max="1200" value="120"></label>
  <label id="intel-cloud-label" hidden><span>Transferencia a OpenAI</span><span><input id="intel-cloud" type="checkbox"> Autorizo términos y gasto</span></label>
+ <label id="intel-budget-label" hidden>Presupuesto máximo estimado (USD)<input id="intel-budget" type="number" min="0" max="1000000" step="0.01" value="0.10"></label>
  <button id="intel-classify" disabled>Clasificar términos con IA</button>
  </div>
  <p class="notice">Las categorías pueden solaparse. Las señales reflejan visibilidad orgánica, no demanda total. Selecciona hasta 250 días; se compara con el periodo anterior de igual duración.</p>
