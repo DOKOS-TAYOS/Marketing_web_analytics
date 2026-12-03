@@ -4,7 +4,8 @@ const intelLabels={visibility_growth:"Crecimiento de visibilidad",visibility_dec
 function syncIntelligence(){
  const provider=$("intel-provider").value,cloud=provider==="openai";
  const days=analytics?(Date.parse(analytics.end)-Date.parse(analytics.start))/86400000+1:0;
- const ready=!!intelConfig?.enabled&&!serverBusy&&!intelPending&&!!serverCurrent&&days>=1&&days<=250;
+ const activeJob=intelJob&&["queued","running"].includes(intelJob.state);
+ const ready=!!intelConfig?.enabled&&!serverBusy&&!intelPending&&!activeJob&&!!serverCurrent&&days>=1&&days<=250;
  $("intel-report").disabled=!ready;
  $("intel-classify").disabled=!ready||!provider||(cloud&&!$("intel-cloud").checked);
  $("intel-cloud-label").hidden=!cloud;
@@ -72,7 +73,7 @@ async function watchIntel(id){
 async function submitIntel(kind){
  const provider=$("intel-provider").value||null;
  if($(kind==="report"?"intel-report":"intel-classify").disabled)return;
- const body={kind,site_id:serverCurrent.id,start:analytics.start,end:analytics.end,provider,clusters:kind==="report"&&$("intel-clusters").checked,max_new:Number($("intel-max-new").value),allow_cloud:kind==="classify"&&provider==="openai"&&$("intel-cloud").checked};
+ const body={kind,site_id:serverCurrent.id,start:analytics.start,end:analytics.end,provider,clusters:kind==="report"&&$("intel-clusters").checked,max_new:kind==="classify"?Number($("intel-max-new").value):120,allow_cloud:kind==="classify"&&provider==="openai"&&$("intel-cloud").checked};
  intelPending=true;$("intel-cloud").checked=false;syncIntelligence();
  try{const response=await serverJSON("/api/v1/jobs",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"analysis"},body:JSON.stringify(body)});await refreshIntelJobs();$("intel-jobs").value=response.id;await watchIntel(response.id);}
  catch(e){intelStatus(serverError(e));}finally{intelPending=false;syncIntelligence();}
