@@ -1,6 +1,6 @@
 # Delivery plan
 
-Baseline: main at 1bea41f; PRs 1–11 merged and push CI passed. This plan complements roadmap.md; that checklist is the authoritative evidence of completed gates. Update both when scope or sequencing changes. Independent offline work may proceed while live acquisition remains gated. Never equate implementation with validated release readiness.
+Baseline: main at 1bea41f; PRs 1–11 merged and push CI passed. This plan complements roadmap.md; that checklist is the authoritative evidence of completed gates. Update both when scope or sequencing changes. Independent offline work remains separate from authorized live acquisition. Earlier acceptance gates are historical; see the internal operational acquisition section for the current scope. Never equate implementation with validated release readiness.
 
 | Block | Deliverables | Acceptance / dependencies |
 | --- | --- | --- |

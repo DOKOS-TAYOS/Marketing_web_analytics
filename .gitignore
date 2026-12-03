@@ -8,6 +8,9 @@ dist/*
 !dist/viewer.html
 *.egg-info/
 config.toml
+config.*.toml
+!config.*.example.toml
+!config.example.toml
 .env
 .env.*
 data/

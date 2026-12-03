@@ -7,7 +7,7 @@ The supported development deployment is a local Python 3.11+ environment with a 
 | Location | Responsibility |
 | --- | --- |
 | pyproject.toml, requirements-gsc.txt | Local installation, CLI entry point, bundled HTML template and optional Google libraries |
-| config.pilot.example.toml, config.example.toml | Restricted native pilot configuration and general schema example |
+| config.production.example.toml, config.pilot.example.toml, config.example.toml | Operational and pilot configuration profiles and general schema example |
 | marketing_web_analytics/cli.py | CLI, validation, safety gate and orchestration |
 | config.py, scope.py, network.py, transport.py, site.py | Configuration, explicit scope, pinned public connections, HTTP worker boundaries and robots-aware session |
 | robots.py, sitemap.py, discovery.py, crawl.py, html.py | Conservative crawling, frontier and resource discovery, static HTML extraction |
