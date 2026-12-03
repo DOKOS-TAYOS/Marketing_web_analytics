@@ -11,8 +11,15 @@ from ..analytics import summarize_pages
 from ..snapshot import load_snapshot
 from .settings import Dataset
 
-Group = Literal["page", "query", "day"]
-_GROUPS = {"page": "page", "query": "query", "day": "day"}
+Group = Literal["page", "query", "day", "total"]
+Sort = Literal["impressions", "clicks", "ctr", "position"]
+_GROUPS = {"page": "page", "query": "query", "day": "day", "total": "'total'"}
+_SORT = {
+    "impressions": "SUM(impressions) DESC",
+    "clicks": "SUM(clicks) DESC",
+    "ctr": "SUM(impressions)=0, 1.0*SUM(clicks)/NULLIF(SUM(impressions),0) DESC",
+    "position": "SUM(impressions)=0, SUM(position*impressions)/NULLIF(SUM(impressions),0) ASC",
+}
 
 
 def graph_data(dataset: Dataset) -> dict:
@@ -54,10 +61,10 @@ def _metric(key: str, clicks: int, impressions: int, weighted: float) -> dict:
 
 def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
               page: str | None = None, query: str | None = None,
-              limit: int = 100, offset: int = 0) -> dict:
+              limit: int = 100, offset: int = 0, sort: Sort = 'impressions') -> dict:
     """Aggregate visible page/query rows with fixed SQL and an explicit coverage window."""
     days = _range(start, end)
-    if group not in _GROUPS or type(limit) is not int or not 1 <= limit <= 500:
+    if group not in _GROUPS or sort not in _SORT or type(limit) is not int or not 1 <= limit <= 500:
         raise ValueError("Invalid grouping or limit")
     if type(offset) is not int or not 0 <= offset <= 100_000:
         raise ValueError("Invalid offset")
@@ -75,7 +82,7 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
     if query is not None:
         where += " AND query=?"
         filters.append(query)
-    order = column if group == "day" else "SUM(impressions) DESC, " + column
+    order = column if group in {"day", "total"} else _SORT[sort] + ", " + column
     with closing(sqlite3.connect(uri, uri=True, timeout=3.0)) as connection:
         connection.execute("PRAGMA trusted_schema=OFF")
         connection.execute("PRAGMA query_only=ON")
@@ -97,6 +104,7 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
     return {
         "dataset_id": dataset.id, "property": prop, "start": start.isoformat(),
         "end": end.isoformat(), "group": group, "page": page, "query": query,
+        "sort": sort if group in {"page", "query"} else None,
         "aggregation": "byPage", "dimensions": ["page", "query"],
         "search_type": "web", "data_state": "final", "requested_days": days,
         "coverage": [{"day": d, "status": status, "row_count": count}

@@ -1,4 +1,4 @@
-"""Authenticated, same-origin read-only HTTP API (first server increment)."""
+"""Authenticated same-origin analytics API with optional bounded inference."""
 
 import hmac
 import sqlite3
@@ -72,13 +72,24 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/api/v1/sites/{site_id}/metrics", dependencies=[Depends(authenticate)])
     def metrics(site_id: str, start: date, end: date,
-                group: Literal["page", "query", "day"] = "page",
+                group: Literal["page", "query", "day", "total"] = "page",
                 page: Annotated[str | None, Query(max_length=8192)] = None,
                 query: Annotated[str | None, Query(max_length=8192)] = None,
                 limit: Annotated[int, Query(ge=1, le=500)] = 100,
-                offset: Annotated[int, Query(ge=0, le=100_000)] = 0) -> dict:
+                offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+                sort: Literal["impressions", "clicks", "ctr", "position"] = "impressions") -> dict:
         return aggregate(dataset(site_id), start, end, group, page=page, query=query,
-                         limit=limit, offset=offset)
+                         limit=limit, offset=offset, sort=sort)
+
+    if settings.ai is not None:
+        from ..ai.runtime import build_engines
+        from .chat_api import chat_router
+
+        app.include_router(chat_router(build_engines(settings.ai), authenticate, dataset))
+    else:
+        @app.get("/api/v1/ai/providers", dependencies=[Depends(authenticate)])
+        def disabled_providers() -> list:
+            return []
 
     return app
 
