@@ -39,7 +39,7 @@ See [delivery plan](delivery-plan.md) for ordered blocks, dependencies and accep
 - [ ] Complete scope edge-case review.
 - [x] Implement offline configuration CLI and internal crawl orchestration with unique atomic outputs, logs and exit codes (PR #10, integrated).
 - [x] Add an explicit restricted single-host HTTPS pilot CLI, with mandatory authorization and synthetic regressions (PR #18, integrated).
-- [ ] Enable general live CLI only after authorized real pilot and review of interruption behavior.
+- [x] Enable a bounded operator-run HTTPS `crawl` profile following operator-reported functional pilot acceptance (2026-12-03); retain authorization, robots and transport safeguards. Independent security and expanded live validation remain open.
 - [x] Add synthetic full-pipeline integration tests for multiple origins, scope, robots and export (PR #10, integrated).
 - [ ] Complete security regressions and authorized controlled end-to-end smoke test only after security gates pass.
 
@@ -114,3 +114,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 ## Current baseline
 
 PRs #1 through #27 are merged and main CI passed. The analyst workspace increment expands the portable viewer with rankings, query inspection, daily history, shortest paths over the full snapshot, structural review and CSV/JSON reports. CI pending. Actual Google consent remains unverified. Cross-snapshot structural history and period comparisons remain available in the older report commands.
+
+## Operational profile (2026-12-03)
+
+The operator reports successful functional pilot validation and requests routine internal use. The bounded HTTPS CLI and configuration example enable that workflow without an unlimited mode. Pilot and Google checkpoints remain available. No raw acceptance logs, independent security certification or actual expanded-site results were provided; licensing, larger real workloads and unattended operation remain unresolved. Portable viewer improvements through PR #34 are merged; see its documentation for supported modes and limits.

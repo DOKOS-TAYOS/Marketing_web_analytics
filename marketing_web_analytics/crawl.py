@@ -1,4 +1,4 @@
-"""Internal deterministic page exploration; no live-crawl CLI is exposed."""
+"""Deterministic bounded page exploration for authorized site sessions."""
 
 from collections import deque
 from collections.abc import Callable

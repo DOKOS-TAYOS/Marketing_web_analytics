@@ -1,0 +1,28 @@
+# Copy outside Git or to an ignored config.toml. Confirm authorization for every host.
+[site]
+start_url = "https://example.com/"
+
+[scope]
+additional_hosts = []
+include_paths = []
+exclude_paths = ["/admin", "/login", "/logout", "/account", "/cart", "/checkout", "/wp-admin", "/wp-login.php"]
+exclude_query_parameters = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gclid", "fbclid"]
+
+[crawler]
+max_pages = 5000
+max_depth = 50
+max_requests = 15000
+max_response_bytes = 2097152
+max_total_response_bytes = 268435456
+max_redirects = 5
+max_duration_seconds = 21600
+max_sitemaps = 200
+max_sitemap_depth = 5
+max_discovered_urls = 20000
+max_links = 100000
+timeout_seconds = 15.0
+download_delay = 1.0
+respect_robots_txt = true
+
+[output]
+directory = "data/operational"

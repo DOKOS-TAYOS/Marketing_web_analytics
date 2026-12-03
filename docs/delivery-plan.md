@@ -56,3 +56,7 @@ Operator feedback: compact workspace improved usability but appearance remains i
 ## Analyst workspace increment
 
 Operator requests ranking by pages and queries, connectivity, shortest paths, historical charts and reports. Expand the portable viewer with separate analyst views, full-graph BFS, daily visible-result metrics, structural review signals and filtered exports. Keep the existing data contracts and local-only runtime. Distinguish organic clicks from visits and page-query impressions from unique search volume. Real Google acquisition validation remains pending.
+
+## Internal operational acquisition
+
+Following operator-reported functional acceptance on 2026-12-03, enable a separately bounded routine HTTPS profile with explicit authorization of every configured host, retaining all network safeguards and partial coverage semantics. Synthetic regressions exercise the actual CLI beyond the pilot page cap; real expanded-run security and resource behavior remain to be measured. This is internal operator-run use, not public distribution or a claim that all release gates are complete. Keep the smaller pilot for unfamiliar sites.

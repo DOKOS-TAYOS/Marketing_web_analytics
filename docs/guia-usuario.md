@@ -4,7 +4,7 @@
 
 Para analizar una web propia o autorizada, combinar su estructura con datos de Google Search Console y abrir el resultado en el navegador. No hace falta saber programar, instalar CrawlSEO, Docker, PostgreSQL ni desplegar un servidor. La aplicación se instala y ejecuta en tu ordenador; el informe HTML funciona sin Internet una vez generado.
 
-**Estado actual:** versión de desarrollo, no una publicación definitiva. El modo de rastreo real es un piloto restringido a un host HTTPS y hasta 25 páginas. Las pruebas offline, de instalación y del contrato de Google han pasado en CI; falta validar el primer rastreo y consentimiento OAuth reales.
+**Estado actual:** versión de desarrollo, no una publicación definitiva. El piloto ha sido aceptado funcionalmente por el operador. Para uso interno ordinario está disponible `crawl`, con HTTPS, autorización explícita y límites ampliados; el piloto de 25 páginas se conserva para comprobaciones iniciales. La aceptación comunicada no sustituye una auditoría de seguridad independiente ni acredita por sí sola el consentimiento OAuth real.
 
 ## 1. Instalar en el ordenador
 
@@ -230,4 +230,17 @@ $end = '2026-11-30' # confirmar datos definitivos
 
 Repite por cada propiedad autorizada con su propio archivo SQLite y fechas. Si hay días ausentes, revisa el motivo y reanuda. Los días limitados pueden seguir limitados después de reintentar; Google no garantiza devolver todas las filas. No uses BigQuery si quieres evitar servicios potencialmente facturables. No elimines la base al actualizar el visor.
 
-Para estructura, prepara un TOML por host exacto autorizado, con salida privada distinta y ejecuta check-config y pilot-crawl --data-only. El piloto conserva sus máximos de 25 páginas, 80 peticiones, 3 niveles y 120 segundos; no equivale a rastrear toda la web. El rastreo general sigue deshabilitado hasta revisar la primera ejecución autorizada. Si ya hay un export estructural compatible de CrawlSEO, existe un [importador offline](crawlseo.md) con límites documentados; tampoco garantiza cobertura total. Páginas incluye las URL que Google devuelve aunque no estén en el grafo. En el visor usa Jerarquía del sitio > Visual para desplegar ramas, y Evolución > Página y sus consultas para el histórico de una URL. Reduce el intervalo si superas los límites del visor. Las instrucciones para una adquisición completa real quedan condicionadas a la aceptación del piloto.
+Para estructura, prepara un TOML por host exacto autorizado, con salida privada distinta y ejecuta check-config y pilot-crawl --data-only. El piloto conserva sus máximos de 25 páginas, 80 peticiones, 3 niveles y 120 segundos; no equivale a rastrear toda la web. Para uso ordinario utiliza el perfil ampliado descrito en la sección 11; el piloto sigue disponible. Si ya hay un export estructural compatible de CrawlSEO, existe un [importador offline](crawlseo.md) con límites documentados; tampoco garantiza cobertura total. Páginas incluye las URL que Google devuelve aunque no estén en el grafo. En el visor usa Jerarquía del sitio > Visual para desplegar ramas, y Evolución > Página y sus consultas para el histórico de una URL. Reduce el intervalo si superas los límites del visor. El perfil ampliado permite recoger más páginas, sin garantizar una cobertura exhaustiva.
+
+## 11. Uso ordinario interno: rastreo ampliado
+
+Tras la aceptación funcional comunicada por el operador el 3 de diciembre de 2026, se habilita el perfil ampliado, sin retirar las protecciones de red. Desde el checkout actualizado, copia `config.production.example.toml` a `config.toml` solo si no existe (si existe, crea otro archivo o adapta los límites). Sustituye `start_url` por el host HTTPS autorizado y revisa las exclusiones y la salida privada. Para incluir un subdominio o alias, decláralo expresamente en `additional_hosts` solo si también está autorizado. No hay descubrimiento automático de dominios corporativos.
+
+~~~powershell
+Copy-Item config.production.example.toml config.production.toml
+$py = '.\.venv\Scripts\python.exe'
+& $py -m marketing_web_analytics check-config --config config.production.toml
+& $py -m marketing_web_analytics crawl --config config.production.toml --confirm-authorized
+~~~
+
+El comando escribe JSON con un ID único; abre el archivo y el SQLite en `dist/viewer.html`. No genera el HTML antiguo. El perfil permite hasta 5.000 adquisiciones, 15.000 peticiones HTTP, 20.000 descubrimientos, 100.000 enlaces, 256 MiB de cuerpos aceptados y seis horas cooperativas, con un segundo mínimo entre peticiones y robots obligatorio. Los límites más estrictos configurados se respetan. Si termina por límite o error, conserva el snapshot parcial, revisa `crawl.stop_reason` y la cobertura; si necesitas más, divide el alcance por sitio o prefijos autorizados. No existe reanudación de la frontera del rastreo; la reanudación de Search Console sí se mantiene. No confundas el agotamiento de la frontera con un censo. Los snapshots muy grandes pueden superar los límites del visor (64 MiB); divide el alcance en ese caso. Los comandos no se han ejecutado aquí contra ITCL; la ampliación se verifica con fixtures de CI. Para el histórico sigue la sección 10, preservando la base de datos existente.

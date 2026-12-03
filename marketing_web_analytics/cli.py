@@ -1,4 +1,4 @@
-"""Local command-line entry points; live crawling remains release-gated."""
+"""Local command-line entry points for bounded authorized acquisition."""
 
 import argparse
 import logging
@@ -29,8 +29,6 @@ from .viewer import export_viewer
 from .transport import CrawlCancelled, TransportError
 
 
-# This gate is a release decision, not a configurable safety bypass.
-_LIVE_CRAWL_ENABLED = False
 _LOG = logging.getLogger(__name__)
 
 
@@ -45,6 +43,26 @@ def _pilot_config(config: Config) -> Config:
         "max_redirects": 3, "max_duration_seconds": 120,
         "max_sitemaps": 5, "max_sitemap_depth": 2, "max_discovered_urls": 500,
         "max_links": 5000, "timeout_seconds": 10,
+    }
+    bounded = replace(limits, **{name: min(getattr(limits, name), ceiling)
+                                 for name, ceiling in ceilings.items()},
+                      download_delay=max(1.0, limits.download_delay))
+    return replace(config, limits=bounded)
+
+
+def _operational_config(config: Config) -> Config:
+    """Bound routine operator-run HTTPS crawls, without weakening site policy."""
+    if urlsplit(config.start_url).scheme != "https":
+        raise ValueError("Operational crawl requires HTTPS")
+    limits = config.limits
+    ceilings = {
+        "max_pages": 5000, "max_depth": 100, "max_requests": 15000,
+        "max_response_bytes": 4 * 1024**2,
+        "max_total_response_bytes": 256 * 1024**2,
+        "max_redirects": 5, "max_duration_seconds": 21600,
+        "max_sitemaps": 200, "max_sitemap_depth": 5,
+        "max_discovered_urls": 20000, "max_links": 100000,
+        "timeout_seconds": 20,
     }
     bounded = replace(limits, **{name: min(getattr(limits, name), ceiling)
                                  for name, ceiling in ceilings.items()},
@@ -99,10 +117,14 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
     commands = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (
         ("check-config", "Validate configuration without network or output writes"),
-        ("crawl", "Reserved until live-crawl security validation is complete"),
+        ("crawl", "Bounded authorized HTTPS site acquisition"),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("--config", type=Path, default=Path("config.toml"))
+        if name == "crawl":
+            operational = command
+            command.add_argument("--confirm-authorized", action="store_true",
+                                 help="Confirm authorization for every configured host")
     pilot = commands.add_parser("pilot-crawl", help="Experimental restricted authorized HTTPS pilot")
     pilot.add_argument("--config", type=Path, default=Path("config.toml"))
     pilot.add_argument("--confirm-authorized", action="store_true")
@@ -164,7 +186,7 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
     external.add_argument("--allow-www-alias", action="store_true")
     demo = commands.add_parser("demo", help="Generate a fresh offline synthetic example")
     demo.add_argument("--output", type=Path, required=True)
-    for command in (gsc, pilot):
+    for command in (gsc, pilot, operational):
         command.add_argument("-v", "--verbose", action="store_true",
                              help="Show safe application diagnostics (never OAuth secrets)")
         command.add_argument("--log-file", type=Path,
@@ -281,10 +303,15 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
             if not args.confirm_authorized:
                 raise ValueError("Explicit site authorization required")
             return run_crawl(_pilot_config(config), Event(), render_report=not args.data_only)
-        if not _LIVE_CRAWL_ENABLED:
-            _LOG.error("Live crawl is disabled pending security validation")
-            return 2
-        return run_crawl(config, Event())
+        if args.command == "crawl":
+            if not args.confirm_authorized:
+                raise ValueError("Explicit site authorization required")
+            config = _operational_config(config)
+            _LOG.info("Authorized crawl: up to %d pages, %d HTTP attempts, %.0fs; minimum delay %.1fs",
+                      config.limits.max_pages, config.limits.max_requests,
+                      config.limits.max_duration_seconds, config.limits.download_delay)
+            return run_crawl(config, Event())
+        return 2
     except GscError as exc:
         reason = str(exc)
         if reason not in ("authorization_failed", "authorization_timeout", "optional_dependency_missing",
