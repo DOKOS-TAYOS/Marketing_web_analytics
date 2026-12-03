@@ -19,7 +19,7 @@ from marketing_web_analytics.viewer import _hash, render_viewer
 @unittest.skipUnless(os.environ.get("MWA_REQUIRE_BROWSER") == "1",
                      "Enable with MWA_REQUIRE_BROWSER=1")
 class BrowserTests(unittest.TestCase):
-    def dump_dom(self, document: str) -> str:
+    def dump_dom(self, document: str, *, window_size: str = "1440,900") -> str:
         browser = shutil.which("google-chrome") or shutil.which("chromium")
         self.assertIsNotNone(browser, "Chromium executable required")
         with tempfile.TemporaryDirectory() as directory:
@@ -30,7 +30,7 @@ class BrowserTests(unittest.TestCase):
                  "--disable-component-update", "--no-first-run",
                  "--no-default-browser-check",
                  "--user-data-dir=" + str(Path(directory) / "profile"),
-                 "--dump-dom", path.as_uri()],
+                 "--window-size=" + window_size, "--lang=en-US", "--dump-dom", path.as_uri()],
                 capture_output=True, text=True, encoding="utf-8",
                 errors="replace", timeout=40, check=True,
             )
@@ -121,11 +121,14 @@ class BrowserTests(unittest.TestCase):
   check(e("global-map").querySelectorAll("circle").length===6,"global nodes");
   check(e("global-map").querySelectorAll('path[marker-end]').length===4,"actual edges");
   check(e("signal-list").children.length===3,"three review signals");
+  document.querySelector('[data-view="signals"]').click();
+  check(!e("signals-section").hidden&&e("explore-view").hidden,"review workspace");
   e("signal-kind").value="review_ctr";
   e("signal-kind").dispatchEvent(new Event("change"));
   check(e("signal-list").children.length===1,"signal filter");
   e("signal-list").querySelector("button").click();
   check(e("detail").textContent.includes("Title: Products"),"signal navigation");
+  check(!e("explore-view").hidden&&e("signals-section").hidden,"return to explorer");
   check(e("metrics").textContent.includes("0.86%"),"weighted demo CTR");
   check(e("global-map").querySelectorAll('circle[data-active="true"]').length===1,"graph selection");
   result.textContent="PASS";
@@ -230,3 +233,44 @@ class BrowserTests(unittest.TestCase):
               f"html_bytes={len(document.encode('utf-8'))}, graph_s={graph_time-started:.3f}, "
               f"sqlite_s={data_time-graph_time:.3f}, html_s={export_time-data_time:.3f}, "
               f"chromium_s={perf_counter()-export_time:.3f}")
+
+    def test_workspace_layout_and_navigation_at_two_viewports(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            document = create_demo(Path(directory) / "demo").read_text(encoding="utf-8")
+        script = """
+(() => {
+ const e=id=>document.getElementById(id);
+ const check=(condition,message)=>{if(!condition)throw Error(message);};
+ const result=document.createElement("p");result.id="workspace-test";
+ const view=name=>document.querySelector('[data-view="'+name+'"]');
+ const detail=name=>document.querySelector('[data-detail="'+name+'"]');
+ try {
+  check(!e("explore-view").hidden&&e("overview").hidden,"initial workspace");
+  check(document.documentElement.scrollWidth<=innerWidth+2,"no horizontal page overflow");
+  const rects=["page-panel","graph-panel","inspector"].map(id=>e(id).getBoundingClientRect());
+  if(innerWidth>=1050)check(rects.every(r=>Math.abs(r.top-rects[0].top)<3),"three aligned panels");
+  else check(rects.every(r=>r.width>0&&r.right<=innerWidth+2),"responsive panels");
+  detail("links").click();check(!e("links-panel").hidden&&e("summary-panel").hidden,"links tab");
+  detail("analytics").click();check(!e("analytics-panel").hidden&&e("links-panel").hidden,"analytics tab");
+  detail("summary").click();check(!e("summary-panel").hidden&&detail("summary").getAttribute("aria-pressed")==="true","summary reset");
+  view("coverage").click();check(!e("overview").hidden&&e("explore-view").hidden,"coverage tab");
+  e("overview-controls").querySelector("button").click();check(!e("explore-view").hidden&&e("overview").hidden,"depth filter navigation");
+  e("reset-filters").click();check(e("rows").rows.length===6,"clear filter");
+  e("search").value="no-such-page";e("search").dispatchEvent(new Event("input"));
+  check(!e("empty-pages").hidden&&e("rows").rows.length===0,"empty filter");
+  e("reset-filters").click();check(e("empty-pages").hidden&&e("rows").rows.length===6,"restore all");
+  view("shared").click();check(!e("shared-section").hidden,"shared tab");
+  view("signals").click();check(e("shared-section").hidden&&!e("signals-section").hidden,"signals tab");
+  view("explore").click();check(!e("explore-view").hidden&&e("signals-section").hidden,"return");
+  check(document.documentElement.scrollWidth<=innerWidth+2,"no overflow after navigation");
+  result.textContent="PASS";
+ }catch(error){result.textContent="FAIL: "+error.message;}
+ document.body.append(result);
+})();
+"""
+        document = document.replace("'; style-src", "' 'sha256-" + _hash(script) + "'; style-src", 1)
+        document = document.replace("</body>", "<script>" + script + "</script></body>", 1)
+        for size in ("1440,900", "1000,720", "390,844"):
+            with self.subTest(window_size=size):
+                output = self.dump_dom(document, window_size=size)
+                self.assertIn('<p id="workspace-test">PASS</p>', output[-3000:])

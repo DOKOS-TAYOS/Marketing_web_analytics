@@ -86,7 +86,7 @@ marketing-web-analytics check-config --config config.toml
 marketing-web-analytics pilot-crawl --config config.toml --confirm-authorized
 ~~~
 
-El segundo comando realiza peticiones reales. Usa la confirmación solo si tienes autorización sobre esa web. Se aplican robots.txt, las exclusiones y los límites de seguridad. No intentes eliminar estas protecciones.
+El segundo comando realiza peticiones reales. Cada 1,5 segundos verás las peticiones y adquisiciones acumuladas, las adquisiciones por segundo y los errores de adquisición. Los máximos indicados son límites configurados, no el tamaño total de la web. Al terminar se distingue el tiempo de rastreo del total con exportación. Usa la confirmación solo si tienes autorización sobre esa web. Se aplican robots.txt, las exclusiones y los límites de seguridad. No intentes eliminar estas protecciones.
 
 En data/pilot se guardarán, si el rastreo produce un snapshot:
 
@@ -156,7 +156,7 @@ Utiliza el nombre exacto del JSON obtenido en el paso 2, no el HTML. Sustituye c
 marketing-web-analytics report-bundle "data/pilot/crawl-ID.json" --output data/report-first --analytics-db "$HOME/mwa-private/analytics.sqlite" --property "sc-domain:example.com" --start 2026-11-01 --end 2026-11-07 --interactive-analytics
 ~~~
 
-Abre data/report-first/viewer.html. El directorio también contiene graph.json, pages.csv (para Excel), pages.json y manifest.json. El informe se genera localmente sin contactar de nuevo con Google. No hace falta ejecutar ningún servidor para abrirlo.
+Abre data/report-first/viewer.html. La vista Explorar reúne el listado, el grafo y el detalle de página; puedes cambiar entre resumen, enlaces y analítica en el inspector. Las oportunidades, consultas compartidas y cobertura tienen vistas propias, accesibles desde la barra superior. El directorio también contiene graph.json, pages.csv (para Excel), pages.json y manifest.json. El informe se genera localmente sin contactar de nuevo con Google. No hace falta ejecutar ningún servidor para abrirlo.
 
 --interactive-analytics incluye consultas individuales en el HTML y permite fechas, consultas compartidas, observaciones diarias y comparaciones temporales dentro del intervalo exportado. Omite esa opción para un informe con métricas agregadas y sin consultas individuales. Los informes pueden contener datos sensibles incluso sin esa opción; guárdalos de forma privada. La exportación interactiva rechaza más de 100.000 observaciones o 32 MiB de detalle serializado/escapado; si falla, reduce el intervalo o elimina la opción.
 

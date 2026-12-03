@@ -34,3 +34,5 @@ For Search Console, install the optional library, follow search-console.md, expl
 ## Scope of the first pilot
 
 Keep the native path small: static HTML, public authorized exact hosts, bounded sequential HTTP, conservative robots and sitemap behavior, local files and a standalone report. Full protocol compatibility, dynamic JavaScript crawling, force-directed large-graph layout, CrawlSEO adapter and unattended OAuth are not prerequisites for a first controlled evaluation. Unimplemented functionality is documented rather than treated as silently supported.
+
+The crawl terminal reports progress every 1.5 seconds: phase, elapsed time, acquired page attempts and HTTP request attempts against their limits, average/recent acquisition rate, and acquisition errors (transport/processing errors, not all HTTP error statuses). The denominators are maximum budgets, not a prediction of the final site size. The final log distinguishes acquisition time from total time including export. Reporting does not change request pacing, concurrency, limits or network policy.

@@ -176,7 +176,8 @@ class HttpTransport:
     """
 
     def __init__(self, policy: NetworkPolicy, limits: CrawlLimits, *,
-                 cancellation: Event | None = None) -> None:
+                 cancellation: Event | None = None,
+                 on_attempt: Callable[[], None] | None = None) -> None:
         self.policy = policy
         self.limits = limits
         self._attempts = 0
@@ -185,6 +186,7 @@ class HttpTransport:
         self._session_deadline: float | None = None
         self._delay = limits.download_delay
         self._cancellation = cancellation
+        self._on_attempt = on_attempt
         self.server_throttled = False
 
     @property
@@ -239,6 +241,8 @@ class HttpTransport:
         if self._last_start >= self._session_deadline:
             raise SessionDeadlineExceeded("HTTP session duration exceeded")
         self._attempts += 1
+        if self._on_attempt is not None:
+            self._on_attempt()
         return min(self._last_start + self.limits.timeout_seconds, self._session_deadline)
 
     def _get_once(
