@@ -195,8 +195,9 @@ async function run(width,height){
    if(!(await readFile(join(downloads,"pages.csv"),"utf8")).includes("not-in-graph"))throw Error("downloaded unmatched URL");
    if(!(await readFile(join(downloads,"terms.csv"),"utf8")).includes("example product"))throw Error("downloaded queries");
    await evaluate("$('report-pages-xlsx').click();$('report-terms-xlsx').click();$('report-history-xlsx').click();$('report-audit-xlsx').click();$('report-docx').click()");
-   await evaluate("download('text-safety.xlsx',officeWorkbook({headers:['query','clicks'],rows:[['=1+1',3],['a & <b>',0]],contextHeaders:['property'],context:['test']}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')");
-   for(const name of ["pages.xlsx","terms.xlsx","history.xlsx","audit.xlsx","seo-report.docx","text-safety.xlsx"]){
+   const safety=await evaluate("Array.from(officeWorkbook({headers:['query','clicks'],rows:[['=1+1',3],['a & <b>',0]],contextHeaders:['property'],context:['test']}))");
+   await writeFile(join(screenshots,"text-safety.xlsx"),Buffer.from(safety));
+   for(const name of ["pages.xlsx","terms.xlsx","history.xlsx","audit.xlsx","seo-report.docx"]){
     let data=null;for(let i=0;i<100;i++){try{data=await readFile(join(downloads,name));break;}catch{await sleep(50);}}
     if(!data||data.subarray(0,4).toString("hex")!=="504b0304")throw Error("Office download: "+name);
     await writeFile(join(screenshots,name),data);
