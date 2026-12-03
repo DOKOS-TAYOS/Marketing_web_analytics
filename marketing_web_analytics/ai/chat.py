@@ -5,6 +5,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from ..intelligence.documents import DocumentStore
 from ..server.data import aggregate, graph_data
 from ..server.settings import Dataset
 from .pipeline import InferenceEngine
@@ -13,7 +14,7 @@ from .providers import StructuredRequest
 
 MAX_QUESTION = 1500
 MAX_CHAT_BODY = 16 * 1024
-PROMPT_VERSION = "chat-plan-v1"
+PROMPT_VERSION = "chat-plan-v2"
 
 
 class ChatRequest(BaseModel):
@@ -40,7 +41,7 @@ class ChatPlan(BaseModel):
     """All fields are required for strict OpenAI schema compatibility."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    operation: Literal["metrics", "compare_previous", "graph_overview", "unsupported"]
+    operation: Literal["metrics", "compare_previous", "graph_overview", "search_content", "unsupported"]
     group: Literal["page", "query", "day", "total"]
     sort: Literal["clicks", "impressions", "ctr", "position"]
     page: str | None
@@ -58,6 +59,9 @@ class ChatPlan(BaseModel):
         if self.operation in {"graph_overview", "unsupported"} and (
                 self.page is not None or self.query is not None):
             raise ValueError("Unexpected filter for operation")
+        if self.operation == "search_content" and (self.page is not None or self.query is None
+                                                   or len(self.query) > 200):
+            raise ValueError("Content search requires a literal term")
         if self.operation == "compare_previous" and self.group != "total":
             raise ValueError("Comparison only supports totals")
         return self
@@ -75,7 +79,7 @@ filters only when explicitly supplied verbatim in the question, otherwise null.
 Use compare_previous only for comparison with the immediately preceding
 equal-duration interval; group total. Use graph_overview for graph totals
 and counts of known linked pages and errors, not for individual page lookup.
-Use unsupported for other dates, unavailable capabilities, general web questions,
+Use search_content for literal search of stored page text, query=the exact search\nphrase supplied in the question, page=null. This never fetches new pages.\nUse unsupported for other dates, unavailable capabilities, general web questions,
 ambiguous filters, requests for writing or changes, and questions not answerable
 using these operations. For unsupported use group total, null filters, limit 1.
 Never invent identifiers, numeric metrics, or facts."""
@@ -132,7 +136,7 @@ def _compare(dataset: Dataset, request: ChatRequest, plan: ChatPlan) -> dict:
             "comparable_coverage": complete}
 
 
-def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine) -> dict:
+def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,\n           documents: DocumentStore | None = None) -> dict:
     if request.site_id != dataset.id or request.provider != engine.provider.kind:
         raise ValueError("Inconsistent chat scope")
     if request.provider == "openai":
@@ -172,6 +176,20 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine) -> d
                          "error_pages": sum(bool(n.get("error")) or (n.get("status") or 0) >= 400
                                             for n in graph["nodes"])},
                 "warnings": ["El grafo es una observación histórica; las fechas de Google no lo filtran."]}
+    if plan.operation == "search_content":
+        if documents is None:
+            return {**result, "answer": "No hay almacenamiento documental disponible.",
+                    "data": None, "warnings": []}
+        graph = graph_data(dataset)
+        registered = {node["url"] for node in graph["nodes"]}
+        assert plan.query is not None
+        matches = documents.search(dataset.id, graph["crawl_id"], plan.query, limit=plan.limit)
+        matches = [item for item in matches if item["url"] in registered]
+        return {**result, "answer": "Coincidencias literales en documentos almacenados.",
+                "data": {"documents": matches, "crawl_id": graph["crawl_id"],
+                         "term": plan.query},
+                "warnings": ["Solo se busca en páginas recuperadas previamente; "
+                             "no se consulta Internet ni se envían documentos al modelo."]}
     if dataset.database is None:
         return {**result, "answer": "Esta web no dispone de datos de Search Console.",
                 "data": None, "warnings": []}

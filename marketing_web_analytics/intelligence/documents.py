@@ -3,6 +3,7 @@
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from time import monotonic
 
 from .content import Document, MAX_TEXT
 
@@ -51,6 +52,8 @@ class DocumentStore:
         if not isinstance(term, str) or not 1 <= len(term.strip()) <= 200 or not 1 <= limit <= 50:
             raise ValueError("Invalid content search")
         with closing(self._connect()) as db:
+            deadline = monotonic() + 10
+            db.set_progress_handler(lambda: int(monotonic() >= deadline), 10_000)
             rows = db.execute(
                 "SELECT url,fetched_at,content_hash,truncated,extractor,substr(text,"
                 "MAX(1,instr(lower(text),lower(?))-120),400) FROM document "

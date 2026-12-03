@@ -100,6 +100,9 @@ function renderChat(question,result){
   const id="chat-table-"+(++chatCounter),target=text("div",null,"analysis-table");target.id=id;root.append(target);$("chat-results").append(root);
   table(id,["Periodo","Clics","Impr.","CTR","Posición"],[data.previous,data.current].map(row=>[row.start+" / "+row.end,...metricCells(row)]));
   root.append(text("p",data.comparable_coverage?"Cobertura comparable. Diferencias: "+JSON.stringify(data.delta):"Cobertura no comparable; diferencias omitidas.","muted"));
+ }else if(data?.documents){
+  if(!data.documents.length)root.append(text("p","No hay coincidencias en las páginas almacenadas.","muted"));
+  for(const item of data.documents){const block=text("div",null,"notice");block.append(text("strong",item.url),text("p",item.excerpt),text("small",item.fetched_at+" · SHA-256 "+item.content_hash+(item.truncated?" · Texto truncado":"")));root.append(block);}
  }else if(data){root.append(text("pre",JSON.stringify(data,null,2)));}
  for(const warning of result.warnings||[])root.append(text("p",warning,"notice"));
  root.append(text("p",result.provider+" · "+result.model+" · "+(result.cached?"Caché":result.cost_nanos===null?"Coste desconocido":"Coste API estimado $"+(result.cost_nanos/1e9).toFixed(6)),"muted"));

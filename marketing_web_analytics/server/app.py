@@ -97,7 +97,11 @@ def create_app(settings: Settings) -> FastAPI:
         from ..ai.runtime import build_engines
         from .chat_api import chat_router
 
-        app.include_router(chat_router(build_engines(settings.ai), authenticate, dataset))
+        from ..ai.config import private_database
+        from ..intelligence.documents import DocumentStore
+
+        documents = DocumentStore(private_database(settings.ai.state_directory, 'documents.sqlite'))
+        app.include_router(chat_router(build_engines(settings.ai), authenticate, dataset, documents))
     else:
         @app.get("/api/v1/ai/providers", dependencies=[Depends(authenticate)])
         def disabled_providers() -> list:

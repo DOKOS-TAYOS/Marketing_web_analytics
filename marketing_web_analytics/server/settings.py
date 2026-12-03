@@ -89,7 +89,7 @@ def load_settings(path: Path) -> Settings:
     ai = load_ai_config(config['ai'], path.resolve().parent) if 'ai' in config else None
     if ai is not None:
         sources = {item.graph for item in datasets} | {item.database for item in datasets}
-        for name in ('ai-usage.sqlite', 'ai-cache.sqlite', 'documents.sqlite'):
+        for name in ('ai-usage.sqlite', 'ai-cache.sqlite', 'documents.sqlite', 'query-labels.sqlite'):
             if (ai.state_directory / name).resolve() in sources:
                 raise ValueError('AI state must not overwrite source datasets')
     return Settings(tuple(datasets), tuple(hosts), username, password, ai)
