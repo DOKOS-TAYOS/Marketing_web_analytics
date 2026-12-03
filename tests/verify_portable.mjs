@@ -125,6 +125,8 @@ async function run(width,height){
   await check("hierarchyPrefix.length===0","return to hierarchy root");
   await evaluate("$('hierarchy-visual-mode').click()");
   await check("!$('hierarchy-visual').hidden&&$('hierarchy-map').hidden&&$('sitemap-tree').querySelectorAll('.sitemap-card').length===7","visual sitemap initially shows host and direct children");
+  await check("new Set([...$('sitemap-tree').querySelectorAll('.sitemap-root > li > .sitemap-children > li > .sitemap-card')].map(b=>b.style.getPropertyValue('--card-color'))).size>1","distinct branch colors");
+  await check("document.documentElement.scrollWidth<=innerWidth+2","visual sitemap scrolls internally");
   await evaluate("[...$('sitemap-tree').querySelectorAll('.sitemap-card')].find(b=>b.textContent.includes('products')).click()");
   await check("$('sitemap-tree').querySelectorAll('.sitemap-card').length===8&&$('sitemap-tree').querySelectorAll('.sitemap-children').length===2","expand only selected branch");
   await evaluate("[...$('sitemap-tree').querySelectorAll('.sitemap-card')].find(b=>b.textContent.includes('products')).focus()");
@@ -133,6 +135,11 @@ async function run(width,height){
   await check("$('sitemap-tree').querySelectorAll('.sitemap-card').length===1","collapse descendants");
   await evaluate("$('sitemap-larger').click()");
   await check("$('sitemap-zoom').textContent==='110%'","visual card size control");
+  await evaluate("(()=>{const root=$('sitemap-tree'),list=text('ul',null,'sitemap-root'),g={label:'Test',parts:[],pages:220,observed:220,errors:0,metricPages:0};root.replaceChildren(list);list.append(sitemapCard(g,'#315ba9',Array.from({length:220},(_,i)=>({label:'Page '+i,leaf:true,pages:1,observed:1,errors:0,metricPages:0})),true));list.querySelector('.sitemap-card').click();})()");
+  await check("$('sitemap-tree').querySelectorAll('.sitemap-card').length===11","branch initially bounded to ten children");
+  await evaluate("for(let i=0;i<25;i++)$('sitemap-tree').querySelector('.sitemap-more button')?.click()");
+  await check("$('sitemap-tree').querySelectorAll('.sitemap-card').length===180&&$('sitemap-tree').querySelector('.sitemap-more')!==null","global card limit and remaining children");
+  await evaluate("$('sitemap-collapse').click();$('sitemap-reset-size').click()");
   await evaluate("$('hierarchy-list-mode').click()");
   await check("!$('hierarchy-map').hidden&&$('hierarchy-visual').hidden","return to outline");
   await check("document.querySelectorAll('.context-help').length>=8&&document.querySelector('.help-button').getAttribute('aria-describedby')!==null","contextual accessible help");

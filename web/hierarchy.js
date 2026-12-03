@@ -85,7 +85,7 @@ function sitemapDetails(g){
  else parts.push("Sin filas visibles de Google para este grupo");
  return parts.join(" · ");
 }
-function sitemapCard(g,color,initialGroups=null){
+function sitemapCard(g,color,initialGroups=null,rootCard=false){
  const node=text("li",null,"sitemap-node"),button=text("button",null,"sitemap-card");
  button.type="button";button.style.setProperty("--card-color",color);button.dataset.kind=g.leaf?"page":"branch";
  const label=text("strong",g.leaf?(byId.get(g.id)?.title||g.label):g.label,"sitemap-label");
@@ -107,7 +107,7 @@ function sitemapCard(g,color,initialGroups=null){
   function appendBatch(){
    more.remove();
    const remaining=SITEMAP_LIMIT-sitemapCount(),count=Math.min(SITEMAP_BATCH,Math.max(0,remaining),groups.length-offset);
-   for(const [i,child] of groups.slice(offset,offset+count).entries())children.append(sitemapCard(child,g.parts?.length?color:SITEMAP_COLORS[(offset+i)%SITEMAP_COLORS.length]));
+   for(const [i,child] of groups.slice(offset,offset+count).entries())children.append(sitemapCard(child,rootCard?SITEMAP_COLORS[(offset+i+1)%SITEMAP_COLORS.length]:color));
    offset+=count;
    if(offset<groups.length){next.textContent="Mostrar "+Math.min(SITEMAP_BATCH,groups.length-offset)+" más · "+fmt(groups.length-offset)+" pendientes";next.title="Si se alcanza el límite de tarjetas, contrae otras ramas o entra en una sección desde la tabla.";children.append(more);}
    if(!count&&offset<groups.length)$("sitemap-info").textContent="Límite de tarjetas alcanzado. Contrae otra rama para seguir desplegando.";
@@ -125,7 +125,7 @@ function renderVisualSitemap(data){
  const list=text("ul",null,"sitemap-root");
  const single=!hierarchyPrefix.length&&groups.length===1&&!groups[0].leaf;
  const g=single?groups[0]:{label:hierarchyPrefix.at(-1)||"Sitio",parts:hierarchyPrefix.slice(),leaf:false,pages:data.pages,observed:groups.reduce((a,b)=>a+b.observed,0),errors:groups.reduce((a,b)=>a+b.errors,0),metricPages:groups.reduce((a,b)=>a+b.metricPages,0),clicks:groups.reduce((a,b)=>a+b.clicks,0),impressions:groups.reduce((a,b)=>a+b.impressions,0)};
- list.append(sitemapCard(g,SITEMAP_COLORS[0],single?null:groups));root.append(list);
+ list.append(sitemapCard(g,SITEMAP_COLORS[0],single?null:groups,true));root.append(list);
  root.querySelector(".sitemap-card").click();sitemapCount();
 }
 for(const [id,mode] of [["hierarchy-list-mode","list"],["hierarchy-visual-mode","visual"]])$(id).addEventListener("click",()=>{hierarchyMode=mode;renderHierarchy();});
@@ -151,6 +151,7 @@ for(const heading of document.querySelectorAll(".analysis-heading > div:first-ch
 }
 const mapHelp=document.querySelector(".graph-bottom > p.muted");
 if(mapHelp)mapHelp.replaceWith(contextualHelp(mapHelp.textContent,"Ayuda del mapa de enlaces"));
+for(const id of ["history-breakdown","history-compare"]){const section=$(id),p=section.querySelector("p.muted");if(p){const label=text("span","Ayuda de series","muted");label.append(contextualHelp(p.textContent,"Ayuda de series de evolución"));p.replaceWith(label);}}
 for(const [id,message] of Object.entries({
  size:"Tamaño relativo según enlaces entrantes o métricas de Google. No cambia con el zoom.",
  "node-color":"Color por prefijo de URL o estado HTTP, no similitud semántica.",
@@ -166,5 +167,5 @@ for(const [id,message] of Object.entries({
  "report-docx":"Documento Word editable con tablas y gráficas PNG.",
  "sitemap-smaller":"Reduce las tarjetas del mapa visual, sin cambiar el contenido.",
  "sitemap-larger":"Aumenta las tarjetas del mapa visual, sin cambiar el contenido."
-})){const el=$(id);if(el){el.title=message;const label=el.closest("label");if(label)label.append(contextualHelp(message,"Ayuda de "+label.textContent.trim().slice(0,80)));}}
+})){const el=$(id);if(el){el.title=message;el.setAttribute("aria-description",message);const label=el.closest("label");if(label)label.title=message;}}
 document.addEventListener("click",e=>{for(const b of document.querySelectorAll(".help-button[aria-expanded=true]"))if(!b.parentElement.contains(e.target))b.setAttribute("aria-expanded","false");});

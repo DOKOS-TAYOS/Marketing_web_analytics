@@ -82,5 +82,5 @@ header{padding:7px 14px;gap:8px}.brand{gap:7px;min-width:190px}.mark{width:28px;
 .context-help:hover .help-content,.context-help:focus-within .help-content,.context-help .help-button[aria-expanded=true]+.help-content{display:block}
 .graph-bottom .context-help .help-content{top:auto;bottom:calc(100% + 5px)}
 .analysis-heading h2{display:flex;align-items:center;gap:4px}.analysis-heading .export-actions{margin:0}.analysis-heading{margin-bottom:8px}
-label>.context-help{margin-left:4px}.analysis-controls label>.context-help{display:inline-flex}
+
 @media print{.context-help{display:none!important}}
