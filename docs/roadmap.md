@@ -54,7 +54,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Implement paginated search, selection, filters, page details and bounded directed neighborhood (PR #11, integrated).
 - [x] Add bounded global depth distribution and filter navigation (PR #12, integrated).
 - [x] Add bounded global directed graph sample with real edges and explicit truncation (PR #16, integrated).
-- [x] Add filtered paginated global graph navigation and metric sizing (current PR; CI pending).
+- [x] Add filtered paginated global graph navigation and metric sizing (PR #19, integrated).
 - [ ] Evaluate simultaneous large-graph layout only if the pilot demonstrates a need.
 - [x] Implement initial ES/EN interface, inert data embedding and render caps (PR #11, integrated).
 - [ ] Broader accessibility review and larger-data performance validation.
@@ -66,7 +66,8 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [ ] Validate real consent, property authorization and secure unattended credential policy.
 - [x] Implement injectable daily final web page/query collector with bounded pagination and coverage (PR #12, integrated).
 - [x] Implement bounded sequential date-range collection, daily checkpoints and stop-on-quota policy (PR #15, integrated).
-- [ ] Validate live collection; evaluate quota-aware retry and scheduled incremental refresh.
+- [x] Add offline checkpoint planning and resumable collection of missing/capped dates (current PR; CI pending).
+- [ ] Validate live collection; evaluate quota-aware retry and unattended scheduling.
 - [x] Implement SQLite v1 daily atomic replacement and missing-vs-zero semantics (PR #12, integrated).
 - [x] Preserve property and fixed aggregation provenance; exact raw URL joins and synthetic API/DB tests (PR #12, integrated).
 - [ ] Validate live collection and property selection.
@@ -77,7 +78,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Add opt-in bounded interactive date filtering, query drilldown, daily observations and unmatched coverage (PR #14, integrated).
 - [x] Compute query-visible page CTR and impression-weighted position in local store (PR #12, integrated).
 - [x] Expose selected-page query-visible metrics, coverage and missing data in viewer (PR #12, integrated).
-- [x] Add equal-length period comparison and shared-query inspection with coverage and missing-data safeguards (current PR; CI pending).
+- [x] Add equal-length period comparison and shared-query inspection with coverage and missing-data safeguards (PR #19, integrated).
 - [ ] Validate larger datasets and pilot usefulness.
 
 ## Phase 5: explainable opportunities
@@ -93,7 +94,8 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [ ] Keep optional adapter isolated; native path must not require Docker or external services.
 
 ## Phase 7: automation and distribution
-- [ ] Local weekly refresh, safe scheduling and incremental collection with explicit configuration.
+- [x] Document operator-run weekly incremental refresh with explicit historical dates and existing report export (current PR; CI pending).
+- [ ] Unattended scheduler/credential policy and retention.
 - [x] Add local development package, CLI entry point, bundled template and installed-package smoke checks (PR #17, integrated).
 - [ ] Distribution, upgrade, retention and credential hygiene.
 - [ ] Validate Windows/Linux x64; evaluate Linux ARM64 separately before claiming support.
@@ -105,4 +107,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #18 are merged; push CI on main passed. The current increment extends offline exploration and comparative SEO analysis; CI pending. Actual authorized website and Search Console pilots remain outstanding.
+PRs #1 through #19 are merged; PR #19 passed matrix CI, Chromium, installation and optional library checks. Current increment implements incremental Search Console checkpoint planning and resume; CI pending. Actual authorized website and Search Console pilots remain outstanding.
