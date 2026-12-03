@@ -80,7 +80,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [x] Compute query-visible page CTR and impression-weighted position in local store (PR #12, integrated).
 - [x] Expose selected-page query-visible metrics, coverage and missing data in viewer (PR #12, integrated).
 - [x] Add equal-length period comparison and shared-query inspection with coverage and missing-data safeguards (PR #19, integrated).
-- [x] Add representative 2,000-node/10,000-edge/14,000-row Chromium scale regression and timing output (current PR; CI pending).
+- [x] Add representative 2,000-node/10,000-edge/14,000-row Chromium scale regression and timing output (PR #23, integrated).
 - [ ] Validate larger datasets, constrained target platforms and pilot usefulness.
 
 ## Phase 5: explainable opportunities
@@ -99,10 +99,11 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 ## Phase 7: automation and distribution
 - [x] Document operator-run weekly incremental refresh with explicit historical dates and existing report export (PR #20, integrated).
 - [x] Add historical graph comparison with source/scope checks and explicit missing-snapshot semantics (PR #22, integrated).
-- [x] Add coherent local report bundle generation, completion manifest and artifact verification (current PR; CI pending).
+- [x] Add coherent local report bundle generation, completion manifest and artifact verification (PR #23, integrated).
 - [ ] Unattended scheduler/credential policy and retention.
 - [x] Add local development package, CLI entry point, bundled template and installed-package smoke checks (PR #17, integrated).
-- [ ] Distribution, upgrade, retention and credential hygiene.
+- [x] Document beginner-native setup, Google Cloud configuration, private credential paths, upgrades and report workflow (documentation PR; CI pending).
+- [ ] Distribution, unattended retention and validated real deployment.
 - [ ] Validate Windows/Linux x64; evaluate Linux ARM64 separately before claiming support.
 
 ## Phase 8: consolidation
@@ -112,4 +113,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #22 are merged; PR #22 passed all CI jobs including Chromium, synthetic PostgreSQL and installation. Current increment assembles complete offline report directories and adds representative scale measurements; CI pending. Actual authorized acquisition and real deployment remain outstanding.
+PRs #1 through #23 are merged; push CI on main passed. The PR #23 scale fixture passed with 2,000 nodes, 10,000 edges and 14,000 observations (3,572,650-byte HTML; graph 0.173 s, SQLite 0.322 s, export 0.114 s, Chromium 1.053 s on one Linux CI runner). The documentation increment adds the Spanish user guide and maintenance map, without changing application behavior. Actual authorized website, Search Console consent/property access and CrawlSEO deployment validation remain outstanding.

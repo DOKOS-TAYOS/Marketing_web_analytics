@@ -2,6 +2,10 @@
 
 Local-first website structure and organic search analytics for authorized websites. Python 3.11+; no Docker, database server or hosted service required.
 
+## Start here
+
+**[Guía de usuario en español: instalación, web propia, Google Search Console e informes](docs/guia-usuario.md).** Step-by-step native workflow for beginners on Windows and Linux, including Google Cloud setup, private credential paths, recurring updates and troubleshooting. No CrawlSEO or server is needed.
+
 ## Try the complete offline workflow
 
 From a repository checkout:
@@ -34,6 +38,8 @@ python -m marketing_web_analytics check-config --config config.example.toml
 Only crawl websites you are authorized to analyze. Never publish collected corporate data, credentials or OAuth tokens.
 
 ## Maintenance
+
+See [local deployment and maintenance](docs/maintenance.md) for the repository map, installation/update procedure, tests and operational limitations.
 
 ```sh
 python -m unittest discover -s tests -v
