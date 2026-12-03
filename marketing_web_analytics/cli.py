@@ -15,7 +15,8 @@ from uuid import uuid4
 from .analytics import summarize_pages
 from .bundle import create_bundle, verify_bundle
 from .gsc_oauth import open_google_query
-from .gsc_runner import collect_range, plan_range, validate_range
+from .gsc_runner import GscError, collect_range, plan_range, validate_range
+from .gsc_process import run_worker
 from .config import Config, load_config
 from .crawl import crawl_pages
 from .progress import CrawlProgress
@@ -93,7 +94,7 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
     return 0 if result.stop_reason == "frontier_exhausted" and not incomplete else 1
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> int:
     parser = argparse.ArgumentParser(description="Local-first website structure analytics")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (
@@ -163,9 +164,26 @@ def main(argv: list[str] | None = None) -> int:
     external.add_argument("--allow-www-alias", action="store_true")
     demo = commands.add_parser("demo", help="Generate a fresh offline synthetic example")
     demo.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args(argv)
+    for command in (gsc, pilot):
+        command.add_argument("-v", "--verbose", action="store_true",
+                             help="Show safe application diagnostics (never OAuth secrets)")
+        command.add_argument("--log-file", type=Path,
+                             help="Write diagnostics to a new local file; never overwrite")
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    args = parser.parse_args(arguments)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    app_log = logging.getLogger("marketing_web_analytics")
+    previous_level = app_log.level
+    handler = None
     try:
+        if getattr(args, "verbose", False):
+            app_log.setLevel(logging.DEBUG)
+        if getattr(args, "log_file", None) is not None and (
+            args.command != "collect-gsc" or _collection_worker
+        ):
+            handler = logging.FileHandler(args.log_file, mode="x", encoding="utf-8")
+            handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+            app_log.addHandler(handler)
         if args.command == "import-crawlseo":
             import_file(args.bundle, args.output, allow_www_alias=args.allow_www_alias)
             _LOG.info("CrawlSEO structural snapshot imported; no network access performed")
@@ -188,12 +206,23 @@ def main(argv: list[str] | None = None) -> int:
             if (args.database.resolve() == args.client_secrets.resolve()
                     or not args.database.parent.is_dir()):
                 raise ValueError("Invalid database destination")
+            if not _collection_worker:
+                # Preserve the no-network fast path for an already collected range.
+                if args.resume and args.log_file is None:
+                    plan = plan_range(args.database, args.property, args.start, args.end)
+                    if all(status == "visible_exhausted" for _, status in plan):
+                        _LOG.info("Collection: %d/%d days reused; no authentication or requests", len(plan), len(plan))
+                        return 0
+                return run_worker(arguments)
+            _LOG.info("Collection requested: %d days, budget %d requests",
+                      (args.end - args.start).days + 1, args.max_requests)
             if args.resume:
                 plan = plan_range(args.database, args.property, args.start, args.end)
                 if all(status == "visible_exhausted" for _, status in plan):
                     _LOG.info("Collection: %d/%d days reused; no authentication or requests",
                               len(plan), len(plan))
                     return 0
+            _LOG.info("Preparing desktop authorization (use your own authorized Google account)")
             with open_google_query(args.client_secrets) as query:
                 result = collect_range(query, args.database, args.property, args.start, args.end,
                                        max_requests=args.max_requests, resume=args.resume)
@@ -252,6 +281,13 @@ def main(argv: list[str] | None = None) -> int:
             _LOG.error("Live crawl is disabled pending security validation")
             return 2
         return run_crawl(config, Event())
+    except GscError as exc:
+        reason = str(exc)
+        if reason not in ("authorization_failed", "authorization_timeout", "optional_dependency_missing",
+                          "quota_or_permission", "transport_error", "invalid_response", "http_error"):
+            reason = "collection_error"
+        _LOG.error("Search Console: %s", reason)
+        return 2
     except (OSError, ValueError, TransportError, sqlite3.Error) as exc:
         # Exceptions can include website URLs, paths or query parameters.
         _LOG.error("Operation failed (%s)", type(exc).__name__)
@@ -259,3 +295,8 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         _LOG.warning("Interrupted")
         return 130
+    finally:
+        if handler is not None:
+            app_log.removeHandler(handler)
+            handler.close()
+        app_log.setLevel(previous_level)

@@ -1,4 +1,5 @@
 """Bounded sequential range collection with atomic daily checkpoints."""
+import logging
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
@@ -8,6 +9,9 @@ from time import monotonic, sleep
 
 from .analytics import store_day
 from .gsc import Query, collect_day, validate_property
+
+
+_LOG = logging.getLogger(__name__)
 
 
 class GscError(ValueError):
@@ -88,15 +92,25 @@ def collect_range(query: Query, database: Path, property_id: str, start: date,
         if attempts:
             sleep(delay)
         attempts += 1
-        return query(prop, body)
+        started = monotonic()
+        _LOG.debug("HTTP request %d/%d; day %s; offset %d; limit %d",
+                   attempts, max_requests, body["startDate"], body["startRow"], body["rowLimit"])
+        result = query(prop, body)
+        rows = result.get("rows", []) if isinstance(result, dict) else None
+        _LOG.debug("HTTP request %d returned %s rows in %.2fs", attempts,
+                   len(rows) if isinstance(rows, list) else "invalid", monotonic() - started)
+        return result
 
     for target, status in plan:
         if resume and status == "visible_exhausted":
             reused += 1
+            _LOG.info("Day %s reused (%d/%d finished)", target, stored + reused, requested)
             continue
+        _LOG.info("Collecting day %s (%d/%d)", target, stored + reused + 1, requested)
         try:
             day = collect_day(bounded_query, property_id, target,
                               row_limit=row_limit)
+            _LOG.debug("Validated %d rows; committing day atomically", len(day.rows))
             store_day(database, day)
         except GscError as exc:
             reason = str(exc)
@@ -108,4 +122,6 @@ def collect_range(query: Query, database: Path, property_id: str, start: date,
             return CollectionRun(requested, stored, capped, attempts, "invalid_or_rejected_day", reused)
         stored += 1
         capped += day.coverage == "row_cap"
+        _LOG.info("Day %s saved: %d rows, %s (%d/%d finished)",
+                  target, len(day.rows), day.coverage, stored + reused, requested)
     return CollectionRun(requested, stored, capped, attempts, "finished", reused)
