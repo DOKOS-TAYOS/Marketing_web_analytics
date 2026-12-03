@@ -1,0 +1,43 @@
+// Test the served viewer via real Chromium and the existing CDP approach.
+import {spawn} from "node:child_process";
+import {readFile,mkdir} from "node:fs/promises";
+import {join} from "node:path";
+const [browser,url,root]=process.argv.slice(2);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const profile=join(root,"server-profile");await mkdir(profile);
+const chrome=spawn(browser,["--headless","--disable-background-networking","--disable-component-update","--no-first-run","--no-default-browser-check","--remote-debugging-port=0","--user-data-dir="+profile,"--window-size=1440,900","about:blank"],{stdio:"ignore"});
+let ws;
+try{
+ let port;for(let i=0;i<100;i++){try{port=(await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0];break;}catch{await sleep(50);}}
+ if(!port)throw Error("DevTools unavailable");
+ const targets=await (await fetch("http://127.0.0.1:"+port+"/json/list")).json();
+ ws=new WebSocket(targets.find(t=>t.type==="page").webSocketDebuggerUrl);
+ await new Promise((ok,fail)=>{ws.addEventListener("open",ok,{once:true});ws.addEventListener("error",fail,{once:true});});
+ let id=0;const pending=new Map(),errors=[];
+ ws.addEventListener("message",ev=>{const m=JSON.parse(ev.data);if(m.id){const p=pending.get(m.id);if(p){clearTimeout(p.timer);pending.delete(m.id);if(m.error)p.reject(Error(m.error.message));else p.resolve(m.result);}}else if(m.method==="Runtime.exceptionThrown")errors.push(m.params.exceptionDetails.text);});
+ function send(method,params={}){return new Promise((resolve,reject)=>{const key=++id,timer=setTimeout(()=>{pending.delete(key);reject(Error("CDP timeout "+method));},10000);pending.set(key,{resolve,reject,timer});ws.send(JSON.stringify({id:key,method,params}));});}
+ async function evaluate(expression){const r=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
+ async function check(expression,message){if(!await evaluate(expression))throw Error(message);}
+ async function wait(expression,message){for(let i=0;i<150;i++){if(await evaluate(expression))return;await sleep(50);}throw Error(message);}
+ await send("Runtime.enable");await send("Network.enable");await send("Page.enable");
+ // Synthetic local-only credential, never a real operator secret.
+ await send("Network.setExtraHTTPHeaders",{headers:{Authorization:"Basic "+Buffer.from("operator:"+"x".repeat(24)).toString("base64")}});
+ await send("Page.navigate",{url});
+ await wait("typeof serverCurrent!=='undefined'&&serverCurrent!==null&&!serverBusy&&analytics!==null","server data not loaded");
+ await check("$('nodes').querySelectorAll('circle').length===6","graph");
+ await evaluate("document.querySelector('[data-view=terms]').click()");
+ await check("$('term-table').textContent.includes('example product')","query ranking");
+ await evaluate("document.querySelector('[data-view=hierarchy]').click()");
+ await check("!$('analysis-hierarchy').hidden","hierarchy");
+ await evaluate("$('start').value='2026-11-02';$('apply').click()");
+ await wait("!serverBusy&&analytics.start==='2026-11-02'","date application");
+ await evaluate("document.querySelector('[data-view=chat]').click();$('chat-question').value='Top queries by clicks';$('chat-question').dispatchEvent(new Event('input'))");
+ await check("!$('analysis-chat').hidden&&!$('chat-send').disabled","chat ready");
+ await evaluate("$('chat-send').click()");
+ await wait("!chatBusy&&$('chat-results').querySelector('table')!==null","chat result");
+ await check("$('chat-results').textContent.includes('example guide')","deterministic results");
+ await evaluate("document.querySelector('[data-view=pages]').click()");
+ await check("$('analysis-chat').hidden&&!$('analysis-pages').hidden","navigation");
+ if(errors.length)throw Error(errors.join("; "));
+ console.log("Server browser smoke passed");
+}finally{ws?.close();chrome.kill();}

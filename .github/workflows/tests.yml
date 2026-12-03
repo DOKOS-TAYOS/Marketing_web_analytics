@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   unit-tests:
-    timeout-minutes: 5
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
@@ -87,5 +87,9 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_server_optional.py -v
           python -m unittest discover -s tests -p test_ai_runtime.py -v
+          python -m unittest discover -s tests -p test_server_viewer.py -v
+      - name: Served viewer Chromium smoke test
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        run: python tests/verify_server.py
       - name: Verify resolved Python dependencies
         run: python -m pip check

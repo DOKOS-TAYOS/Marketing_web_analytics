@@ -2,9 +2,20 @@
 
 El primer incremento admite consultas de un solo turno sobre una web y un
 intervalo seleccionados. No dispone todavía de memoria conversacional,
-búsqueda de contenido web, interfaz gráfica ni análisis de múltiples webs.
+búsqueda de contenido web ni análisis de múltiples webs.
 Los cálculos se realizan siempre con los datos originales; no se solicita
 al modelo que invente cifras ni ejecute SQL.
+
+## Uso desde el navegador
+
+Arranca el servidor desde la copia del repositorio y abre
+http://127.0.0.1:8000. Introduce las credenciales del operador, selecciona
+una web, aplica las fechas y abre Chatbot. Selecciona un proveedor
+configurado, escribe la pregunta y pulsa Consultar. Para GPT debes
+autorizar expresamente el envío de cada pregunta. No se envía la base
+de datos. La conversación visible no constituye memoria del modelo.
+Al cambiar la web o intervalo se descartan respuestas del ámbito anterior.
+Si hay datos Google, debes aplicar un intervalo válido antes de consultar.
 
 ## Operaciones disponibles
 

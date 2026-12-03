@@ -112,3 +112,30 @@ operations. Cache stores validated plans, not numeric results, so metrics
 are freshly computed on each request. Cloud selection requires per-request
 permission and a configured cost budget. The browser UI, conversation
 history, content retrieval and semantic analysis remain future increments.
+
+
+## Third increment: served viewer and content foundation
+
+The second increment passed Tests run 47197722053 on commit
+1e23a3ae9449972340e1ac41c1a241fc6fb766e1. The current increment has its own
+pending verification.
+
+The served frontend is assembled from the unchanged portable template, CSS
+and JS plus a small server-specific adapter. It loads authorized JSON via
+same-origin APIs instead of opening a browser SQLite file. The portable
+artifact and its build remain unchanged. The separate viewer-records API
+supports up to 500 days, 500,000 rows and 64 MiB of UTF-8 dimension text.
+The conservative byte bound can reject some datasets accepted by the
+offline UTF-16 character bound; no truncation is hidden. The older
+viewer-data endpoint retains its contract. The served mode is currently
+supported from a checkout; packaging and deployment are later gates.
+
+The chat panel chooses an enabled provider explicitly, requests cloud
+consent for each question, shows tables, provenance, budget and plan,
+and clears stale responses when the dataset/date scope changes. Its
+history is browser-only and not model conversation context.
+
+Content acquisition is operator-only, uses the existing authorized
+crawler config and exact graph membership, and refuses all redirects.
+It stores approximate HTML text and provenance in a private SQLite cache.
+No content is sent to models yet. See [content acquisition](contenido-web.md).

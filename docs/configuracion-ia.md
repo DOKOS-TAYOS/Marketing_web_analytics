@@ -75,5 +75,4 @@ local autorizado o desactiva la IA.
 ## Estado
 
 Los comandos de instalación y la interoperabilidad real con los modelos
-deben validarse antes de un despliegue. El frontend todavía no integra la
-selección de perfiles. Véase [manual de chatbot](manual-chatbot.md).
+deben validarse antes de un despliegue. El frontend permite elegir los perfiles configurados; no modifica secretos ni endpoints. Véase [manual de chatbot](manual-chatbot.md).

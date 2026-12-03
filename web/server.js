@@ -17,7 +17,7 @@ function invalidateChat(){
 function syncChat(){
  const cloud=$("chat-provider").value==="openai";
  $("chat-cloud-label").hidden=!cloud;
- $("chat-send").disabled=serverBusy||chatBusy||!serverCurrent||!$("chat-provider").value||!$("chat-question").value.trim()||(cloud&&!$("chat-cloud").checked);
+ $("chat-send").disabled=serverBusy||chatBusy||!serverCurrent||(serverCurrent.has_analytics&&!analytics)||!$("chat-provider").value||!$("chat-question").value.trim()||(cloud&&!$("chat-cloud").checked);
  $("chat-scope").textContent=serverCurrent?serverCurrent.label+" · "+(analytics?analytics.start+" / "+analytics.end:"Sin intervalo Google aplicado; solo resumen estructural"):"Selecciona una web.";
 }
 function ingestServerRecords(payload){
@@ -40,7 +40,8 @@ function ingestServerRecords(payload){
  return {metrics:m,queries:q,analystData:{records,allPages,terms,termPages},analytics:{property,start,end,days,coverage,capped:coverage.filter(r=>r[1]==="row_cap").length,unmatched:unmatched.size}};
 }
 async function applyServerDates(){
- if(!serverCurrent?.has_analytics||!$("start").value||!$("end").value)return;
+ if(!serverCurrent?.has_analytics)return;
+ if(!dateOK($("start").value)||!dateOK($("end").value)||$("start").value>$("end").value)throw Error("Fechas inválidas.");
  const start=$("start").value,end=$("end").value;
  const payload=await serverJSON(serverPath(serverCurrent,"viewer-records")+"?"+new URLSearchParams({start,end}));
  if(payload.property!==serverCurrent.property||payload.start!==start||payload.end!==end)throw Error("Ámbito de datos inconsistente.");
@@ -118,7 +119,7 @@ $("chat-send").addEventListener("click",async()=>{
  try{
   const result=await serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat"},body:JSON.stringify(body)});
   if(epoch===chatEpoch)renderChat(question,result);
- }catch(e){if(epoch===chatEpoch)$("chat-results").append(text("p",serverError(e),"notice"));}
+ }catch(e){if(epoch===chatEpoch){$("chat-results").append(text("p",serverError(e),"notice"));while($("chat-results").children.length>20)$("chat-results").firstElementChild.remove();}}
  finally{chatBusy=false;syncChat();await updateChatBudget();}
 });
 async function initializeServer(){

@@ -1,0 +1,64 @@
+"""Run real Chromium against a loopback synthetic service, with mocked inference."""
+
+import shutil
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+import uvicorn
+
+from marketing_web_analytics.ai.chat import ChatPlan
+from marketing_web_analytics.ai.config import AIConfig, Profile
+from marketing_web_analytics.ai.providers import Usage
+from marketing_web_analytics.demo import create_demo
+from marketing_web_analytics.server.app import create_app
+from marketing_web_analytics.server.settings import Dataset, Settings
+
+
+def main() -> None:
+    browser = shutil.which("google-chrome") or shutil.which("chromium")
+    if not browser:
+        raise RuntimeError("Chromium required")
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        demo = root / "demo"
+        create_demo(demo)
+        dataset = Dataset("demo", "Demo", demo / "graph.json",
+                          demo / "analytics.sqlite", "sc-domain:example.com")
+        ai = AIConfig(root, (Profile("llama_cpp", "synthetic-model", "test",
+                                    "http://127.0.0.1:8080/v1", ""),), 0, 0, False)
+        settings = Settings((dataset,), ("127.0.0.1",), "operator", "x" * 24, ai)
+        app = create_app(settings)
+        plan = ChatPlan(operation="metrics", group="query", sort="clicks",
+                        page=None, query=None, limit=10)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+            server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
+            with patch("marketing_web_analytics.ai.providers.StructuredProvider.generate",
+                       return_value=(plan, Usage(10, 5))) as generate:
+                thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+                thread.start()
+                try:
+                    for _ in range(100):
+                        if server.started:
+                            break
+                        time.sleep(.05)
+                    if not server.started:
+                        raise RuntimeError("Synthetic server did not start")
+                    subprocess.run(["node", str(Path(__file__).with_name("verify_server.mjs")),
+                                    browser, f"http://127.0.0.1:{port}/", str(root)],
+                                   timeout=60, check=True)
+                    if generate.call_count != 1:
+                        raise RuntimeError("Expected exactly one mocked inference")
+                finally:
+                    server.should_exit = True
+                    thread.join(timeout=10)
+
+
+if __name__ == "__main__":
+    main()
