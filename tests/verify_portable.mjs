@@ -111,6 +111,10 @@ async function run(width,height){
   const input=async(id,value)=>evaluate("$("+JSON.stringify(id)+").value="+JSON.stringify(value)+";$("+JSON.stringify(id)+").dispatchEvent(new Event('input'))");
   await show("hierarchy");
   await check("hierarchyGroups([]).pages===6&&hierarchyGroups([]).groups.length===1","complete hierarchy root");
+  await check("$('hierarchy-map').querySelectorAll('svg,path').length===0&&$('hierarchy-map').querySelectorAll('details').length===1","tree contains no hyperlink cross-edges");
+  await evaluate("$('hierarchy-map').querySelector('details').open=true");
+  await evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+  await check("$('hierarchy-map').querySelectorAll('details').length>1","expand host into nested tree");
   await evaluate("$('hierarchy-table').querySelector('button').click()");
   await check("hierarchyPrefix.length===1&&hierarchyGroups(hierarchyPrefix).groups.length===6&&hierarchyGroups(hierarchyPrefix).links.length===4","real grouped links");
   await evaluate("[...$('hierarchy-table').querySelectorAll('button')].find(b=>b.textContent==='products').click()");
@@ -141,7 +145,9 @@ async function run(width,height){
   await input("rank-search","");await change("rank-sort","clicks");
   await show("terms");await check("$('term-table').querySelectorAll('tbody tr').length===3","query ranking");
   const termWidths=await evaluate("Array.from($('term-table').querySelectorAll('th'),n=>n.getBoundingClientRect().width)");
-  await input("term-page-input","https://example.com/products");await evaluate("$('term-page-add').click()");
+  await input("term-page-input","products");
+  await check("!$('top-page-scope').hidden&&$('page-suggestions').textContent.includes('/products')","top page suggestions");
+  await evaluate("$('page-suggestions').querySelector('button').click()");
   await check("termRows().length===1&&termRows()[0].term==='example product'","single page query scope");
   await check("JSON.stringify(Array.from($('term-table').querySelectorAll('th'),n=>n.getBoundingClientRect().width))==="+JSON.stringify(JSON.stringify(termWidths)),"query column widths stable after filtering");
   await input("term-page-input","https://example.com/guide");await evaluate("$('term-page-add').click()");
@@ -177,6 +183,11 @@ async function run(width,height){
   await evaluate("termScope.clear();renderHistory()");
   await check("calculate(db,analytics.property,'2025-10-01','2026-11-02').analytics.days>366","long viewer interval");
   await evaluate("$('history-clear').click()");
+  await change("history-scope","breakdown");await input("breakdown-page","https://example.com/products");await evaluate("$('breakdown-apply').click()");
+  await check("selectedHistory().length===2&&selectedHistory()[0].rows[0].metrics.impressions===150&&selectedHistory()[1].rows[0].metrics.impressions===150","page breakdown total and exact query");
+  await evaluate("$('breakdown-terms').querySelector('input[type=checkbox]').click()");
+  await check("selectedHistory().length===1","breakdown query toggles");
+  await change("history-scope","compare");
   await check("comparisonSeries.length===0","clear series");
   await change("history-scope","term");
   await show("routes");
