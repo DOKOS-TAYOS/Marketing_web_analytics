@@ -45,7 +45,9 @@ async function run(width,height){
   await evaluate(product+".dispatchEvent(new MouseEvent('click'))");
   await check("$('selected').textContent.includes('Products')","graph selection");
   // Real pointer input through CDP, including coordinate conversion and capture.
+  await evaluate("$('map').scrollIntoView({block:'center'});");
   const nodeScreen=await evaluate("(()=>{const n="+product+",r=n.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
+  await check("document.elementFromPoint("+nodeScreen.x+","+nodeScreen.y+")==="+product,"drag target is visible and hit-testable");
   const oldX=await evaluate(product+".getAttribute('cx')");
   const oldEdges=await evaluate("$('edges').innerHTML");
   await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:nodeScreen.x,y:nodeScreen.y});
@@ -67,6 +69,18 @@ async function run(width,height){
   await evaluate("$('reset-layout').click()");
   await check("manualPositions.size===0&&!"+product+".classList.contains('pinned')","reset layout");
   await evaluate("$('size').value='links';$('size').dispatchEvent(new Event('change'));$('fit').click()");
+  const wheelView=await evaluate("view.join(' ')");
+  await evaluate("$('map').dispatchEvent(new WheelEvent('wheel',{deltaY:30,cancelable:true}))");
+  await check("view.join(' ')!=="+JSON.stringify(wheelView),"plain wheel pans map");
+  await evaluate("$('zoom-slider').value=200;$('zoom-slider').dispatchEvent(new Event('input'))");
+  await check("Math.abs(view[2]-homeView[2]/2)<.01","slider controls zoom");
+  await evaluate("$('layout-mode').value='force';$('layout-mode').dispatchEvent(new Event('change'));$('layout-mode').value='clusters';$('layout-mode').dispatchEvent(new Event('change'))");
+  await check("$('graph-count').textContent.includes('comunidades')","community layout");
+  await evaluate("$('hide-downloads').click()");
+  await check("hideDownloads&&downloadURL('https://example.com/file.PDF?x=1')&&!downloadURL('https://example.com/news')","download toggle and URL classification");
+  await evaluate("$('hide-downloads').click();$('fit').click()");
+  if(width>1100){const old=await evaluate("document.querySelector('.left').getBoundingClientRect().width");await evaluate("$('resize-left').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}))");await check("document.querySelector('.left').getBoundingClientRect().width>"+old,"resizable panel");await evaluate("$('fit').click()");}
+
   const before=await evaluate("$('map').getAttribute('viewBox')");
   await evaluate("$('zoom-in').click()");
   await check("$('map').getAttribute('viewBox')!=="+JSON.stringify(before),"zoom");

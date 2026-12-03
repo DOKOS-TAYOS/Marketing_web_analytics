@@ -20,3 +20,8 @@ main{display:grid;grid-template-columns:minmax(210px,250px) minmax(0,1fr) minmax
 
 /* URL-section colors are categorical, not inferred semantic similarity. */
 .node.section-colored.selected{stroke:#173e4a;stroke-width:3}.node.pinned{stroke-width:2.4}.node{cursor:grab}#map.dragging .node{cursor:grabbing}.edge{stroke-opacity:.9}.section-dot{display:inline-block;width:10px;height:10px;border-radius:50%;border:1px solid #496571}.graph-tools{flex-wrap:wrap}#section-legend{max-height:70px;overflow:auto;overflow-wrap:anywhere}
+
+/* Adjustable explorer, limited to desktop so the page remains scrollable on narrow screens. */
+.splitter{display:none}.zoom-control input{width:86px;padding:0;accent-color:var(--accent)}.zoom-control output{min-width:36px;font-variant-numeric:tabular-nums}
+@media(min-width:1101px){#workspace{grid-template-columns:clamp(180px,var(--left-width,250px),32vw) 8px minmax(0,1fr) 8px clamp(210px,var(--right-width,310px),32vw);gap:4px;align-items:stretch}.splitter{display:block;cursor:col-resize;touch-action:none;position:relative;min-height:80px}.splitter::after{content:"";position:absolute;top:18px;bottom:18px;width:3px;left:2px;background:#d2dfe1;border-radius:4px}.splitter:hover::after,.splitter:focus-visible::after{background:var(--accent)}.graph{align-self:start}.left,.right{align-self:start}}
+#graph-wrap{background:#fcfdfe;background-image:radial-gradient(#e9eef2 .6px,transparent .6px);background-size:28px 28px}.edge.dim{opacity:.22}.edge.hover-dim{opacity:.08}.node.dim{opacity:.8}.node.hover-dim{opacity:.22}.map-label{stroke:#fcfdfe}.graph-top{gap:6px}.graph-tools{gap:5px}.graph-tools label select{max-width:118px}
