@@ -74,7 +74,8 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Phase 4: analytics viewer
 - [x] Embed application-produced SQLite page summaries in offline HTML with exact graph association and unmatched sample (PR #12, integrated).
-- [ ] Harden arbitrary external database import and interoperable export.
+- [x] Add portable page-level CSV/JSON export, complete unmatched rows, coverage and private query exclusion (current PR; CI pending).
+- [ ] Harden arbitrary external database import.
 - [x] Add opt-in bounded interactive date filtering, query drilldown, daily observations and unmatched coverage (PR #14, integrated).
 - [x] Compute query-visible page CTR and impression-weighted position in local store (PR #12, integrated).
 - [x] Expose selected-page query-visible metrics, coverage and missing data in viewer (PR #12, integrated).
@@ -89,13 +90,14 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [ ] Evaluate signal usefulness on an authorized pilot; adjust thresholds only from evidence.
 
 ## Phase 6: optional CrawlSEO adapter
-- [x] Verify pinned CrawlSEO 0.3.6 source, API router, license, graph persistence cap and incompatible GSC granularity (current PR; CI pending).
-- [x] Add bounded read-only SQL export and offline structural import with provenance and omission counts (current PR; CI pending).
+- [x] Verify pinned CrawlSEO 0.3.6 source, API router, license, graph persistence cap and incompatible GSC granularity (PR #21, integrated).
+- [x] Add bounded read-only SQL export and offline structural import with provenance and omission counts (PR #21, integrated).
 - [ ] Validate an authorized real instance, export permissions and coverage.
-- [x] Keep optional structural adapter offline and dependency-free (current PR; CI pending).
+- [x] Keep optional structural adapter offline and dependency-free (PR #21, integrated).
 
 ## Phase 7: automation and distribution
 - [x] Document operator-run weekly incremental refresh with explicit historical dates and existing report export (PR #20, integrated).
+- [x] Add historical graph comparison with source/scope checks and explicit missing-snapshot semantics (current PR; CI pending).
 - [ ] Unattended scheduler/credential policy and retention.
 - [x] Add local development package, CLI entry point, bundled template and installed-package smoke checks (PR #17, integrated).
 - [ ] Distribution, upgrade, retention and credential hygiene.
@@ -108,4 +110,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #20 are merged; push CI on main passed. Current increment implements the pinned CrawlSEO structural import and optional SQL export. CI pending. Actual authorized website, Search Console and CrawlSEO instance validation remain outstanding.
+PRs #1 through #21 are merged; PR #21 passed the matrix, Chromium, installation, optional library checks and real SQL export against synthetic PostgreSQL. Current increment implements offline historical graph comparisons and portable page exports; CI pending. Actual authorized website, Search Console and CrawlSEO instance validation remain outstanding.

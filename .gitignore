@@ -19,3 +19,6 @@ client_secret*.json
 crawl-*.json
 crawl-*.html
 crawlseo-*.json
+pages-*.csv
+pages-*.json
+comparison-*.json
