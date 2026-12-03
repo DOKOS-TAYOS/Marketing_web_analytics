@@ -50,9 +50,16 @@ def analyze_terms(dataset: Dataset, start: date, end: date, *,
     previous_start, previous_end = start - timedelta(days=days), start - timedelta(days=1)
     payload = viewer_records(dataset, previous_start, end)
     current, previous = {}, {}
+    current_pages = {}
+    current_days = {}
+    start_iso = start.isoformat()
     for day, page, query, clicks, impressions, position in payload["records"]:
-        target = current if day >= start.isoformat() else previous
+        target = current if day >= start_iso else previous
         _add(target, query, clicks, impressions, position)
+        if target is current and impressions > 0:
+            pages = current_pages.setdefault(query, {})
+            pages[page] = pages.get(page, 0) + impressions
+            current_days.setdefault(query, set()).add(day)
         if len(current) > MAX_TERMS or len(previous) > MAX_TERMS:
             raise ValueError("Too many distinct terms; narrow the interval")
     cov = _coverage(payload["coverage"], start, end)
@@ -76,7 +83,19 @@ def analyze_terms(dataset: Dataset, start: date, end: date, *,
                 signals.append("newly_visible")
             if now["ctr"] is not None and now["ctr"] <= .02 and 4 <= now["position"] <= 20:
                 signals.append("review_ctr")
+        pages = sorted(current_pages.get(query, {}).items(), key=lambda p: (-p[1], p[0]))
+        visible_days = len(current_days.get(query, ()))
+        if (cov["comparable"] and now is not None and now["impressions"] >= min_impressions
+                and len(pages) >= 2 and pages[1][1] / now["impressions"] >= .2):
+            signals.append("review_page_overlap")
+        if (comparable and before is not None and now is not None
+                and min(now["impressions"], before["impressions"]) >= min_impressions
+                and now["position"] is not None and before["position"] is not None
+                and now["position"] - before["position"] >= 3):
+            signals.append("position_decline")
         terms.append({"query": query, "current": now, "previous": before,
+                      "visible_days": visible_days, "page_count": len(pages),
+                      "top_pages": [{"page": page, "impressions": count} for page, count in pages[:3]],
                       "impression_growth": growth, "signals": signals})
     terms.sort(key=lambda t: (-(t["current"] or {}).get("impressions", 0), t["query"]))
     return {"dataset_id": dataset.id, "property": dataset.property,
@@ -84,4 +103,4 @@ def analyze_terms(dataset: Dataset, start: date, end: date, *,
             "comparable": comparable, "terms": terms,
             "parameters": {"min_impressions": min_impressions,
                            "growth_threshold": growth_threshold},
-            "method": "equal-visible-windows-v1"}
+            "method": "equal-visible-windows-v2"}

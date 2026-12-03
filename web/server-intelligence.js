@@ -1,6 +1,6 @@
 /* Commercial analysis: bounded server jobs, no implicit paid operations. */
 let intelConfig=null,intelProviders=[],intelJob=null,intelPending=false,intelTimer=null,intelGeneration=0;
-const intelLabels={visibility_growth:"Crecimiento de visibilidad",visibility_decline:"Descenso de visibilidad",newly_visible:"Nueva consulta visible",review_ctr:"Revisar CTR"};
+const intelLabels={visibility_growth:"Crecimiento de visibilidad",visibility_decline:"Descenso de visibilidad",newly_visible:"Nueva consulta visible",review_ctr:"Revisar CTR",review_page_overlap:"Revisar solapamiento de páginas",position_decline:"Descenso de posición",review_commercial_intent:"Posible intención comercial"};
 function syncIntelligence(){
  const provider=$("intel-provider").value,cloud=provider==="openai";
  const days=analytics?(Date.parse(analytics.end)-Date.parse(analytics.start))/86400000+1:0;
@@ -42,8 +42,9 @@ function renderIntel(job){
    meter.setAttribute("aria-label",category.label+" impresiones");row.append(text("span",category.label),meter,text("strong",fmt(category.impressions)));root.append(row);
   }
   intelTable(root,"intel-categories",["Dimensión","Categoría","Términos","Clics","Impr.","Impr. previas","Variación"],tax.categories.map(c=>[c.dimension,c.label,c.term_count,fmt(c.clicks),fmt(c.impressions),fmt(c.previous_impressions),ctr(c.impression_growth)]));
-  root.append(text("h3","Oportunidades para revisión ("+data.opportunity_count+")"),text("p","Ordenadas por impresiones visibles. Se muestran hasta "+data.opportunities.length+" señales.","muted"));
-  intelTable(root,"intel-opportunities",["Consulta","Indicio","Clics","Impr.","CTR","Posición","Variación"],data.opportunities.map(t=>[t.query,t.signals.map(s=>intelLabels[s]||s).join(" · "),...metricCells(t.current),ctr(t.impression_growth)]));
+  root.append(text("h3","Oportunidades para revisión ("+data.opportunity_count+")"),text("p","Ordenadas por puntuación heurística de revisión, no probabilidad de venta. Se muestran hasta "+data.opportunities.length+" señales.","muted"));
+  intelTable(root,"intel-opportunities",["Consulta","Prioridad","Indicio","Clics","Impr.","CTR","Posición","Variación","Páginas"],data.opportunities.map(t=>[t.query,fmt(t.priority),t.signals.map(s=>intelLabels[s]||s).join(" · "),...metricCells(t.current),ctr(t.impression_growth),t.page_count??""]));
+  if(data.technology_sector_pairs?.length){root.append(text("h3","Tecnologías y sectores"),text("p","Cruces de etiquetas; los totales pueden solaparse.","muted"));intelTable(root,"intel-pairs",["Tecnología","Sector","Términos","Impr.","Clics"],data.technology_sector_pairs.map(p=>[p.technology_label,p.sector_label,p.term_count,fmt(p.impressions),fmt(p.clicks)]));}
   root.append(text("h3","Términos ("+data.total_terms+")"));
   intelTable(root,"intel-terms",["Consulta","Categorías","Origen","Clics","Impr.","CTR","Posición"],data.terms.map(t=>[t.query,t.labels.join(", "),t.label_source==="manual"?"Manual":t.label_source==="semantic"?"IA":"Léxico",...metricCells(t.current)]));
   if(data.lexical){root.append(text("h3","Agrupaciones léxicas"),text("p",data.lexical.selected_raw_terms+" términos originales seleccionados de "+data.lexical.eligible_raw_terms+" elegibles.","muted"));intelTable(root,"intel-groups",["Grupo","Términos","Ejemplos"],data.lexical.groups.map(g=>[g.id,g.term_count,g.examples.join(" · ")]));}

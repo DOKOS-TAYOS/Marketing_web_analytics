@@ -97,3 +97,16 @@ class JobHTTPTests(unittest.TestCase):
                 self.assertNotIn("result", recent[0])
                 self.assertEqual(client.post("/api/v1/jobs/" + identifier + "/cancel",
                                              auth=auth, headers=headers).status_code, 409)
+
+                term = next(t["query"] for t in result["result"]["terms"] if t["current"])
+                revision = result["result"]["taxonomy"]["revision"]
+                review = {"site_id": "demo", "start": payload["start"], "end": payload["end"],
+                          "term": term, "revision": revision, "labels": []}
+                self.assertEqual(client.post("/api/v1/analysis/review", auth=auth, json=review).status_code, 403)
+                self.assertEqual(client.post("/api/v1/analysis/review", auth=auth, headers=headers,
+                                             json={**review, "revision": "old"}).status_code, 409)
+                self.assertEqual(client.post("/api/v1/analysis/review", auth=auth, headers=headers,
+                                             json=review).status_code, 200)
+                new = client.post("/api/v1/jobs", auth=auth, headers=headers, json=payload).json()["id"]
+                updated = wait_for(store, new, {"completed", "failed"})["result"]
+                self.assertEqual(updated["taxonomy"]["manual_current_terms"], 1)

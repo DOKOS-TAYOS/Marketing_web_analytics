@@ -2,6 +2,7 @@
 
 from .taxonomy import Taxonomy, normalize
 from .trends import analyze_terms
+from .priority import prioritize, combinations
 from ..server.settings import Dataset
 from datetime import date
 
@@ -117,9 +118,9 @@ def report(dataset: Dataset, start: date, end: date, taxonomy: Taxonomy, *,
         before = category["previous_impressions"]
         category["impression_growth"] = ((category["impressions"] - before) / before
             if result["comparable"] and before > 0 and category["term_count"] > 0 else None)
-    # Transparent prioritization: review signals are ordered by visible impressions.
-    # The result is not a forecast or calibrated commercial probability.
-    opportunities = [term for term in terms if term["signals"]]
+    opportunities = prioritize(terms, taxonomy, complete=result["current_coverage"]["comparable"])
+    result["technology_sector_pairs"] = combinations(terms, taxonomy)
+    result["priority_method"] = "bounded-additive-v1"
     result.update({"total_terms": len(terms), "terms": terms[:limit],
                    "opportunity_count": len(opportunities),
                    "opportunities": opportunities[:limit],

@@ -81,3 +81,47 @@ class IntelligenceTests(unittest.TestCase):
         self.assertEqual(groups["energy"]["previous_impressions"], 5)
         self.assertEqual(result["semantic_current_terms"], 1)
         self.assertEqual([t["label_source"] for t in terms], ["semantic", "lexical"])
+
+
+    def test_priority_and_cross_dimensions(self):
+        from marketing_web_analytics.intelligence.priority import prioritize, combinations
+        from marketing_web_analytics.intelligence.taxonomy import Taxonomy, Category
+        taxonomy = Taxonomy("v1", "hash", (
+            Category("tech", "technology", "AI", ("ai",)),
+            Category("sector", "sector", "Energy", ("energy",)),
+            Category("intent_commercial", "intent", "Price", ("price",)),
+        ))
+        terms = [
+            {"query": "ai energy price", "labels": ["tech", "sector", "intent_commercial"],
+             "current": {"impressions": 200, "clicks": 3}, "impression_growth": 2,
+             "signals": ["visibility_growth"]},
+            {"query": "ai energy", "labels": ["tech", "sector"],
+             "current": {"impressions": 100, "clicks": 2}, "impression_growth": None,
+             "signals": ["review_ctr"]},
+        ]
+        ordered = prioritize(terms, taxonomy, complete=True)
+        self.assertEqual(ordered[0]["query"], "ai energy price")
+        self.assertLessEqual(ordered[0]["priority"], 100)
+        self.assertIn("review_commercial_intent", ordered[0]["signals"])
+        self.assertEqual(combinations(terms, taxonomy)[0]["impressions"], 300)
+
+    def test_review_precedence_and_revision(self):
+        from marketing_web_analytics.intelligence.analysis import summarize_categories
+        from marketing_web_analytics.intelligence.review import ReviewStore
+        from marketing_web_analytics.intelligence.taxonomy import Taxonomy, Category
+        with TemporaryDirectory() as directory:
+            store = ReviewStore(Path(directory) / "review.sqlite")
+            category = Category("ai", "technology", "AI", ("ai",))
+            taxonomy = Taxonomy("v1", "hash", (category,))
+            store.set("demo", taxonomy, "ai", [])
+            self.assertEqual(store.get("demo", taxonomy, ["ai"]), {"ai": []})
+            terms = [{"query": "ai", "current": {"impressions": 100, "clicks": 1}, "previous": None}]
+            result = summarize_categories(terms, taxonomy, semantic_labels={"ai": ["ai"]},
+                                          manual_labels=store.get("demo", taxonomy, ["ai"]))
+            self.assertEqual(result["manual_current_terms"], 1)
+            self.assertEqual(result["unclassified_current_terms"], 1)
+            self.assertEqual(terms[0]["label_source"], "manual")
+            self.assertEqual(store.get("other", taxonomy, ["ai"]), {})
+            self.assertEqual(store.get("demo", Taxonomy("v2", "new", (category,)), ["ai"]), {})
+            store.set("demo", taxonomy, "ai", None)
+            self.assertEqual(store.get("demo", taxonomy, ["ai"]), {})
