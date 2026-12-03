@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from .analytics import summarize_pages
 from .gsc_oauth import open_google_query
-from .gsc_runner import collect_range, validate_range
+from .gsc_runner import collect_range, plan_range, validate_range
 from .config import Config, load_config
 from .crawl import crawl_pages
 from .demo import create_demo
@@ -103,6 +103,13 @@ def main(argv: list[str] | None = None) -> int:
     gsc.add_argument("--end", required=True, type=date.fromisoformat)
     gsc.add_argument("--max-requests", type=int, default=200)
     gsc.add_argument("--confirm-authorized", action="store_true")
+    gsc.add_argument("--resume", action="store_true",
+                     help="Skip dates with exhausted visible results")
+    plan = commands.add_parser("plan-gsc", help="Inspect local daily collection checkpoints")
+    plan.add_argument("--database", required=True, type=Path)
+    plan.add_argument("--property", required=True)
+    plan.add_argument("--start", required=True, type=date.fromisoformat)
+    plan.add_argument("--end", required=True, type=date.fromisoformat)
     demo = commands.add_parser("demo", help="Generate a fresh offline synthetic example")
     demo.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -112,6 +119,13 @@ def main(argv: list[str] | None = None) -> int:
             create_demo(args.output)
             _LOG.info("Synthetic demo created: graph.json, analytics.sqlite, viewer.html")
             return 0
+        if args.command == "plan-gsc":
+            plan = plan_range(args.database, args.property, args.start, args.end)
+            for day, status in plan:
+                _LOG.info("%s: %s", day.isoformat(), status)
+            _LOG.info("Pending collection: %d/%d days",
+                      sum(status != "visible_exhausted" for _, status in plan), len(plan))
+            return 0
         if args.command == "collect-gsc":
             if not args.confirm_authorized:
                 raise ValueError("Explicit property authorization required")
@@ -119,12 +133,18 @@ def main(argv: list[str] | None = None) -> int:
             if (args.database.resolve() == args.client_secrets.resolve()
                     or not args.database.parent.is_dir()):
                 raise ValueError("Invalid database destination")
+            if args.resume:
+                plan = plan_range(args.database, args.property, args.start, args.end)
+                if all(status == "visible_exhausted" for _, status in plan):
+                    _LOG.info("Collection: %d/%d days reused; no authentication or requests",
+                              len(plan), len(plan))
+                    return 0
             with open_google_query(args.client_secrets) as query:
                 result = collect_range(query, args.database, args.property, args.start, args.end,
-                                       max_requests=args.max_requests)
-            _LOG.info("Collection: %d/%d days, %d capped, %d attempts, stop=%s",
-                      result.stored_days, result.requested_days, result.capped_days,
-                      result.requests, result.stop_reason)
+                                       max_requests=args.max_requests, resume=args.resume)
+            _LOG.info("Collection: %d stored + %d reused / %d days, %d capped, %d attempts, stop=%s",
+                      result.stored_days, result.reused_days, result.requested_days,
+                      result.capped_days, result.requests, result.stop_reason)
             return 0 if result.stop_reason == "finished" and not result.capped_days else 1
         if args.command == "render-graph":
             options = (args.analytics_db, args.property, args.start, args.end)

@@ -1,8 +1,10 @@
 """Bounded sequential range collection with atomic daily checkpoints."""
+import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
-from time import sleep
+from time import monotonic, sleep
 
 from .analytics import store_day
 from .gsc import Query, collect_day, validate_property
@@ -19,6 +21,7 @@ class CollectionRun:
     capped_days: int
     requests: int
     stop_reason: str
+    reused_days: int = 0
 
 
 def validate_range(property_id: str, start: date, end: date, max_requests: int,
@@ -34,12 +37,49 @@ def validate_range(property_id: str, start: date, end: date, max_requests: int,
         raise ValueError("Invalid pacing")
 
 
+def plan_range(database: Path, property_id: str, start: date,
+               end: date) -> tuple[tuple[date, str], ...]:
+    """Inspect daily checkpoints without creating a database or contacting Google."""
+    validate_range(property_id, start, end, 200, 25000, 0.5)
+    days = tuple(start + timedelta(days=offset)
+                 for offset in range((end-start).days+1))
+    try:
+        database.stat()
+    except FileNotFoundError:
+        return tuple((day, "missing") for day in days)
+    uri = database.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as connection:
+        connection.execute("PRAGMA trusted_schema=OFF")
+        connection.execute("PRAGMA query_only=ON")
+        deadline = monotonic() + 5.0
+        connection.set_progress_handler(lambda: int(monotonic() >= deadline), 10000)
+        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
+            raise ValueError("Unsupported analytics schema version")
+        rows = connection.execute(
+            "SELECT day, coverage FROM collection WHERE property=? AND day BETWEEN ? AND ?",
+            (property_id, start.isoformat(), end.isoformat()),
+        ).fetchall()
+    statuses: dict[str, str] = {}
+    valid_days = {day.isoformat() for day in days}
+    for raw_day, status in rows:
+        if raw_day not in valid_days or status not in ("visible_exhausted", "row_cap"):
+            raise ValueError("Invalid collection checkpoint")
+        if raw_day in statuses:
+            raise ValueError("Duplicate collection checkpoint")
+        statuses[raw_day] = status
+    return tuple((day, statuses.get(day.isoformat(), "missing")) for day in days)
+
+
 def collect_range(query: Query, database: Path, property_id: str, start: date,
                   end: date, *, max_requests: int = 200, row_limit: int = 25000,
-                  delay: float = 0.5) -> CollectionRun:
+                  delay: float = 0.5, resume: bool = False) -> CollectionRun:
     validate_range(property_id, start, end, max_requests, row_limit, delay)
     requested = (end-start).days + 1
-    attempts = stored = capped = 0
+    if type(resume) is not bool:
+        raise ValueError("Invalid resume mode")
+    plan = plan_range(database, property_id, start, end) if resume else tuple(
+        (start + timedelta(days=offset), "missing") for offset in range(requested))
+    attempts = stored = capped = reused = 0
 
     def bounded_query(prop: str, body: dict) -> dict:
         nonlocal attempts
@@ -50,9 +90,12 @@ def collect_range(query: Query, database: Path, property_id: str, start: date,
         attempts += 1
         return query(prop, body)
 
-    for offset in range(requested):
+    for target, status in plan:
+        if resume and status == "visible_exhausted":
+            reused += 1
+            continue
         try:
-            day = collect_day(bounded_query, property_id, start + timedelta(days=offset),
+            day = collect_day(bounded_query, property_id, target,
                               row_limit=row_limit)
             store_day(database, day)
         except GscError as exc:
@@ -60,9 +103,9 @@ def collect_range(query: Query, database: Path, property_id: str, start: date,
             if reason not in ("request_budget", "quota_or_permission", "authorization_failed",
                               "transport_error", "invalid_response", "http_error"):
                 reason = "collection_error"
-            return CollectionRun(requested, stored, capped, attempts, reason)
+            return CollectionRun(requested, stored, capped, attempts, reason, reused)
         except ValueError:
-            return CollectionRun(requested, stored, capped, attempts, "invalid_or_rejected_day")
+            return CollectionRun(requested, stored, capped, attempts, "invalid_or_rejected_day", reused)
         stored += 1
         capped += day.coverage == "row_cap"
-    return CollectionRun(requested, stored, capped, attempts, "finished")
+    return CollectionRun(requested, stored, capped, attempts, "finished", reused)
