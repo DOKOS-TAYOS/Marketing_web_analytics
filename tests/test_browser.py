@@ -71,9 +71,13 @@ class BrowserTests(unittest.TestCase):
  const result=document.createElement("p");result.id="browser-test-result";
  try {
   check(e("rows").rows.length===100,"first page");
+  check(e("global-map").querySelectorAll("circle").length===60,"graph first page");
+  e("graph-next").click();check(e("global-map").querySelectorAll("circle").length===46,"graph next page");
+  e("graph-prev").click();check(e("global-map").querySelectorAll("circle").length===60,"graph previous page");
   e("next").click();check(e("rows").rows.length===6,"second page");
   e("prev").click();check(e("rows").rows.length===100,"previous page");
   change("search","needle");check(e("rows").rows.length===1,"search");
+  check(e("global-map").querySelectorAll("circle").length===1,"graph follows search");
   const button=e("rows").querySelector("button");
   button.focus();button.click();
   check(document.activeElement===button,"selection focus");
@@ -84,6 +88,10 @@ class BrowserTests(unittest.TestCase):
   check(e("metrics").textContent.includes("50.00%"),"filtered CTR");
   check(e("queries").textContent.includes("query A")&&!e("queries").textContent.includes("query B"),"query filter");
   check(e("daily").querySelectorAll("tbody tr").length===1,"daily observations");
+  check(e("compare-table").textContent.includes("outside the export"),"missing prior interval");
+  change("date-end","2026-11-02");change("date-start","2026-11-02");e("apply-dates").click();
+  check(e("compare-table").textContent.includes("-50.00 pp"),"CTR percentage-point comparison");
+  check(e("compare-table").textContent.includes("+4.00"),"position delta");
   change("lang","es","change");check(document.documentElement.lang==="es","language");
   check(e("metrics").textContent.includes("Clics"),"localized metrics");
   change("search","");change("state","errors");check(e("rows").rows.length===1,"state filter");
@@ -128,3 +136,47 @@ class BrowserTests(unittest.TestCase):
         document = document.replace("</body>", "<script>" + script + "</script></body>", 1)
         output = self.dump_dom(document)
         self.assertIn('<p id="demo-browser-test">PASS</p>', output[-3000:])
+
+    def test_shared_queries_include_unmatched_and_partial_coverage(self) -> None:
+        root = "https://example.com/"
+        child = root + "child"
+        graph = build_graph(root, "shared-fixture", [Page(root, 200), Page(child, 200)],
+                            [(root, child)])
+        prop, day1, day2 = "sc-domain:example.com", date(2026, 11, 1), date(2026, 11, 2)
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "analytics.sqlite"
+            store_day(db, SearchDay(prop, day1, (SearchRow(root, "shared <img>", 1, 10, 4),
+                SearchRow(child, "shared <img>", 2, 20, 6),
+                SearchRow(root+"outside", "shared <img>", 0, 5, 8),
+                SearchRow(child, "unique", 1, 4, 3)), 1, "row_cap"))
+            store_day(db, SearchDay(prop, day2, (SearchRow(root, "shared <img>", 1, 12, 4),),
+                                     1, "visible_exhausted"))
+            document = render_viewer(graph, summary=summarize_pages(
+                db, prop, day1, day2, include_details=True))
+        script = """
+(() => {
+ const e=id=>document.getElementById(id);
+ const check=(condition,message)=>{if(!condition)throw Error(message);};
+ const result=document.createElement("p");result.id="shared-browser-test";
+ try {
+  check(e("shared-list").children.length===1,"only shared query");
+  check(e("shared-list").textContent.includes("3 Pages"),"distinct pages");
+  check(e("shared-list").textContent.includes("47 Impressions"),"visible summed impressions");
+  check(e("shared-list").textContent.includes("Outside graph"),"unmatched page");
+  check(e("shared-count").textContent.includes("Incomplete"),"partial coverage");
+  check(!document.querySelector("img"),"query rendered inert");
+  e("shared-search").value="unique";e("shared-search").dispatchEvent(new Event("input"));
+  check(e("shared-list").children.length===0,"query search");
+  e("date-start").value="2026-11-02";e("apply-dates").click();
+  check(e("compare-table").textContent.includes("Incomplete"),"capped baseline withheld");
+  e("graph-size").value="clicks";e("graph-size").dispatchEvent(new Event("change"));
+  check(e("global-map").querySelectorAll('circle[data-missing="true"]').length===1,"missing size");
+  result.textContent="PASS";
+ }catch(error){result.textContent="FAIL: "+error.message;}
+ document.body.append(result);
+})();
+"""
+        document = document.replace("'; style-src", "' 'sha256-" + _hash(script) + "'; style-src", 1)
+        document = document.replace("</body>", "<script>" + script + "</script></body>", 1)
+        output = self.dump_dom(document)
+        self.assertIn('<p id="shared-browser-test">PASS</p>', output[-3000:])
