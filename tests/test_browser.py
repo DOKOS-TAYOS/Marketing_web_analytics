@@ -5,7 +5,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
+from time import perf_counter
 from pathlib import Path
 
 from marketing_web_analytics.analytics import store_day, summarize_pages
@@ -180,3 +181,52 @@ class BrowserTests(unittest.TestCase):
         document = document.replace("</body>", "<script>" + script + "</script></body>", 1)
         output = self.dump_dom(document)
         self.assertIn('<p id="shared-browser-test">PASS</p>', output[-3000:])
+
+    def test_representative_offline_scale(self) -> None:
+        """Record observed timings, not a production performance guarantee."""
+        started = perf_counter()
+        root = "https://example.com/"
+        size = 2000
+        urls = [root] + [root+f"page-{i:04d}" for i in range(1, size)]
+        graph = build_graph(root, "scale-fixture",
+                            [Page(url, 200, title=f"Page {i:04d}") for i, url in enumerate(urls)],
+                            [(url, urls[(i+j) % size]) for i, url in enumerate(urls)
+                             for j in range(1, 6)])
+        graph_time = perf_counter()
+        prop, first = "sc-domain:example.com", date(2026, 11, 1)
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory)/"analytics.sqlite"
+            for offset in range(7):
+                store_day(db, SearchDay(prop, first+timedelta(days=offset),
+                    tuple(SearchRow(url, f"query-{i % 200}", 1, 20, 6.0)
+                          for i, url in enumerate(urls)), 1, "visible_exhausted"))
+            summary = summarize_pages(db, prop, first, first+timedelta(days=6),
+                                      include_details=True)
+        data_time = perf_counter()
+        document = render_viewer(graph, summary=summary)
+        export_time = perf_counter()
+        script = """
+(() => {
+ const e=id=>document.getElementById(id);
+ const result=document.createElement("p");result.id="scale-browser-test";
+ try {
+  if(e("rows").rows.length!==100)throw Error("bounded table");
+  if(e("global-map").querySelectorAll("circle").length!==60)throw Error("bounded graph");
+  e("search").value="page-1999";e("search").dispatchEvent(new Event("input"));
+  if(e("rows").rows.length!==1)throw Error("last page search");
+  e("rows").querySelector("button").click();
+  if(!e("metrics").textContent.includes("5.00%"))throw Error("weighted CTR");
+  if(e("daily").querySelectorAll("tbody tr").length!==7)throw Error("daily rows");
+  result.textContent="PASS";
+ }catch(error){result.textContent="FAIL: "+error.message;}
+ document.body.append(result);
+})();
+"""
+        document = document.replace("'; style-src", "' 'sha256-" + _hash(script) + "'; style-src", 1)
+        document = document.replace("</body>", "<script>" + script + "</script></body>", 1)
+        output = self.dump_dom(document)
+        self.assertIn('<p id="scale-browser-test">PASS</p>', output[-3000:])
+        print(f"Scale fixture: nodes={size}, edges={len(graph['edges'])}, rows={len(summary['records'])}, "
+              f"html_bytes={len(document.encode('utf-8'))}, graph_s={graph_time-started:.3f}, "
+              f"sqlite_s={data_time-graph_time:.3f}, html_s={export_time-data_time:.3f}, "
+              f"chromium_s={perf_counter()-export_time:.3f}")
