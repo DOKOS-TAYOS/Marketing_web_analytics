@@ -8,7 +8,7 @@ const safeText=x=>x==null||typeof x==="string";
 const dateOK=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+"T00:00:00Z"))&&new Date(x+"T00:00:00Z").toISOString().slice(0,10)===x;
 const fmt=x=>x==null?"—":Number(x).toLocaleString("es-ES",{maximumFractionDigits:2});
 const ctr=x=>x==null?"—":(x*100).toLocaleString("es-ES",{maximumFractionDigits:2})+"%";
-const MAX_FILE=64*1024*1024,MAX_NODES=100000,MAX_EDGES=500000,MAX_ROWS=100000,MAP_LIMIT=220,MAP_EDGES=2500,PAGE_SIZE=60;
+const MAX_FILE=64*1024*1024,MAX_DB_FILE=256*1024*1024,MAX_NODES=100000,MAX_EDGES=500000,MAX_ROWS=500000,MAX_ROW_TEXT=64*1024*1024,MAP_LIMIT=220,MAP_EDGES=2500,PAGE_SIZE=60;
 let graph=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Map(),selected=null,offset=0,tab="detail",metrics=new Map(),queries=new Map(),analytics=null,db=null,SQL=null,graphName="",dbName="",loading=false;
 let analystData=null;
 let visible=[],coords=new Map(),nodeElements=new Map(),edgeElements=[],focusId=null,view=[0,0,1000,800],homeView=[0,0,1000,800],drag=null,hovering=false,manualPositions=new Map(),suppressClick=null;
@@ -225,7 +225,7 @@ function installSplitter(id,side){
 }
 installSplitter("resize-left","left");installSplitter("resize-right","right");
 function refresh({layout=true}={}){if(!graph)return;const items=filtered();if(!items.some(n=>n.id===selected))selected=items[0]?.id??null;renderList(items);if(layout&&!$("workspace").hidden)renderMap(items);renderInspector();}
-async function fileBytes(file){if(!file||file.size<1||file.size>MAX_FILE)throw Error("Archivo vacío o superior a 64 MiB.");return new Uint8Array(await file.arrayBuffer());}
+async function fileBytes(file,limit=MAX_FILE){if(!file||file.size<1||file.size>limit)throw Error("Archivo vacío o superior a "+(limit/1024**2)+" MiB.");return new Uint8Array(await file.arrayBuffer());}
 function query(database,sql,params=[]){const stmt=database.prepare(sql);try{stmt.bind(params);const result=[];while(stmt.step())result.push(stmt.get());return result;}finally{stmt.free();}}
 async function engine(){if(!SQL){const raw=atob($("wasm").textContent.trim()),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);SQL=await initSqlJs({wasmBinary:bytes});}return SQL;}
 function checkDB(d){
@@ -240,12 +240,12 @@ function checkDB(d){
 function add(map,key,c,i,p){let m=map.get(key);if(!m){m={clicks:0,impressions:0,weighted:0};map.set(key,m);}m.clicks+=c;m.impressions+=i;m.weighted+=i*p;if(!Number.isSafeInteger(m.clicks)||!Number.isSafeInteger(m.impressions)||!Number.isFinite(m.weighted))throw Error("Métricas fuera del rango seguro.");}
 function calculate(database,property,start,end){
  if(!dateOK(start)||!dateOK(end)||start>end)throw Error("Fechas inválidas.");
- const days=(Date.parse(end)-Date.parse(start))/86400000+1;if(days>366)throw Error("El intervalo máximo es de 366 días.");
- const coverage=query(database,"SELECT day,coverage,row_count FROM collection WHERE property=? AND day BETWEEN ? AND ? ORDER BY day LIMIT 367",[property,start,end]);
+ const days=(Date.parse(end)-Date.parse(start))/86400000+1;if(days>500)throw Error("El intervalo máximo es de 500 días.");
+ const coverage=query(database,"SELECT day,coverage,row_count FROM collection WHERE property=? AND day BETWEEN ? AND ? ORDER BY day LIMIT 501",[property,start,end]);
  if(coverage.length>days||coverage.some(([d,c,n])=>!dateOK(d)||!["visible_exhausted","row_cap"].includes(c)||!integer(n,0,50000))||new Set(coverage.map(r=>r[0])).size!==coverage.length)throw Error("Cobertura SQLite inválida.");
  const counts=new Map(coverage.map(r=>[r[0],r[2]])),actual=new Map(),m=new Map(),q=new Map(),unmatched=new Set(),seen=new Set(),records=[],allPages=new Map(),terms=new Map(),termPages=new Map();
- const stmt=database.prepare("SELECT day,page,query,clicks,impressions,position FROM observation WHERE property=? AND day BETWEEN ? AND ? LIMIT 100001");
- let rows=0;try{stmt.bind([property,start,end]);while(stmt.step()){if(++rows>MAX_ROWS)throw Error("Más de 100.000 observaciones. Reduce el intervalo.");const [d,page,term,c,i,p]=stmt.get();if(!counts.has(d)||typeof page!=="string"||page.length>8192||typeof term!=="string"||term.length>8192||!integer(c,0,1e12)||!integer(i,0,1e12)||c>i||!Number.isFinite(p)||p<0||p>1e9||(i>0&&p<1))throw Error("Observación SQLite inválida.");const key=JSON.stringify([d,page,term]);if(seen.has(key))throw Error("Observación duplicada.");seen.add(key);actual.set(d,(actual.get(d)||0)+1);records.push([d,page,term,c,i,p]);add(allPages,page,c,i,p);add(terms,term,c,i,p);if(i>0){if(!termPages.has(term))termPages.set(term,new Set());termPages.get(term).add(page);}const id=byURL.get(page);if(!id){unmatched.add(page);continue;}add(m,id,c,i,p);if(!q.has(id))q.set(id,new Map());add(q.get(id),term,c,i,p);}}finally{stmt.free();}
+ const stmt=database.prepare("SELECT day,page,query,clicks,impressions,position FROM observation WHERE property=? AND day BETWEEN ? AND ? LIMIT ?");
+ let rows=0,textSize=0;try{stmt.bind([property,start,end,MAX_ROWS+1]);while(stmt.step()){if(++rows>MAX_ROWS)throw Error("Más de 500.000 observaciones. Reduce el intervalo.");const [d,page,term,c,i,p]=stmt.get();if(!counts.has(d)||typeof page!=="string"||page.length>8192||typeof term!=="string"||term.length>8192||!integer(c,0,1e12)||!integer(i,0,1e12)||c>i||!Number.isFinite(p)||p<0||p>1e9||(i>0&&p<1))throw Error("Observación SQLite inválida.");textSize+=page.length+term.length;if(textSize>MAX_ROW_TEXT)throw Error("Demasiado texto de consultas. Reduce el intervalo.");const key=JSON.stringify([d,page,term]);if(seen.has(key))throw Error("Observación duplicada.");seen.add(key);actual.set(d,(actual.get(d)||0)+1);records.push([d,page,term,c,i,p]);add(allPages,page,c,i,p);add(terms,term,c,i,p);if(i>0){if(!termPages.has(term))termPages.set(term,new Set());termPages.get(term).add(page);}const id=byURL.get(page);if(!id){unmatched.add(page);continue;}add(m,id,c,i,p);if(!q.has(id))q.set(id,new Map());add(q.get(id),term,c,i,p);}}finally{stmt.free();}
  if(coverage.some(([d,,n])=>(actual.get(d)||0)!==n))throw Error("Número de observaciones inconsistente.");
  for(const map of [m,allPages,terms])for(const v of map.values()){v.ctr=v.impressions?v.clicks/v.impressions:null;v.position=v.impressions?v.weighted/v.impressions:null;}
  return {metrics:m,queries:q,analystData:{records,allPages,terms,termPages},analytics:{property,start,end,days,coverage,capped:coverage.filter(r=>r[1]==="row_cap").length,unmatched:unmatched.size}};
@@ -259,7 +259,7 @@ async function loadGraph(file){
  graph=g;byId=checked.ids;byURL=new Map(g.nodes.map(n=>[n.url,n.id]));incoming=checked.ins;outgoing=checked.outs;selected=checked.seed.id;graphName=file.name;offset=0;tab="detail";resetAnalytics();$("search").value="";$("state").value="all";$("site").textContent=g.site;$("n-observed").textContent=g.coverage.observed;$("n-nodes").textContent=g.nodes.length;$("n-edges").textContent=g.edges.length;$("n-errors").textContent=g.nodes.filter(bad).length;$("workspace").hidden=false;$("toolbar").hidden=false;$("welcome").hidden=true;controls();setDownloadFilter(false);manualPositions=new Map();coords=new Map();view=[0,0,1000,800];setView();refresh();resetAnalysisGraph();info();if(db)apply();
 }
 async function loadDB(file){
- const bytes=await fileBytes(file);if(new TextDecoder().decode(bytes.slice(0,16))!=="SQLite format 3\u0000")throw Error("No es un archivo SQLite.");
+ const bytes=await fileBytes(file,MAX_DB_FILE);if(new TextDecoder().decode(bytes.slice(0,16))!=="SQLite format 3\u0000")throw Error("No es un archivo SQLite.");
  const lib=await engine(),next=new lib.Database(bytes);let props;try{props=checkDB(next);if(!props.length||props.length>100||props.some(([p,a,b])=>typeof p!=="string"||p.length>8192||!dateOK(a)||!dateOK(b)||a>b))throw Error("No hay propiedades compatibles.");}catch(e){next.close();throw e;}
  if(db)db.close();db=next;dbName=file.name;resetAnalytics();$("property").replaceChildren();for(const [p,a,b] of props){const option=text("option",p);option.value=p;option.dataset.start=a;option.dataset.end=b;$("property").append(option);}controls();if(graph)refresh();renderAnalysis();info();propertyDates();
 }
