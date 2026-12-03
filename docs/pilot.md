@@ -1,5 +1,7 @@
 # Local setup and controlled pilot
 
+Start with the [Spanish beginner guide](guia-usuario.md) for copyable Windows/Linux setup, Google Cloud steps and report output. This page documents technical pilot acceptance and limits.
+
 ## Offline acceptance
 
 Use Python 3.11 or later. No mandatory runtime dependencies, Docker or server.
