@@ -210,3 +210,24 @@ marketing-web-analytics plan-gsc --database "$HOME/mwa-private/analytics.sqlite"
 Si la recogida se interrumpe, revisa el motivo y repite la misma orden con `--resume`. Si hay una cuota agotada o autorización expirada, resuelve primero ese motivo. No se garantiza recuperar todas las consultas. Conserva la base para futuras actualizaciones. Si el visor supera sus límites de memoria o intervalo, selecciona un intervalo menor: la base conserva todos los días almacenados.
 
 Para estructura, configura `start_url = "https://itcl.es/"` y ejecuta el piloto autorizado con `--data-only`. El piloto continúa limitado a 25 páginas; **no equivale a rastrear toda la web**. La activación del rastreo general requiere revisar el primer piloto real. El grafo y el SQLite son fuentes distintas; las URL devueltas por Google también aparecen en Páginas aunque no estén en el grafo.
+
+## 10. Obtener el máximo disponible de varias webs autorizadas
+
+No existe un botón que descubra automáticamente todas las propiedades de ITCL. En Search Console, anota los identificadores exactos de las propiedades autorizadas, evita duplicar una propiedad de dominio y sus prefijos solapados, y consulta Rendimiento > Fecha para identificar el primer y último día definitivo disponible. Google normalmente conserva 16 meses; las fechas anteriores requieren exportaciones previas de la organización. Guarda un SQLite separado por propiedad si el tamaño puede ser grande. Usa una carpeta privada distinta para cada sitio. El visor abre un grafo y una propiedad a la vez.
+
+Desde el checkout actualizado, con el entorno virtual y el cliente Desktop configurados como en los pasos 1 y 3, ejemplo PowerShell (ajusta fechas a las definitivas y disponibles; estos comandos no se han ejecutado contra ITCL):
+
+~~~powershell
+$py = '.\.venv\Scripts\python.exe'
+$private = Join-Path $HOME 'mwa-private'
+$property = 'sc-domain:itcl.es' # solo si es la propiedad exacta autorizada
+$database = Join-Path $private 'itcl-analytics.sqlite'
+$start = '2025-08-03' # ejemplo para diciembre de 2026: confirmar retención real
+$end = '2026-11-30' # confirmar datos definitivos
+& $py -m marketing_web_analytics collect-gsc --client-secrets (Join-Path $private 'client_secret.json') --database $database --property $property --start $start --end $end --max-requests 1000 --confirm-authorized --resume
+& $py -m marketing_web_analytics plan-gsc --database $database --property $property --start $start --end $end
+~~~
+
+Repite por cada propiedad autorizada con su propio archivo SQLite y fechas. Si hay días ausentes, revisa el motivo y reanuda. Los días limitados pueden seguir limitados después de reintentar; Google no garantiza devolver todas las filas. No uses BigQuery si quieres evitar servicios potencialmente facturables. No elimines la base al actualizar el visor.
+
+Para estructura, prepara un TOML por host exacto autorizado, con salida privada distinta y ejecuta check-config y pilot-crawl --data-only. El piloto conserva sus máximos de 25 páginas, 80 peticiones, 3 niveles y 120 segundos; no equivale a rastrear toda la web. El rastreo general sigue deshabilitado hasta revisar la primera ejecución autorizada. Si ya hay un export estructural compatible de CrawlSEO, existe un [importador offline](crawlseo.md) con límites documentados; tampoco garantiza cobertura total. Páginas incluye las URL que Google devuelve aunque no estén en el grafo. En el visor usa Jerarquía del sitio > Visual para desplegar ramas, y Evolución > Página y sus consultas para el histórico de una URL. Reduce el intervalo si superas los límites del visor. Las instrucciones para una adquisición completa real quedan condicionadas a la aceptación del piloto.

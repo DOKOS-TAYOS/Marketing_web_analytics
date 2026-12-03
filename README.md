@@ -8,7 +8,7 @@ Local-first website structure and organic search analytics for authorized websit
 
 ## Reusable portable viewer
 
-[Visor portátil: descarga y uso](docs/portable-viewer.md). The new reusable HTML accepts a local graph JSON and an application-produced SQLite database directly in the browser. Open or download the committed [dist/viewer.html](dist/viewer.html) directly from the checkout (on GitHub, use Download raw file). No Python or Google authorization is required for viewing. CI rebuilds the viewer and rejects stale or missing committed output; an Actions artifact is also available as a convenience. Use `pilot-crawl --data-only` to skip generation of the older per-snapshot HTML. The previous report commands remain supported.
+[Visor portátil: descarga y uso](docs/portable-viewer.md). The new reusable HTML accepts a local graph JSON and an application-produced SQLite database directly in the browser. Open or download the committed [dist/viewer.html](dist/viewer.html) directly from the checkout (on GitHub, use Download raw file). No Python or Google authorization is required for viewing. The site hierarchy offers an expandable outline and a lazy, card-based visual sitemap with parent-child connectors, keyboard/hover details and bounded rendering. The analyst views include fixed-width tables, scoped query rankings, page/query timelines and local Word, Excel and PDF exports. CI rebuilds the viewer and rejects stale or missing committed output; an Actions artifact is also available as a convenience. Use `pilot-crawl --data-only` to skip generation of the older per-snapshot HTML. The previous report commands remain supported.
 
 ## Try the complete offline workflow
 
