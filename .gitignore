@@ -18,3 +18,4 @@ site_graph.json
 client_secret*.json
 crawl-*.json
 crawl-*.html
+crawlseo-*.json

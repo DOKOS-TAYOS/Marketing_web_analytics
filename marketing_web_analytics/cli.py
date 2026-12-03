@@ -16,6 +16,7 @@ from .gsc_oauth import open_google_query
 from .gsc_runner import collect_range, plan_range, validate_range
 from .config import Config, load_config
 from .crawl import crawl_pages
+from .crawlseo import import_file
 from .demo import create_demo
 from .site import SiteSession
 from .snapshot import load_snapshot
@@ -110,11 +111,19 @@ def main(argv: list[str] | None = None) -> int:
     plan.add_argument("--property", required=True)
     plan.add_argument("--start", required=True, type=date.fromisoformat)
     plan.add_argument("--end", required=True, type=date.fromisoformat)
+    external = commands.add_parser("import-crawlseo", help="Convert an offline CrawlSEO export")
+    external.add_argument("bundle", type=Path)
+    external.add_argument("--output", type=Path, required=True)
+    external.add_argument("--allow-www-alias", action="store_true")
     demo = commands.add_parser("demo", help="Generate a fresh offline synthetic example")
     demo.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
+        if args.command == "import-crawlseo":
+            import_file(args.bundle, args.output, allow_www_alias=args.allow_www_alias)
+            _LOG.info("CrawlSEO structural snapshot imported; no network access performed")
+            return 0
         if args.command == "demo":
             create_demo(args.output)
             _LOG.info("Synthetic demo created: graph.json, analytics.sqlite, viewer.html")

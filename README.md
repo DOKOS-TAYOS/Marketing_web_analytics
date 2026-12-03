@@ -39,6 +39,6 @@ Only crawl websites you are authorized to analyze. Never publish collected corpo
 python -m unittest discover -s tests -v
 ```
 
-CI runs on Linux and Windows with Python 3.11/3.13 matrix coverage and real offline Chromium tests. See [graph contract](docs/graph-contract.md), [network policy](docs/native-network.md), [HTTP transport](docs/http-transport.md), [crawler](docs/crawl.md) and [scope and CLI](docs/scope-cli.md). The structural viewer uses native SVG and JavaScript. The optional CrawlSEO adapter remains planned.
+CI runs on Linux and Windows with Python 3.11/3.13 matrix coverage and real offline Chromium tests. See [graph contract](docs/graph-contract.md), [network policy](docs/native-network.md), [HTTP transport](docs/http-transport.md), [crawler](docs/crawl.md) and [scope and CLI](docs/scope-cli.md). The structural viewer uses native SVG and JavaScript. An experimental [offline CrawlSEO 0.3.6 importer](docs/crawlseo.md) accepts an authorized bounded structural export; it is not required by the native workflow.
 
 See the [delivery plan](docs/delivery-plan.md) and [roadmap](docs/roadmap.md) for verified work, current priorities and release blockers. Distribution licensing must be confirmed before a release.

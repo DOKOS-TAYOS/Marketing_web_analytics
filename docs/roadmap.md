@@ -66,7 +66,7 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [ ] Validate real consent, property authorization and secure unattended credential policy.
 - [x] Implement injectable daily final web page/query collector with bounded pagination and coverage (PR #12, integrated).
 - [x] Implement bounded sequential date-range collection, daily checkpoints and stop-on-quota policy (PR #15, integrated).
-- [x] Add offline checkpoint planning and resumable collection of missing/capped dates (current PR; CI pending).
+- [x] Add offline checkpoint planning and resumable collection of missing/capped dates (PR #20, integrated).
 - [ ] Validate live collection; evaluate quota-aware retry and unattended scheduling.
 - [x] Implement SQLite v1 daily atomic replacement and missing-vs-zero semantics (PR #12, integrated).
 - [x] Preserve property and fixed aggregation provenance; exact raw URL joins and synthetic API/DB tests (PR #12, integrated).
@@ -89,12 +89,13 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 - [ ] Evaluate signal usefulness on an authorized pilot; adjust thresholds only from evidence.
 
 ## Phase 6: optional CrawlSEO adapter
-- [ ] Verify the actual upstream project, API/version, license and data contracts.
-- [ ] Map supported observations to shared graph schema and document omissions.
-- [ ] Keep optional adapter isolated; native path must not require Docker or external services.
+- [x] Verify pinned CrawlSEO 0.3.6 source, API router, license, graph persistence cap and incompatible GSC granularity (current PR; CI pending).
+- [x] Add bounded read-only SQL export and offline structural import with provenance and omission counts (current PR; CI pending).
+- [ ] Validate an authorized real instance, export permissions and coverage.
+- [x] Keep optional structural adapter offline and dependency-free (current PR; CI pending).
 
 ## Phase 7: automation and distribution
-- [x] Document operator-run weekly incremental refresh with explicit historical dates and existing report export (current PR; CI pending).
+- [x] Document operator-run weekly incremental refresh with explicit historical dates and existing report export (PR #20, integrated).
 - [ ] Unattended scheduler/credential policy and retention.
 - [x] Add local development package, CLI entry point, bundled template and installed-package smoke checks (PR #17, integrated).
 - [ ] Distribution, upgrade, retention and credential hygiene.
@@ -107,4 +108,4 @@ Phase exit: reproducible bounded native crawl, truthful coverage/errors and vers
 
 ## Current baseline
 
-PRs #1 through #19 are merged; PR #19 passed matrix CI, Chromium, installation and optional library checks. Current increment implements incremental Search Console checkpoint planning and resume; CI pending. Actual authorized website and Search Console pilots remain outstanding.
+PRs #1 through #20 are merged; push CI on main passed. Current increment implements the pinned CrawlSEO structural import and optional SQL export. CI pending. Actual authorized website, Search Console and CrawlSEO instance validation remain outstanding.
