@@ -1,0 +1,30 @@
+# Temporary, branch-scoped migration of the already verified main artifact.
+name: Bootstrap tracked viewer
+on:
+  push:
+    branches: ['chore/track-compiled-viewer']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  import:
+    if: github.repository == 'DOKOS-TAYOS/Marketing_web_analytics' && github.ref == 'refs/heads/chore/track-compiled-viewer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Import verified main build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh run download 47074932728 --repo "$GITHUB_REPOSITORY" --name portable-viewer --dir dist
+          test -s dist/viewer.html
+          git add -- dist/viewer.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Track the verified portable viewer build"
+          gh auth setup-git
+          git push origin HEAD:refs/heads/chore/track-compiled-viewer

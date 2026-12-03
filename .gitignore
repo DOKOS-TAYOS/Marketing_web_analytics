@@ -4,7 +4,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 build/
-dist/
+dist/*
+!dist/viewer.html
 *.egg-info/
 config.toml
 .env
