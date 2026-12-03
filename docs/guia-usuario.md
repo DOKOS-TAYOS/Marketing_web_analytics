@@ -86,7 +86,7 @@ marketing-web-analytics check-config --config config.toml
 marketing-web-analytics pilot-crawl --config config.toml --confirm-authorized
 ~~~
 
-El segundo comando realiza peticiones reales. Cada 1,5 segundos verás las peticiones y adquisiciones acumuladas, las adquisiciones por segundo y los errores de adquisición. Los máximos indicados son límites configurados, no el tamaño total de la web. Al terminar se distingue el tiempo de rastreo del total con exportación. Usa la confirmación solo si tienes autorización sobre esa web. Se aplican robots.txt, las exclusiones y los límites de seguridad. No intentes eliminar estas protecciones.
+El segundo comando realiza peticiones reales. Cada 1,5 segundos verás las peticiones y adquisiciones acumuladas, las adquisiciones por segundo y los errores de adquisición. Los máximos indicados son límites configurados, no el tamaño total de la web. Al terminar se distingue el tiempo de rastreo del total con exportación. La línea Timing desglosa las esperas obligatorias, las peticiones HTTP (incluidos los procesos aislados), el resto del trabajo local y la exportación; puedes compartir esa línea para diagnosticar rendimiento sin exponer direcciones de páginas. Usa la confirmación solo si tienes autorización sobre esa web. Se aplican robots.txt, las exclusiones y los límites de seguridad. No intentes eliminar estas protecciones.
 
 En data/pilot se guardarán, si el rastreo produce un snapshot:
 

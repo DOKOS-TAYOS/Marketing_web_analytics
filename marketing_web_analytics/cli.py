@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from threading import Event
-from time import monotonic
+from time import perf_counter
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -56,12 +56,12 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
     if render_report:
         # Reject unusable output directories before issuing any request.
         config.output_directory.mkdir(parents=True, exist_ok=True)
-    started = monotonic()
+    started = perf_counter()
     with CrawlProgress(config.limits.max_pages, config.limits.max_requests) as progress:
         session = SiteSession(config, cancellation=cancellation, on_attempt=progress.request_started)
         result = crawl_pages(session, on_acquisition=progress.acquisition_finished,
                              on_phase=progress.set_phase)
-        acquisition_elapsed = monotonic() - started
+        acquisition_elapsed = perf_counter() - started
         progress.set_phase("export")
         config.output_directory.mkdir(parents=True, exist_ok=True)
         crawl_id = uuid4().hex
@@ -70,9 +70,19 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
         if render_report and result.stop_reason != "cancelled":
             export_viewer(graph, graph.with_suffix(".html"))
             _LOG.info("Offline report written for snapshot %s", crawl_id)
+    total_elapsed = perf_counter() - started
     _LOG.info("Snapshot %s: %d requests, %d acquisitions, stop=%s, acquisition=%.2fs, total=%.2fs",
               crawl_id, result.requests, len(result.acquisitions), result.stop_reason,
-              acquisition_elapsed, monotonic() - started)
+              acquisition_elapsed, total_elapsed)
+    transport = session.transport
+    _LOG.info("Timing: pacing=%.2fs | HTTP attempts (worker + DNS/TLS/response)=%.2fs"
+              " | mean attempt=%.2fs | slowest attempt=%.2fs | other acquisition=%.2fs"
+              " | export/finalization=%.2fs",
+              transport.pacing_seconds, transport.hop_seconds,
+              transport.hop_seconds / result.requests if result.requests else 0.0,
+              transport.max_hop_seconds,
+              max(0.0, acquisition_elapsed - transport.pacing_seconds - transport.hop_seconds),
+              max(0.0, total_elapsed - acquisition_elapsed))
     if result.stop_reason == "cancelled":
         return 130
     incomplete = (result.omitted_links or result.omitted_urls or result.depth_limited_urls
