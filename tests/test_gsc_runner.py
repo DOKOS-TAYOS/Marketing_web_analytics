@@ -1,6 +1,6 @@
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -39,7 +39,25 @@ class RangeTests(unittest.TestCase):
     def test_invalid_range_never_queries(self):
         with self.assertRaises(ValueError):
             collect_range(lambda *args: self.fail("unexpected request"), Path("unused"),
-                          "sc-domain:example.com", date(2026, 1, 1), date(2026, 2, 1))
+                          "sc-domain:example.com", date(2026, 1, 1), date(2026, 1, 1) + timedelta(days=500))
+
+    @patch("marketing_web_analytics.gsc_runner.sleep")
+    def test_collect_long_range_and_resume(self, sleep) -> None:
+        prop = "sc-domain:example.com"
+        start = date(2025, 11, 3)
+        end = start + timedelta(days=399)
+        with tempfile.TemporaryDirectory() as root:
+            db = Path(root) / "history.sqlite"
+            query = Mock(return_value={"responseAggregationType": "byPage"})
+            first = collect_range(query, db, prop, start, end, max_requests=200)
+            self.assertEqual((first.stored_days, first.stop_reason), (200, "request_budget"))
+            second = collect_range(query, db, prop, start, end, max_requests=1000, resume=True)
+            self.assertEqual((second.stored_days, second.reused_days, second.stop_reason),
+                             (200, 200, "finished"))
+            self.assertEqual(query.call_count, 400)
+            self.assertEqual(len(plan_range(db, prop, start, end)), 400)
+            self.assertTrue(all(status == "visible_exhausted"
+                                for _, status in plan_range(db, prop, start, end)))
 
     def test_plan_missing_database_has_no_side_effects(self) -> None:
         with tempfile.TemporaryDirectory() as root:

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-SK9saTRC/og+45R5bBLIyEmlykN4fz4HwD9HRyatoac=' 'wasm-unsafe-eval'; style-src 'sha256-xusxf6IXc7FoTZCGZNKdZdr/j4JaAkfCVpUb/PqzonY='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-UGeP2Z55rj8h1syTiGx0R5zHy0b25RbGUonIwSn4+G4=' 'wasm-unsafe-eval'; style-src 'sha256-xusxf6IXc7FoTZCGZNKdZdr/j4JaAkfCVpUb/PqzonY='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Marketing Web Analytics | Explorer</title>
 <style>
 :root{color-scheme:light;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;--ink:#19313e;--sub:#607580;--line:#dce6e8;--accent:#087e83;--light:#e6f4f3;--paper:#fff;--bg:#f4f7f7}
@@ -55,7 +55,7 @@ main{display:grid;grid-template-columns:minmax(210px,250px) minmax(0,1fr) minmax
 <div class="stats"><div><strong id="n-observed">0</strong><span>Observadas</span></div><div><strong id="n-nodes">0</strong><span>Descubiertas</span></div><div><strong id="n-edges">0</strong><span>Enlaces</span></div><div><strong id="n-errors">0</strong><span>Errores</span></div></div>
 <div id="date-controls" hidden><label>Propiedad<select id="property"></select></label><label>Desde<input id="start" type="date"></label><label>Hasta<input id="end" type="date"></label><button id="apply" class="primary">Aplicar</button></div>
 </div>
-<nav id="analysis-nav" class="analysis-nav" aria-label="Vistas de análisis" hidden><button data-view="explore" aria-pressed="true">Explorar</button><button data-view="pages" aria-pressed="false">Páginas</button><button data-view="terms" aria-pressed="false">Consultas</button><button data-view="history" aria-pressed="false">Evolución</button><button data-view="routes" aria-pressed="false">Rutas</button><button data-view="audit" aria-pressed="false">Auditoría</button><button data-view="reports" aria-pressed="false">Informes</button></nav>
+<nav id="analysis-nav" class="analysis-nav" aria-label="Vistas de análisis" hidden><button data-view="explore" aria-pressed="true">Explorar</button><button data-view="hierarchy" aria-pressed="false">Jerarquía del sitio</button><button data-view="pages" aria-pressed="false">Páginas</button><button data-view="terms" aria-pressed="false">Consultas</button><button data-view="history" aria-pressed="false">Evolución</button><button data-view="routes" aria-pressed="false">Rutas</button><button data-view="audit" aria-pressed="false">Auditoría</button><button data-view="reports" aria-pressed="false">Informes</button></nav>
 <main id="workspace" hidden>
 <aside class="left panel">
 <div class="panel-top"><h2>Páginas</h2><button id="reset">Restablecer</button></div>
@@ -69,12 +69,13 @@ main{display:grid;grid-template-columns:minmax(210px,250px) minmax(0,1fr) minmax
 <div id="resize-right" class="splitter" role="separator" aria-label="Anchura del inspector" aria-orientation="vertical" aria-valuemin="210" aria-valuemax="500" aria-valuenow="310" tabindex="0"></div><aside class="right panel"><div class="panel-top"><h2>Inspector</h2></div><div id="selected"></div><nav class="tabs" aria-label="Inspector"><button data-tab="detail" aria-pressed="true">Resumen</button><button data-tab="neighbors" aria-pressed="false">Enlaces</button><button data-tab="analytics" aria-pressed="false">Google</button><button data-tab="review" aria-pressed="false">Revisar</button></nav><div id="inspector" class="inspector-scroll"></div></aside>
 </main>
 <section id="analysis" class="analysis-shell" hidden>
- <section class="panel analysis-panel" id="analysis-pages" hidden><div class="analysis-heading"><div><h2>Rendimiento de páginas</h2><p class="muted">Estructura y métricas orgánicas por URL exacta. Incluye URL sin correspondencia en el grafo.</p></div><button id="pages-export">Exportar CSV</button></div><div class="analysis-controls"><label>Buscar URL o título<input id="rank-search" type="search"></label><label>Ordenar por<select id="rank-sort"><option value="http">Estado HTTP</option><option value="clicks" selected>Clics de Google</option><option value="impressions">Impresiones</option><option value="ctr">CTR</option><option value="position">Mejor posición media</option><option value="incoming">Entrantes</option><option value="outgoing">Salientes</option><option value="depth">Profundidad menor</option><option value="url">URL</option></select></label><label>Estado<select id="rank-state"><option value="all">Todos</option><option value="matched">En el grafo</option><option value="unmatched">Solo Google</option><option value="error">Errores</option></select></label></div><div id="rank-summary" class="summary-strip"></div><div id="rank-table" class="analysis-table"></div><div class="analysis-pager"><button id="rank-prev">Anterior</button><span id="rank-count"></span><button id="rank-next">Siguiente</button></div></section>
- <section class="panel analysis-panel" id="analysis-terms" hidden><div class="analysis-heading"><div><h2>Consultas de búsqueda</h2><p class="muted">Impresiones de filas página-consulta, no volumen de búsquedas ni usuarios únicos.</p></div><button id="terms-export">Exportar consultas CSV</button></div><div class="analysis-controls"><label>Buscar término<input id="term-search" type="search"></label><label>Ordenar por<select id="term-sort"><option value="term">Consulta</option><option value="impressions" selected>Impresiones</option><option value="clicks">Clics</option><option value="ctr">CTR</option><option value="position">Mejor posición media</option><option value="pages">Número de URL</option></select></label><label>Coincidencia<select id="term-overlap"><option value="all">Todas</option><option value="shared">Varias URL con impresiones</option></select></label></div><div class="scope-picker"><label>Filtrar por páginas (URL exactas)<input id="term-page-input" type="search" list="analysis-page-options" placeholder="Busca o pega una URL"></label><button id="term-page-add">Añadir página</button><button id="term-page-selected">Usar página del mapa</button><button id="term-page-clear">Todas las páginas</button><div id="term-page-chips" class="selection-chips" aria-live="polite"></div></div><div class="analysis-columns"><div><div id="term-table" class="analysis-table"></div><div class="analysis-pager"><button id="term-prev">Anterior</button><span id="term-count"></span><button id="term-next">Siguiente</button></div></div><div id="term-detail" class="detail-block"></div></div></section>
- <section class="panel analysis-panel" id="analysis-history" hidden><div class="analysis-heading"><div><h2>Evolución temporal</h2><p class="muted">Datos diarios del intervalo activo. Los días ausentes no se rellenan con ceros.</p></div><button id="history-export">Exportar CSV</button></div><div class="analysis-controls"><label>Serie<select id="history-scope"><option value="all">Todas las filas visibles</option><option value="page">Página seleccionada</option><option value="term">Consulta seleccionada</option><option value="compare">Comparar series elegidas</option></select></label><label>Métrica<select id="history-metric"><option value="clicks">Clics</option><option value="impressions">Impresiones</option><option value="ctr">CTR</option><option value="position">Posición media</option></select></label></div><div id="history-compare" hidden><div class="scope-picker"><label>Página (URL exacta)<input id="history-page-input" type="search" list="analysis-page-options"></label><button id="history-page-add">Añadir serie de página</button><label>Consulta exacta<input id="history-term-input" type="search" list="analysis-term-options"></label><button id="history-term-add">Añadir serie de consulta</button><button id="history-clear">Limpiar series</button><div id="history-chips" class="selection-chips" aria-live="polite"></div></div><p class="muted">Hasta 8 series. Si seleccionas páginas en Consultas, las series de términos se restringen a esas URL. Una serie de página contiene sus consultas visibles.</p></div><datalist id="analysis-page-options"></datalist><datalist id="analysis-term-options"></datalist><div id="history-caption" class="notice"></div><div id="history-summary" class="summary-strip"></div><div id="history-chart" class="chart-frame"></div><p class="muted">Los puntos ámbar indican recogidas limitadas; las interrupciones representan métricas no disponibles.</p><details class="history-details"><summary>Ver datos diarios</summary><div id="history-table" class="analysis-table"></div></details></section>
+ <section class="panel analysis-panel" id="analysis-hierarchy" hidden><div class="analysis-heading"><div><h2>Jerarquía de secciones enlazadas</h2><p class="muted">Agrupa el grafo completo por host y prefijos de ruta, con enlaces dirigidos agregados reales. No son comunidades semánticas. Abre un grupo para explorar sus subrutas; las páginas individuales abren el explorador.</p></div><div class="export-actions"><button id="hierarchy-root">Raíz</button><button id="hierarchy-up">Subir un nivel</button></div></div><div class="notice" id="hierarchy-location"></div><div id="hierarchy-summary" class="summary-strip"></div><div id="hierarchy-map" class="chart-frame"></div><div id="hierarchy-table" class="analysis-table"></div><div class="analysis-pager"><button id="hierarchy-prev">Anterior</button><span id="hierarchy-count"></span><button id="hierarchy-next">Siguiente</button></div></section>
+ <section class="panel analysis-panel" id="analysis-pages" hidden><div class="analysis-heading"><div><h2>Rendimiento de páginas</h2><p class="muted">Estructura y métricas orgánicas por URL exacta. Incluye URL sin correspondencia en el grafo.</p></div><div class="export-actions"><button id="pages-export">Exportar CSV</button><button id="pages-xlsx">Exportar Excel</button></div></div><div class="analysis-controls"><label>Buscar URL o título<input id="rank-search" type="search"></label><label>Ordenar por<select id="rank-sort"><option value="http">Estado HTTP</option><option value="clicks" selected>Clics de Google</option><option value="impressions">Impresiones</option><option value="ctr">CTR</option><option value="position">Mejor posición media</option><option value="incoming">Entrantes</option><option value="outgoing">Salientes</option><option value="depth">Profundidad menor</option><option value="url">URL</option></select></label><label>Estado<select id="rank-state"><option value="all">Todos</option><option value="matched">En el grafo</option><option value="unmatched">Solo Google</option><option value="error">Errores</option></select></label></div><div id="rank-summary" class="summary-strip"></div><div id="rank-table" class="analysis-table"></div><div class="analysis-pager"><button id="rank-prev">Anterior</button><span id="rank-count"></span><button id="rank-next">Siguiente</button></div></section>
+ <section class="panel analysis-panel" id="analysis-terms" hidden><div class="analysis-heading"><div><h2>Consultas de búsqueda</h2><p class="muted">Impresiones de filas página-consulta, no volumen de búsquedas ni usuarios únicos.</p></div><div class="export-actions"><button id="terms-export">Exportar consultas CSV</button><button id="terms-xlsx">Exportar Excel</button></div></div><div class="analysis-controls"><label>Buscar término<input id="term-search" type="search"></label><label>Ordenar por<select id="term-sort"><option value="term">Consulta</option><option value="impressions" selected>Impresiones</option><option value="clicks">Clics</option><option value="ctr">CTR</option><option value="position">Mejor posición media</option><option value="pages">Número de URL</option></select></label><label>Coincidencia<select id="term-overlap"><option value="all">Todas</option><option value="shared">Varias URL con impresiones</option></select></label></div><div class="scope-picker"><label>Filtrar por páginas (URL exactas)<input id="term-page-input" type="search" list="analysis-page-options" placeholder="Busca o pega una URL"></label><button id="term-page-add">Añadir página</button><button id="term-page-selected">Usar página del mapa</button><button id="term-page-clear">Todas las páginas</button><div id="term-page-chips" class="selection-chips" aria-live="polite"></div></div><div class="analysis-columns"><div><div id="term-table" class="analysis-table"></div><div class="analysis-pager"><button id="term-prev">Anterior</button><span id="term-count"></span><button id="term-next">Siguiente</button></div></div><div id="term-detail" class="detail-block"></div></div></section>
+ <section class="panel analysis-panel" id="analysis-history" hidden><div class="analysis-heading"><div><h2>Evolución temporal</h2><p class="muted">Datos diarios del intervalo activo. Los días ausentes no se rellenan con ceros.</p></div><div class="export-actions"><button id="history-export">Exportar CSV</button><button id="history-xlsx">Exportar Excel</button></div></div><div class="analysis-controls"><label>Serie<select id="history-scope"><option value="all">Todas las filas visibles</option><option value="page">Página seleccionada</option><option value="term">Consulta seleccionada</option><option value="compare">Comparar series elegidas</option></select></label><label>Métrica<select id="history-metric"><option value="clicks">Clics</option><option value="impressions">Impresiones</option><option value="ctr">CTR</option><option value="position">Posición media</option></select></label></div><div id="history-compare" hidden><div class="scope-picker"><label>Página (URL exacta)<input id="history-page-input" type="search" list="analysis-page-options"></label><button id="history-page-add">Añadir serie de página</button><label>Consulta exacta<input id="history-term-input" type="search" list="analysis-term-options"></label><button id="history-term-add">Añadir serie de consulta</button><button id="history-pair-add">Añadir serie URL + consulta</button><button id="history-clear">Limpiar series</button><div id="history-chips" class="selection-chips" aria-live="polite"></div></div><p class="muted">Hasta 8 series. Si seleccionas páginas en Consultas, las series de términos se restringen a esas URL. Una serie de página contiene sus consultas visibles. URL + consulta utiliza exclusivamente esa combinación, con independencia del filtro de Consultas.</p></div><datalist id="analysis-page-options"></datalist><datalist id="analysis-term-options"></datalist><div id="history-caption" class="notice"></div><div id="history-summary" class="summary-strip"></div><div id="history-chart" class="chart-frame"></div><p class="muted">Los puntos ámbar indican recogidas limitadas; las interrupciones representan métricas no disponibles.</p><details class="history-details"><summary>Ver datos diarios</summary><div id="history-table" class="analysis-table"></div></details></section>
  <section class="panel analysis-panel" id="analysis-routes" hidden><div class="analysis-heading"><div><h2>Rutas y distancia mínima</h2><p class="muted">Calculada sobre todos los enlaces del JSON, no solo el subconjunto dibujado.</p></div></div><div class="analysis-controls"><label>Origen (URL exacta)<input id="route-from" list="route-urls" type="text"></label><button id="route-use-from">Usar página seleccionada</button><label>Destino (URL exacta)<input id="route-to" list="route-urls" type="text"></label><button id="route-use-to">Usar página seleccionada</button><label>Dirección<select id="route-mode"><option value="directed">Seguir enlaces</option><option value="undirected">Ignorar dirección (conectividad)</option></select></label><button id="route-run" class="primary">Calcular ruta</button><button id="route-clear">Limpiar</button></div><datalist id="route-urls"></datalist><div id="route-result" aria-live="polite"></div></section>
- <section class="panel analysis-panel" id="analysis-audit" hidden><div class="analysis-heading"><div><h2>Auditoría estructural y SEO</h2><p class="muted">Indicios derivados de observaciones; no equivalen a diagnósticos de indexación ni a una auditoría completa.</p></div><button id="audit-export">Exportar CSV</button></div><div id="audit-summary" class="summary-strip"></div><div class="analysis-controls"><label>Indicio<select id="audit-kind"><option value="all">Todos</option><option value="http">HTTP de error enlazado</option><option value="unreachable">No alcanzada desde la raíz</option><option value="no-incoming">Sin enlaces entrantes observados</option><option value="deep">Profundidad ≥ 4</option><option value="title">Sin título</option><option value="description">Sin descripción</option><option value="h1">Sin H1</option><option value="ctr">CTR para revisar</option></select></label></div><div id="audit-table" class="analysis-table"></div><div class="analysis-pager"><button id="audit-prev">Anterior</button><span id="audit-count"></span><button id="audit-next">Siguiente</button></div></section>
- <section class="panel analysis-panel" id="analysis-reports" hidden><div class="analysis-heading"><div><h2>Informes y exportaciones</h2><p class="muted">Resultados locales del grafo y del intervalo aplicado. No se altera el SQLite original.</p></div><div class="export-actions"><button id="report-print" class="primary">Informe PDF / imprimir</button><button id="report-json">Descargar resumen JSON</button></div></div><div id="report-content"></div><div class="export-actions"><button id="report-pages">CSV de páginas</button><button id="report-terms">CSV de consultas</button><button id="report-history">CSV de evolución activa</button><button id="report-audit">CSV de auditoría</button></div><p class="notice">Las exportaciones pueden contener URL y consultas sensibles. Comparte únicamente datos autorizados. El resumen JSON no incluye consultas individuales.</p></section>
+ <section class="panel analysis-panel" id="analysis-audit" hidden><div class="analysis-heading"><div><h2>Auditoría estructural y SEO</h2><p class="muted">Indicios derivados de observaciones; no equivalen a diagnósticos de indexación ni a una auditoría completa.</p></div><div class="export-actions"><button id="audit-export">Exportar CSV</button><button id="audit-xlsx">Exportar Excel</button></div></div><div id="audit-summary" class="summary-strip"></div><div class="analysis-controls"><label>Indicio<select id="audit-kind"><option value="all">Todos</option><option value="http">HTTP de error enlazado</option><option value="unreachable">No alcanzada desde la raíz</option><option value="no-incoming">Sin enlaces entrantes observados</option><option value="deep">Profundidad ≥ 4</option><option value="title">Sin título</option><option value="description">Sin descripción</option><option value="h1">Sin H1</option><option value="ctr">CTR para revisar</option></select></label></div><div id="audit-table" class="analysis-table"></div><div class="analysis-pager"><button id="audit-prev">Anterior</button><span id="audit-count"></span><button id="audit-next">Siguiente</button></div></section>
+ <section class="panel analysis-panel" id="analysis-reports" hidden><div class="analysis-heading"><div><h2>Informes y exportaciones</h2><p class="muted">Resultados locales del grafo y del intervalo aplicado. No se altera el SQLite original.</p></div><div class="export-actions"><button id="report-print" class="primary">Informe PDF / imprimir</button><button id="report-docx">Informe Word (.docx)</button><button id="report-json">Descargar resumen JSON</button></div></div><div id="report-content"></div><div class="export-actions"><button id="report-pages">CSV de páginas</button><button id="report-terms">CSV de consultas</button><button id="report-history">CSV de evolución activa</button><button id="report-audit">CSV de auditoría</button><button id="report-pages-xlsx">Excel de páginas</button><button id="report-terms-xlsx">Excel de consultas</button><button id="report-history-xlsx">Excel de evolución</button><button id="report-audit-xlsx">Excel de auditoría</button></div><p class="notice">Las exportaciones pueden contener URL y consultas sensibles. Comparte únicamente datos autorizados. El resumen JSON no incluye consultas individuales.</p></section>
 </section>
 <article id="print-report" hidden aria-label="Informe para imprimir"></article><section id="welcome"><div class="welcome-inner"><h2>Explora tu sitio</h2><p>Abre el archivo JSON del rastreo para ver la estructura. Añade el SQLite generado por Marketing Web Analytics si quieres consultar clics, impresiones, consultas y posición.</p><p>Los archivos permanecen en tu equipo. No se conectará a Internet ni necesitas instalar Python.</p></div></section>
 <footer>Datos observados, no cobertura total de la web. Las métricas de Google representan filas visibles de Search Console; una métrica ausente no equivale a cero.</footer>
@@ -347,7 +348,7 @@ const safeText=x=>x==null||typeof x==="string";
 const dateOK=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+"T00:00:00Z"))&&new Date(x+"T00:00:00Z").toISOString().slice(0,10)===x;
 const fmt=x=>x==null?"—":Number(x).toLocaleString("es-ES",{maximumFractionDigits:2});
 const ctr=x=>x==null?"—":(x*100).toLocaleString("es-ES",{maximumFractionDigits:2})+"%";
-const MAX_FILE=64*1024*1024,MAX_NODES=100000,MAX_EDGES=500000,MAX_ROWS=100000,MAP_LIMIT=220,MAP_EDGES=2500,PAGE_SIZE=60;
+const MAX_FILE=64*1024*1024,MAX_DB_FILE=256*1024*1024,MAX_NODES=100000,MAX_EDGES=500000,MAX_ROWS=500000,MAX_ROW_TEXT=64*1024*1024,MAP_LIMIT=220,MAP_EDGES=2500,PAGE_SIZE=60;
 let graph=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Map(),selected=null,offset=0,tab="detail",metrics=new Map(),queries=new Map(),analytics=null,db=null,SQL=null,graphName="",dbName="",loading=false;
 let analystData=null;
 let visible=[],coords=new Map(),nodeElements=new Map(),edgeElements=[],focusId=null,view=[0,0,1000,800],homeView=[0,0,1000,800],drag=null,hovering=false,manualPositions=new Map(),suppressClick=null;
@@ -564,7 +565,7 @@ function installSplitter(id,side){
 }
 installSplitter("resize-left","left");installSplitter("resize-right","right");
 function refresh({layout=true}={}){if(!graph)return;const items=filtered();if(!items.some(n=>n.id===selected))selected=items[0]?.id??null;renderList(items);if(layout&&!$("workspace").hidden)renderMap(items);renderInspector();}
-async function fileBytes(file){if(!file||file.size<1||file.size>MAX_FILE)throw Error("Archivo vacío o superior a 64 MiB.");return new Uint8Array(await file.arrayBuffer());}
+async function fileBytes(file,limit=MAX_FILE){if(!file||file.size<1||file.size>limit)throw Error("Archivo vacío o superior a "+(limit/1024**2)+" MiB.");return new Uint8Array(await file.arrayBuffer());}
 function query(database,sql,params=[]){const stmt=database.prepare(sql);try{stmt.bind(params);const result=[];while(stmt.step())result.push(stmt.get());return result;}finally{stmt.free();}}
 async function engine(){if(!SQL){const raw=atob($("wasm").textContent.trim()),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);SQL=await initSqlJs({wasmBinary:bytes});}return SQL;}
 function checkDB(d){
@@ -579,12 +580,12 @@ function checkDB(d){
 function add(map,key,c,i,p){let m=map.get(key);if(!m){m={clicks:0,impressions:0,weighted:0};map.set(key,m);}m.clicks+=c;m.impressions+=i;m.weighted+=i*p;if(!Number.isSafeInteger(m.clicks)||!Number.isSafeInteger(m.impressions)||!Number.isFinite(m.weighted))throw Error("Métricas fuera del rango seguro.");}
 function calculate(database,property,start,end){
  if(!dateOK(start)||!dateOK(end)||start>end)throw Error("Fechas inválidas.");
- const days=(Date.parse(end)-Date.parse(start))/86400000+1;if(days>366)throw Error("El intervalo máximo es de 366 días.");
- const coverage=query(database,"SELECT day,coverage,row_count FROM collection WHERE property=? AND day BETWEEN ? AND ? ORDER BY day LIMIT 367",[property,start,end]);
+ const days=(Date.parse(end)-Date.parse(start))/86400000+1;if(days>500)throw Error("El intervalo máximo es de 500 días.");
+ const coverage=query(database,"SELECT day,coverage,row_count FROM collection WHERE property=? AND day BETWEEN ? AND ? ORDER BY day LIMIT 501",[property,start,end]);
  if(coverage.length>days||coverage.some(([d,c,n])=>!dateOK(d)||!["visible_exhausted","row_cap"].includes(c)||!integer(n,0,50000))||new Set(coverage.map(r=>r[0])).size!==coverage.length)throw Error("Cobertura SQLite inválida.");
  const counts=new Map(coverage.map(r=>[r[0],r[2]])),actual=new Map(),m=new Map(),q=new Map(),unmatched=new Set(),seen=new Set(),records=[],allPages=new Map(),terms=new Map(),termPages=new Map();
- const stmt=database.prepare("SELECT day,page,query,clicks,impressions,position FROM observation WHERE property=? AND day BETWEEN ? AND ? LIMIT 100001");
- let rows=0;try{stmt.bind([property,start,end]);while(stmt.step()){if(++rows>MAX_ROWS)throw Error("Más de 100.000 observaciones. Reduce el intervalo.");const [d,page,term,c,i,p]=stmt.get();if(!counts.has(d)||typeof page!=="string"||page.length>8192||typeof term!=="string"||term.length>8192||!integer(c,0,1e12)||!integer(i,0,1e12)||c>i||!Number.isFinite(p)||p<0||p>1e9||(i>0&&p<1))throw Error("Observación SQLite inválida.");const key=JSON.stringify([d,page,term]);if(seen.has(key))throw Error("Observación duplicada.");seen.add(key);actual.set(d,(actual.get(d)||0)+1);records.push([d,page,term,c,i,p]);add(allPages,page,c,i,p);add(terms,term,c,i,p);if(i>0){if(!termPages.has(term))termPages.set(term,new Set());termPages.get(term).add(page);}const id=byURL.get(page);if(!id){unmatched.add(page);continue;}add(m,id,c,i,p);if(!q.has(id))q.set(id,new Map());add(q.get(id),term,c,i,p);}}finally{stmt.free();}
+ const stmt=database.prepare("SELECT day,page,query,clicks,impressions,position FROM observation WHERE property=? AND day BETWEEN ? AND ? LIMIT ?");
+ let rows=0,textSize=0;try{stmt.bind([property,start,end,MAX_ROWS+1]);while(stmt.step()){if(++rows>MAX_ROWS)throw Error("Más de 500.000 observaciones. Reduce el intervalo.");const [d,page,term,c,i,p]=stmt.get();if(!counts.has(d)||typeof page!=="string"||page.length>8192||typeof term!=="string"||term.length>8192||!integer(c,0,1e12)||!integer(i,0,1e12)||c>i||!Number.isFinite(p)||p<0||p>1e9||(i>0&&p<1))throw Error("Observación SQLite inválida.");textSize+=page.length+term.length;if(textSize>MAX_ROW_TEXT)throw Error("Demasiado texto de consultas. Reduce el intervalo.");const key=JSON.stringify([d,page,term]);if(seen.has(key))throw Error("Observación duplicada.");seen.add(key);actual.set(d,(actual.get(d)||0)+1);records.push([d,page,term,c,i,p]);add(allPages,page,c,i,p);add(terms,term,c,i,p);if(i>0){if(!termPages.has(term))termPages.set(term,new Set());termPages.get(term).add(page);}const id=byURL.get(page);if(!id){unmatched.add(page);continue;}add(m,id,c,i,p);if(!q.has(id))q.set(id,new Map());add(q.get(id),term,c,i,p);}}finally{stmt.free();}
  if(coverage.some(([d,,n])=>(actual.get(d)||0)!==n))throw Error("Número de observaciones inconsistente.");
  for(const map of [m,allPages,terms])for(const v of map.values()){v.ctr=v.impressions?v.clicks/v.impressions:null;v.position=v.impressions?v.weighted/v.impressions:null;}
  return {metrics:m,queries:q,analystData:{records,allPages,terms,termPages},analytics:{property,start,end,days,coverage,capped:coverage.filter(r=>r[1]==="row_cap").length,unmatched:unmatched.size}};
@@ -598,7 +599,7 @@ async function loadGraph(file){
  graph=g;byId=checked.ids;byURL=new Map(g.nodes.map(n=>[n.url,n.id]));incoming=checked.ins;outgoing=checked.outs;selected=checked.seed.id;graphName=file.name;offset=0;tab="detail";resetAnalytics();$("search").value="";$("state").value="all";$("site").textContent=g.site;$("n-observed").textContent=g.coverage.observed;$("n-nodes").textContent=g.nodes.length;$("n-edges").textContent=g.edges.length;$("n-errors").textContent=g.nodes.filter(bad).length;$("workspace").hidden=false;$("toolbar").hidden=false;$("welcome").hidden=true;controls();setDownloadFilter(false);manualPositions=new Map();coords=new Map();view=[0,0,1000,800];setView();refresh();resetAnalysisGraph();info();if(db)apply();
 }
 async function loadDB(file){
- const bytes=await fileBytes(file);if(new TextDecoder().decode(bytes.slice(0,16))!=="SQLite format 3\u0000")throw Error("No es un archivo SQLite.");
+ const bytes=await fileBytes(file,MAX_DB_FILE);if(new TextDecoder().decode(bytes.slice(0,16))!=="SQLite format 3\u0000")throw Error("No es un archivo SQLite.");
  const lib=await engine(),next=new lib.Database(bytes);let props;try{props=checkDB(next);if(!props.length||props.length>100||props.some(([p,a,b])=>typeof p!=="string"||p.length>8192||!dateOK(a)||!dateOK(b)||a>b))throw Error("No hay propiedades compatibles.");}catch(e){next.close();throw e;}
  if(db)db.close();db=next;dbName=file.name;resetAnalytics();$("property").replaceChildren();for(const [p,a,b] of props){const option=text("option",p);option.value=p;option.dataset.start=a;option.dataset.end=b;$("property").append(option);}controls();if(graph)refresh();renderAnalysis();info();propertyDates();
 }
@@ -673,12 +674,12 @@ function pageLink(url){const id=byURL.get(url);return id?rowButton(url,()=>{show
 function showAnalysis(name){
  if(!graph)return;analystView=name;$("workspace").hidden=name!=="explore";$("analysis").hidden=name==="explore";
  for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===name));
- for(const key of ["pages","terms","history","routes","audit","reports"])$("analysis-"+key).hidden=key!==name;
+ for(const key of ["hierarchy","pages","terms","history","routes","audit","reports"])$("analysis-"+key).hidden=key!==name;
  if(name==="explore"){refresh();}else{hideHover();renderAnalysis();}
 }
 function clearRouteMap(){routeMap=null;$("exit-route-map").hidden=true;}
 function resetAnalysisGraph(){
- clearRouteMap();
+ clearRouteMap();resetHierarchy();
  analystView="explore";rankOffset=termOffset=auditOffset=0;lastRoute=null;activeTerm=null;clearSeriesSelections();
  $("analysis-nav").hidden=false;$("route-from").value=graph.site;$("route-to").value="";
  $("route-result").replaceChildren();$("route-urls").replaceChildren();
@@ -735,17 +736,19 @@ function renderScopeChips(){
  if(!termScope.size)termRoot.append(text("span","Todas las URL","muted"));
  for(const url of termScope)termRoot.append(rowButton(url+" ×",()=>{termScope.delete(url);termOffset=0;renderScopeChips();renderAnalysis();}));
  if(!comparisonSeries.length)histRoot.append(text("span","Añade páginas o consultas para compararlas.","muted"));
- for(const s of comparisonSeries)histRoot.append(rowButton((s.kind==="page"?"URL: ":"Consulta: ")+s.value+" ×",()=>{comparisonSeries=comparisonSeries.filter(x=>x!==s);renderScopeChips();renderHistory();}));
+ for(const s of comparisonSeries)histRoot.append(rowButton(seriesLabel(s)+" ×",()=>{comparisonSeries=comparisonSeries.filter(x=>x!==s);renderScopeChips();renderHistory();}));
 }
 function addScopePage(value){
  const url=value.trim();if(!availablePage(url)){status("Introduce una URL exacta del grafo o SQLite.",true);return;}
  if(termScope.size>=100&&!termScope.has(url)){status("Máximo 100 URL seleccionadas.",true);return;}
  termScope.add(url);termOffset=0;renderScopeChips();renderTerms();info();
 }
-function addSeries(kind,value){
- if(kind==="page"&&!availablePage(value)||kind==="term"&&!analystData?.terms.has(value)){status("Introduce una URL o consulta exacta de los datos cargados.",true);return;}
- if(!comparisonSeries.some(s=>s.kind===kind&&s.value===value)){if(comparisonSeries.length>=8){status("Máximo 8 series.",true);return;}comparisonSeries.push({kind,value});}
- $("history-scope").value="compare";renderScopeChips();renderHistory();info();
+function seriesLabel(s){return s.kind==="page"?"URL: "+s.value:s.kind==="pair"?"URL: "+s.page+" · Consulta: "+s.value:"Consulta: "+s.value;}
+function addSeries(kind,value,page=null){
+ const valid=kind==="page"?availablePage(value):kind==="term"?analystData?.terms.has(value):kind==="pair"&&analystData?.records.some(r=>r[1]===page&&r[2]===value);
+ if(!valid){status("Introduce una URL, consulta o combinación exacta de los datos cargados.",true);return false;}
+ if(!comparisonSeries.some(s=>s.kind===kind&&s.value===value&&s.page===page)){if(comparisonSeries.length>=8){status("Máximo 8 series.",true);return false;}comparisonSeries.push({kind,value,page});}
+ $("history-scope").value="compare";renderScopeChips();renderHistory();info();return true;
 }
 function renderTerms(){
  const rows=termRows(),[start,slice]=paginate(rows,termOffset,"term");termOffset=start;
@@ -755,20 +758,20 @@ function renderTerms(){
  const m=new Map();for(const [,page,term,c,i,p] of scopedRecords())if(term===activeTerm)add(m,page,c,i,p);
  const sorted=[...m].sort((a,b)=>b[1].impressions-a[1].impressions||a[0].localeCompare(b[0]));
  detail.append(metricGrid([["Clics",fmt(terms.get(activeTerm).clicks)],["Impresiones",fmt(terms.get(activeTerm).impressions)]]),rowButton("Ver evolución de esta consulta",()=>{$("history-scope").value="term";showAnalysis("history");}),rowButton("Añadir a comparación",()=>{addSeries("term",activeTerm);showAnalysis("history");}));
- for(const [url,v] of sorted.slice(0,100)){const line=text("div",null,"term-page");line.append(pageLink(url),text("small",fmt(v.clicks)+" clics · "+fmt(v.impressions)+" impr."));detail.append(line);}
+ for(const [url,v] of sorted.slice(0,100)){const line=text("div",null,"term-page");line.append(pageLink(url),text("small",fmt(v.clicks)+" clics · "+fmt(v.impressions)+" impr."),rowButton("Comparar URL + consulta",()=>{if(addSeries("pair",activeTerm,url))showAnalysis("history");}));detail.append(line);}
  detail.append(text("p",Math.min(sorted.length,100)+"/"+sorted.length+" URL con filas visibles","muted"));
 }
-function historyRows(kind=null,value=null){
+function historyRows(kind=null,value=null,page=null){
  if(!analytics||!analystData)return [];
  const scope=kind??$("history-scope").value,node=byId.get(selected),m=new Map(),coverage=new Map(analytics.coverage.map(r=>[r[0],r[1]]));
  const needle=kind===null?(scope==="page"?node?.url:activeTerm):value;
- for(const [d,url,term,c,i,p] of analystData.records)if(scope==="all"||scope==="page"&&url===needle||scope==="term"&&needle!==null&&term===needle&&(!termScope.size||termScope.has(url)))add(m,d,c,i,p);
+ for(const [d,url,term,c,i,p] of analystData.records)if(scope==="all"||scope==="page"&&url===needle||scope==="term"&&needle!==null&&term===needle&&(!termScope.size||termScope.has(url))||scope==="pair"&&url===page&&term===needle)add(m,d,c,i,p);
  const rows=[];for(let i=0;i<analytics.days;i++){const day=new Date(Date.parse(analytics.start)+i*86400000).toISOString().slice(0,10);rows.push({day,coverage:coverage.get(day)||"missing",metrics:finalize(m.get(day))});}return rows;
 }
 function historyLabel(){const scope=$("history-scope").value;return scope==="page"?(byId.get(selected)?.url||"Sin página seleccionada"):scope==="term"?(activeTerm??"Sin consulta seleccionada")+" · "+scopeDescription():scope==="compare"?"Comparación de series":"Todas las filas visibles de la propiedad";}
 const SERIES_COLORS=["#087e83","#3959a7","#ae6833","#8558a6","#b04465","#537f31","#276b91","#6a5a46"];
 function selectedHistory(){
- if($("history-scope").value==="compare")return comparisonSeries.map(s=>({label:(s.kind==="page"?"URL: ":"Consulta: ")+s.value,rows:historyRows(s.kind,s.value)}));
+ if($("history-scope").value==="compare")return comparisonSeries.map(s=>({label:seriesLabel(s),rows:historyRows(s.kind,s.value,s.page)}));
  return [{label:historyLabel(),rows:historyRows()}];
 }
 function buildHistoryChart(series,key){
@@ -846,20 +849,24 @@ function renderReports(){
 function renderAnalysis(){
  if(!graph)return;
  refreshAnalysisOptions();renderScopeChips();
- if(analystView==="pages")renderPages();else if(analystView==="terms")renderTerms();else if(analystView==="history")renderHistory();else if(analystView==="audit")renderAudit();else if(analystView==="reports")renderReports();
- for(const id of ["terms-export","history-export","report-terms","report-history"])$(id).disabled=!analytics;
+ if(analystView==="hierarchy")renderHierarchy();else if(analystView==="pages")renderPages();else if(analystView==="terms")renderTerms();else if(analystView==="history")renderHistory();else if(analystView==="audit")renderAudit();else if(analystView==="reports")renderReports();
+ for(const id of ["terms-export","history-export","report-terms","report-history","terms-xlsx","history-xlsx","report-terms-xlsx","report-history-xlsx"])$(id).disabled=!analytics;
 }
 function csvCell(value){let s=value==null?"":String(value);if(typeof value==="string"&&(/^[\s\uFEFF]*[=+\-@＝＋－＠]/u.test(s)||/^[\t\r\n]/.test(s)))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}
 function csvText(headers,rows){return [headers,...rows].map(row=>row.map(csvCell).join(",")).join("\r\n")+"\r\n";}
 function download(name,content,type){const blob=new Blob([content],{type});if(blob.size>64*1024*1024){status("La exportación supera 64 MiB.",true);return;}const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function exportCSV(kind){
- if(!graph)return;const context=[graph.site,graph.crawl_id,analytics?.property??null,analytics?.start??null,analytics?.end??null,analytics?.coverage.length??null,analytics?.days??null,analytics?.capped??null];
+function tableExportData(kind){const context=[graph.site,graph.crawl_id,analytics?.property??null,analytics?.start??null,analytics?.end??null,analytics?.coverage.length??null,analytics?.days??null,analytics?.capped??null];
  let headers,rows;
  if(kind==="pages"){headers=["url","observed","http","depth","incoming","outgoing","clicks","impressions","ctr","position"];rows=pageRows().map(r=>[r.url,r.observed,r.status,r.depth,r.incoming,r.outgoing,...metricRaw(r)]);}
  else if(kind==="terms"){headers=["query","selected_url_scope","pages_with_impressions","clicks","impressions","ctr","position"];rows=termRows().map(r=>[r.term,termScope.size?JSON.stringify([...termScope]):"all",r.pages,...metricRaw(r)]);}
  else if(kind==="history"){headers=["series","day","coverage","clicks","impressions","ctr","position"];rows=selectedHistory().flatMap(s=>s.rows.map(r=>[s.label,r.day,r.coverage,...metricRaw(r.metrics)]));}
  else{headers=["signal","url","evidence"];rows=selectedAudit().map(r=>[r.kind,r.url,r.evidence]);}
- download(kind+".csv","\uFEFF"+csvText(["site","crawl_id","property","start","end","collected_days","requested_days","capped_days",...headers],rows.map(row=>[...context,...row])),"text/csv;charset=utf-8");
+ return {headers,rows,contextHeaders:["site","crawl_id","property","start","end","collected_days","requested_days","capped_days"],context};
+}
+function exportCSV(kind){
+ if(!graph)return;
+ const {headers,rows,contextHeaders,context}=tableExportData(kind);
+ download(kind+".csv","\uFEFF"+csvText([...contextHeaders,...headers],rows.map(row=>[...context,...row])),"text/csv;charset=utf-8");
 }
 for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>showAnalysis(b.dataset.view));
 for(const [ids,fn] of [[["rank-search","rank-sort","rank-state"],()=>{rankDirection=null;rankOffset=0;renderPages();}],[["term-search","term-sort","term-overlap"],()=>{termDirection=null;termOffset=0;renderTerms();}],[["audit-kind"],()=>{auditOffset=0;renderAudit();}],[["history-scope","history-metric"],renderHistory]])for(const id of ids)$(id).addEventListener(id.endsWith("search")?"input":"change",fn);
@@ -877,6 +884,7 @@ $("term-page-selected").addEventListener("click",()=>{if(selected)addScopePage(b
 $("term-page-clear").addEventListener("click",()=>{termScope.clear();termOffset=0;renderScopeChips();renderTerms();});
 $("history-page-add").addEventListener("click",()=>{addSeries("page",$("history-page-input").value.trim());$("history-page-input").value="";});
 $("history-term-add").addEventListener("click",()=>{addSeries("term",$("history-term-input").value);$("history-term-input").value="";});
+$("history-pair-add").addEventListener("click",()=>{if(addSeries("pair",$("history-term-input").value,$("history-page-input").value.trim())){$("history-page-input").value="";$("history-term-input").value="";}});
 $("history-clear").addEventListener("click",()=>{comparisonSeries=[];renderScopeChips();renderHistory();});
 function reportTable(headers,rows){
  const t=text("table",null,"print-table"),head=text("thead"),tr=text("tr");for(const v of headers)tr.append(text("th",v));head.append(tr);t.append(head);
@@ -892,7 +900,7 @@ function buildPrintReport(){
   overview.append(metricGrid(Object.keys(metricLabels).map(k=>[metricLabels[k],metricValue(k,d.analytics.totals?.[k])])));
   const trends=printSection(root,"Evolución general","Intervalo aplicado. Los huecos indican ausencia de filas; borde ámbar indica recogida limitada.");
   for(const key of ["clicks","impressions","ctr","position"]){const block=text("div",null,"print-chart");block.append(text("h3",metricLabels[key]),buildHistoryChart([{label:"Propiedad",rows:historyRows("all")}],key));trends.append(block);}
-  if(comparisonSeries.length){const series=comparisonSeries.map(s=>({label:(s.kind==="page"?"URL: ":"Consulta: ")+s.value,rows:historyRows(s.kind,s.value)}));const chosen=printSection(root,"Series comparadas",scopeDescription()+" · métrica seleccionada: "+metricLabels[$("history-metric").value]);chosen.append(seriesLegend(series),buildHistoryChart(series,$("history-metric").value));}
+  if(comparisonSeries.length){const series=comparisonSeries.map(s=>({label:seriesLabel(s),rows:historyRows(s.kind,s.value,s.page)}));const chosen=printSection(root,"Series comparadas",scopeDescription()+" · métrica seleccionada: "+metricLabels[$("history-metric").value]);chosen.append(seriesLegend(series),buildHistoryChart(series,$("history-metric").value));}
   const topPages=[...analystData.allPages].sort((a,b)=>b[1].clicks-a[1].clicks||a[0].localeCompare(b[0])).slice(0,12);
   printSection(root,"Páginas con más clics","Primeras 12 URL con filas visibles, propiedad completa.").append(reportTable(["URL","Clics","Impr.","CTR","Pos."],topPages.map(([url,m])=>[url,...metricCells(finalize(m))])));
   const {terms}=scopedTerms(),topTerms=[...terms].sort((a,b)=>b[1].impressions-a[1].impressions||a[0].localeCompare(b[0])).slice(0,12);
@@ -908,5 +916,212 @@ function buildPrintReport(){
 }
 $("report-print").addEventListener("click",()=>{buildPrintReport();window.print();});
 window.addEventListener("beforeprint",()=>{if(graph)buildPrintReport();});
+
+/* Native, local OOXML exports. No external resources or dependencies. */
+const OFFICE_MAX=64*1024*1024,officeEncoder=new TextEncoder();
+const xmlDecl='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+const packageRel="http://schemas.openxmlformats.org/package/2006/relationships";
+const officeRel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const contentNS="http://schemas.openxmlformats.org/package/2006/content-types";
+function xmlValue(value){
+ return String(value??"").replace(/[^\u0009\u000a\u000d\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu,"\uFFFD").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&apos;");
+}
+const crcTable=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
+function zipCRC(bytes){let crc=0xffffffff;for(const byte of bytes)crc=crcTable[(crc^byte)&255]^(crc>>>8);return (crc^0xffffffff)>>>0;}
+function officeZip(parts){
+ // Stored ZIP entries are deterministic and supported by Office and standard ZIP tools.
+ const chunks=[],central=[];let offset=0,centralSize=0;
+ for(const [name,value] of Object.entries(parts)){
+  const key=officeEncoder.encode(name),data=typeof value==="string"?officeEncoder.encode(value):value;
+  if(!(data instanceof Uint8Array)||data.length>OFFICE_MAX||offset+data.length+30+key.length>OFFICE_MAX)throw Error("La exportación supera 64 MiB. Reduce el intervalo.");
+  const crc=zipCRC(data),local=new Uint8Array(30+key.length),l=new DataView(local.buffer);
+  l.setUint32(0,0x04034b50,true);l.setUint16(4,20,true);l.setUint16(6,0x800,true);l.setUint16(12,33,true);l.setUint32(14,crc,true);l.setUint32(18,data.length,true);l.setUint32(22,data.length,true);l.setUint16(26,key.length,true);local.set(key,30);
+  const entry=new Uint8Array(46+key.length),c=new DataView(entry.buffer);
+  c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x800,true);c.setUint16(14,33,true);c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,key.length,true);c.setUint32(42,offset,true);entry.set(key,46);
+  chunks.push(local,data);central.push(entry);offset+=local.length+data.length;centralSize+=entry.length;
+ }
+ const end=new Uint8Array(22),e=new DataView(end.buffer);e.setUint32(0,0x06054b50,true);e.setUint16(8,central.length,true);e.setUint16(10,central.length,true);e.setUint32(12,centralSize,true);e.setUint32(16,offset,true);
+ if(offset+centralSize+end.length>OFFICE_MAX)throw Error("La exportación supera 64 MiB. Reduce el intervalo.");
+ const result=new Uint8Array(offset+centralSize+end.length);let cursor=0;for(const bytes of [...chunks,...central,end]){result.set(bytes,cursor);cursor+=bytes.length;}return result;
+}
+function relationships(items){
+ return xmlDecl+'<Relationships xmlns="'+packageRel+'">'+items.map(([id,type,target])=>'<Relationship Id="'+id+'" Type="'+officeRel+'/'+type+'" Target="'+target+'"/>').join("")+'</Relationships>';
+}
+function officeTypes(overrides,images=false){
+ return xmlDecl+'<Types xmlns="'+contentNS+'"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+(images?'<Default Extension="png" ContentType="image/png"/>':'')+overrides.map(([name,type])=>'<Override PartName="/'+name+'" ContentType="'+type+'"/>').join("")+'</Types>';
+}
+function excelColumn(index){
+ let result="";for(let n=index+1;n>0;n=Math.floor((n-1)/26))result=String.fromCharCode(65+(n-1)%26)+result;return result;
+}
+function xlsxSheet(headers,rows){
+ if(rows.length>=1048576||headers.length>16384)throw Error("La tabla excede los límites de Excel.");
+ let count=0;const chunks=[];
+ function write(row,index){
+  if(row.length!==headers.length)throw Error("Tabla de exportación inconsistente.");
+  const cells=row.map((value,i)=>{
+   const ref=excelColumn(i)+(index+1),style=index===0?1:headers[i]==="ctr"?2:headers[i]==="position"?3:0;
+   const cell='<c r="'+ref+'" s="'+style+'"';
+   if(value==null)return cell+'/>';
+   if(typeof value==="number"&&Number.isFinite(value))return cell+'><v>'+value+'</v></c>';
+   if(typeof value==="boolean")return cell+' t="b"><v>'+(value?1:0)+'</v></c>';
+   // Inline text, not formulas, even for strings beginning with =, +, - or @.
+   if(String(value).length>32767)throw Error("Una celda supera 32.767 caracteres. Reduce la selección.");
+   return cell+' t="inlineStr"><is><t xml:space="preserve">'+xmlValue(value)+'</t></is></c>';
+  }).join("");
+  const item='<row r="'+(index+1)+'">'+cells+'</row>';count+=item.length;
+  if(count>OFFICE_MAX/2)throw Error("La tabla es demasiado grande. Reduce el intervalo.");
+  chunks.push(item);
+ }
+ write(headers,0);rows.forEach((row,i)=>write(row,i+1));
+ const cols=headers.map((h,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+(/url|query|scope|evidence|serie|valor/i.test(h)?48:20)+'" customWidth="1"/>').join("");
+ return xmlDecl+'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>'+cols+'</cols><sheetData>'+chunks.join("")+'</sheetData><autoFilter ref="A1:'+excelColumn(headers.length-1)+(rows.length+1)+'"/></worksheet>';
+}
+function officeWorkbook(data){
+ const styleNS="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+ const styles=xmlDecl+'<styleSheet xmlns="'+styleNS+'"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+ const types="application/vnd.openxmlformats-officedocument.spreadsheetml.";
+ return officeZip({
+  "[Content_Types].xml":officeTypes([["xl/workbook.xml",types+"sheet.main+xml"],["xl/styles.xml",types+"styles+xml"],["xl/worksheets/sheet1.xml",types+"worksheet+xml"],["xl/worksheets/sheet2.xml",types+"worksheet+xml"]]),
+  "_rels/.rels":relationships([["rId1","officeDocument","xl/workbook.xml"]]),
+  "xl/workbook.xml":xmlDecl+'<workbook xmlns="'+styleNS+'" xmlns:r="'+officeRel+'"><bookViews><workbookView/></bookViews><sheets><sheet name="Datos" sheetId="1" r:id="rId1"/><sheet name="Contexto" sheetId="2" r:id="rId2"/></sheets></workbook>',
+  "xl/_rels/workbook.xml.rels":relationships([["rId1","worksheet","worksheets/sheet1.xml"],["rId2","worksheet","worksheets/sheet2.xml"],["rId3","styles","styles.xml"]]),
+  "xl/styles.xml":styles,
+  "xl/worksheets/sheet1.xml":xlsxSheet(data.headers,data.rows),
+  "xl/worksheets/sheet2.xml":xlsxSheet(["Campo","Valor"],data.contextHeaders.map((v,i)=>[v,data.context[i]]))
+ });
+}
+function officeAction(fn){
+ try{fn();}catch(e){status(e.message||"No se pudo generar la exportación.",true);}
+}
+function exportXLSX(kind){
+ if(!graph)return;
+ officeAction(()=>download(kind+".xlsx",officeWorkbook(tableExportData(kind)),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+}
+function wordParagraph(value,style="",bold=false){
+ return '<w:p>'+(style?'<w:pPr><w:pStyle w:val="'+style+'"/></w:pPr>':'')+'<w:r>'+(bold?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+xmlValue(value)+'</w:t></w:r></w:p>';
+}
+function wordTable(rows){
+ if(!rows.length||!rows[0].length)return "";
+ const n=rows[0].length,total=9360,wide=n>2?Math.floor(total*.43):Math.floor(total/n);
+ const widths=Array.from({length:n},(_,i)=>i===0?wide:Math.floor((total-wide)/Math.max(1,n-1)));
+ const borders=["top","left","bottom","right","insideH","insideV"].map(k=>'<w:'+k+' w:val="single" w:sz="4" w:color="CBD5E1"/>').join("");
+ return '<w:tbl><w:tblPr><w:tblW w:w="'+total+'" w:type="dxa"/><w:tblBorders>'+borders+'</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>'+widths.map(v=>'<w:gridCol w:w="'+v+'"/>').join("")+'</w:tblGrid>'+rows.map((row,i)=>'<w:tr>'+(i===0?'<w:trPr><w:tblHeader/></w:trPr>':'')+row.map((v,j)=>'<w:tc><w:tcPr><w:tcW w:w="'+widths[j]+'" w:type="dxa"/>'+(i===0?'<w:shd w:fill="E2EEF0"/>':'')+'</w:tcPr>'+wordParagraph(v,"",i===0)+'</w:tc>').join("")+'</w:tr>').join("")+'</w:tbl>';
+}
+function chartPNG(chart){
+ // The report charts consist only of SVG lines, circles and text. Draw those
+ // primitives locally, preserving real positions, gaps, colours and axes.
+ const box=chart.getAttribute("viewBox").split(/\s+/).map(Number),canvas=document.createElement("canvas");
+ const w=box[2],h=box[3];canvas.width=w*2;canvas.height=h*2;const ctx=canvas.getContext("2d");if(!ctx)throw Error("No se pudo dibujar la gráfica.");
+ ctx.scale(2,2);ctx.fillStyle="#ffffff";ctx.fillRect(0,0,w,h);
+ const val=(node,key)=>Number(node.getAttribute(key));
+ for(const node of chart.children){
+  if(node.localName==="line"){ctx.beginPath();ctx.strokeStyle=node.getAttribute("stroke")||"#dbe4e9";ctx.lineWidth=val(node,"stroke-width")||1;ctx.moveTo(val(node,"x1"),val(node,"y1"));ctx.lineTo(val(node,"x2"),val(node,"y2"));ctx.stroke();}
+  else if(node.localName==="circle"){ctx.beginPath();ctx.arc(val(node,"cx"),val(node,"cy"),val(node,"r"),0,2*Math.PI);ctx.fillStyle=node.getAttribute("fill")||"#087e83";ctx.fill();ctx.strokeStyle=node.getAttribute("stroke")||"#ffffff";ctx.lineWidth=val(node,"stroke-width")||1;ctx.stroke();}
+  else if(node.localName==="text"){ctx.font="12px Arial";ctx.fillStyle="#43536a";ctx.textAlign=({start:"left",middle:"center",end:"right"})[node.getAttribute("text-anchor")]||"left";ctx.fillText(node.textContent,val(node,"x"),val(node,"y"));}
+ }
+ const bytes=atob(canvas.toDataURL("image/png").split(",")[1]);return Uint8Array.from(bytes,c=>c.charCodeAt(0));
+}
+function wordPicture(id){
+ const width=5943600,height=1717040;
+ return '<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+width+'" cy="'+height+'"/><wp:docPr id="'+id+'" name="Gráfica '+id+'"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+id+'" name="chart'+id+'.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdChart'+id+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+width+'" cy="'+height+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+}
+function officeDocument(root){
+ const wNS="http://schemas.openxmlformats.org/wordprocessingml/2006/main",types="application/vnd.openxmlformats-officedocument.wordprocessingml.";
+ const images={},rels=[["rIdStyles","styles","styles.xml"]];let count=0;
+ function convert(node){
+  if(node.localName==="svg"){
+   const id=++count;images["word/media/chart"+id+".png"]=chartPNG(node);rels.push(["rIdChart"+id,"image","media/chart"+id+".png"]);return wordPicture(id);
+  }
+  if(node.localName==="table")return wordTable([...node.rows].map(row=>[...row.cells].map(cell=>cell.textContent)));
+  if(node.classList.contains("metric-grid"))return wordTable([["Métrica","Valor"],...[...node.children].map(c=>[c.children[0].textContent,c.children[1].textContent])]);
+  if(node.classList.contains("series-legend"))return [...node.children].map((c,i)=>{
+   const color=SERIES_COLORS[i%SERIES_COLORS.length].slice(1).toUpperCase();
+   return '<w:p><w:r><w:rPr><w:color w:val="'+color+'"/><w:b/></w:rPr><w:t>■</w:t></w:r><w:r><w:t xml:space="preserve"> '+xmlValue(c.textContent)+' (#'+color+')</w:t></w:r></w:p>';
+  }).join("");
+  const style={h1:"Title",h2:"Heading1",h3:"Heading2"}[node.localName];
+  if(style||node.localName==="p")return wordParagraph(node.textContent,style||"");
+  return [...node.children].map(convert).join("");
+ }
+ const body=[...root.children].map(convert).join("");
+ const styles=xmlDecl+'<w:styles xmlns:w="'+wNS+'"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:after="120"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="21"/></w:rPr></w:style>'+[["Title","Title",42,"173943"],["Heading1","heading 1",30,"087E83"],["Heading2","heading 2",24,"173943"]].map(([id,name,size,color])=>'<w:style w:type="paragraph" w:styleId="'+id+'"><w:name w:val="'+name+'"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:b/><w:color w:val="'+color+'"/><w:sz w:val="'+size+'"/></w:rPr></w:style>').join("")+'</w:styles>';
+ return officeZip({
+  "[Content_Types].xml":officeTypes([["word/document.xml",types+"document.main+xml"],["word/styles.xml",types+"styles+xml"]],true),
+  "_rels/.rels":relationships([["rId1","officeDocument","word/document.xml"]]),
+  "word/document.xml":xmlDecl+'<w:document xmlns:w="'+wNS+'" xmlns:r="'+officeRel+'" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>',
+  "word/styles.xml":styles,"word/_rels/document.xml.rels":relationships(rels),...images
+ });
+}
+for(const kind of ["pages","terms","history","audit"])for(const id of [kind+"-xlsx","report-"+kind+"-xlsx"])$(id).addEventListener("click",()=>exportXLSX(kind));
+$("report-docx").addEventListener("click",()=>{if(graph)officeAction(()=>download("seo-report.docx",officeDocument(buildPrintReport()),"application/vnd.openxmlformats-officedocument.wordprocessingml.document"));});
+
+/* Full-snapshot URL hierarchy, separate from the sampled modularity layout. */
+let hierarchyPrefix=[],hierarchyOffset=0;
+const HIERARCHY_PAGE=50,HIERARCHY_MAP=24,HIERARCHY_EDGES=120;
+function resetHierarchy(){hierarchyPrefix=[];hierarchyOffset=0;}
+function hierarchyParts(url){const u=new URL(url);return [u.host,...u.pathname.split("/").filter(Boolean)];}
+function hierarchyGroups(prefix){
+ const groups=new Map(),assignment=new Map();let pages=0,internal=0;
+ for(const n of graph.nodes){
+  const parts=hierarchyParts(n.url);
+  if(prefix.some((part,i)=>parts[i]!==part))continue;
+  const leaf=parts.length===prefix.length,next=leaf?n.url:parts[prefix.length],key=JSON.stringify([leaf,next]);
+  let g=groups.get(key);
+  if(!g){g={key,label:next,leaf,id:leaf?n.id:null,parts:leaf?null:[...prefix,next],pages:0,observed:0,errors:0,internal:0,incoming:0,outgoing:0};groups.set(key,g);}
+  g.pages++;g.observed+=Number(n.observed);g.errors+=Number(bad(n));assignment.set(n.id,g);pages++;
+ }
+ const links=new Map();
+ for(const e of graph.edges){
+  const source=assignment.get(e.source),target=assignment.get(e.target);
+  if(!source||!target)continue;
+  internal++;if(source===target){source.internal++;continue;}
+  source.outgoing++;target.incoming++;const key=JSON.stringify([source.key,target.key]);
+  let link=links.get(key);if(!link){link={source:source.key,target:target.key,count:0};links.set(key,link);}link.count++;
+ }
+ return {groups:[...groups.values()].sort((a,b)=>b.pages-a.pages||a.label.localeCompare(b.label)),links:[...links.values()],pages,internal};
+}
+function openHierarchyGroup(g){
+ if(g.leaf){showAnalysis("explore");choose(g.id,true);return;}
+ hierarchyPrefix=g.parts;hierarchyOffset=0;renderHierarchy();
+}
+function renderHierarchy(){
+ if(!graph)return;
+ const data=hierarchyGroups(hierarchyPrefix),groups=data.groups,root=$("hierarchy-map");
+ $("hierarchy-location").textContent=hierarchyPrefix.length?hierarchyPrefix.join(" / "):"Todos los hosts del snapshot";
+ $("hierarchy-up").disabled=!hierarchyPrefix.length;$("hierarchy-root").disabled=!hierarchyPrefix.length;
+ summary("hierarchy-summary",[["URL del nivel",fmt(data.pages)],["Grupos y páginas",fmt(groups.length)],["Enlaces internos al nivel",fmt(data.internal)]]);
+ const picked=groups.slice(0,HIERARCHY_MAP),points=new Map(),w=1000,h=620,centerX=w/2,centerY=h/2;
+ const chart=svg("svg",{viewBox:"0 0 "+w+" "+h,role:"group","aria-label":"Grupos de rutas con enlaces dirigidos agregados"});
+ const defs=svg("defs"),marker=svg("marker",{id:"hierarchy-arrow",markerWidth:7,markerHeight:7,refX:6,refY:3.5,orient:"auto"});marker.append(svg("path",{d:"M0 0 L7 3.5 L0 7 Z",fill:"#527481"}));defs.append(marker);chart.append(defs);
+ const maxRadius=Math.min(39,Math.max(14,176*Math.sin(Math.PI/Math.max(2,picked.length))));
+ for(const [i,g] of picked.entries()){
+  const angle=i*2*Math.PI/Math.max(1,picked.length)-Math.PI/2,r=10+(maxRadius-10)*Math.sqrt(g.pages/Math.max(1,picked[0].pages));
+  points.set(g.key,{x:picked.length===1?centerX:centerX+390*Math.cos(angle),y:picked.length===1?centerY:centerY+240*Math.sin(angle),r});
+ }
+ const eligible=data.links.filter(l=>points.has(l.source)&&points.has(l.target)).sort((a,b)=>b.count-a.count);
+ let drawn=0;
+ for(const link of eligible.slice(0,HIERARCHY_EDGES)){
+  const a=points.get(link.source),b=points.get(link.target),dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
+  if(d<=a.r+b.r+8)continue;
+  const x1=a.x+dx*a.r/d,y1=a.y+dy*a.r/d,x2=b.x-dx*(b.r+6)/d,y2=b.y-dy*(b.r+6)/d;
+  const curve=12,path=svg("path",{d:"M"+x1+" "+y1+" Q"+((a.x+b.x)/2-dy*curve/d)+" "+((a.y+b.y)/2+dx*curve/d)+" "+x2+" "+y2,fill:"none",stroke:"#527481","stroke-opacity":.55,"stroke-width":Math.min(5,1+Math.log2(link.count)),"marker-end":"url(#hierarchy-arrow)"});
+  const tip=svg("title");tip.textContent=link.count+" enlaces dirigidos entre grupos";path.append(tip);chart.append(path);drawn++;
+ }
+ for(const [i,g] of picked.entries()){
+  const p=points.get(g.key),group=svg("g",{role:"button",tabindex:0,"aria-label":g.label+" · "+g.pages+" URL"});
+  const circle=svg("circle",{cx:p.x,cy:p.y,r:p.r,fill:GROUP_COLORS[i%GROUP_COLORS.length],stroke:"#173943","stroke-width":1.2});const title=svg("title");title.textContent=g.label+" · "+g.pages+" URL · "+g.internal+" enlaces internos al grupo";circle.append(title);
+  const amount=svg("text",{x:p.x,y:p.y+4,"text-anchor":"middle",fill:"#173943","font-size":13,"font-weight":600});amount.textContent=g.pages;
+  const label=svg("text",{x:p.x,y:p.y+p.r+15,"text-anchor":"middle",fill:"#173943","font-size":12});label.textContent=g.label.length>26?g.label.slice(0,25)+"…":g.label;
+  group.append(circle,amount,label);group.addEventListener("click",()=>openHierarchyGroup(g));group.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openHierarchyGroup(g);}});chart.append(group);
+ }
+ root.replaceChildren(chart,text("p",picked.length+"/"+groups.length+" grupos en el dibujo · "+drawn+"/"+data.links.length+" conexiones agrupadas dibujadas. La tabla permite navegar todos los grupos. Las flechas no representan enlaces inferidos.","muted"));
+ const start=Math.min(hierarchyOffset,Math.max(0,Math.floor((groups.length-1)/HIERARCHY_PAGE)*HIERARCHY_PAGE));hierarchyOffset=start;
+ $("hierarchy-count").textContent=(groups.length?start+1:0)+"–"+Math.min(start+HIERARCHY_PAGE,groups.length)+" de "+fmt(groups.length);
+ $("hierarchy-prev").disabled=start===0;$("hierarchy-next").disabled=start+HIERARCHY_PAGE>=groups.length;
+ table("hierarchy-table",["Grupo o página","URL","Observadas","Errores","Enlaces internos","Entrantes","Salientes"],groups.slice(start,start+HIERARCHY_PAGE).map(g=>[rowButton(g.label,()=>openHierarchyGroup(g)),g.pages,g.observed,g.errors,g.internal,g.incoming,g.outgoing]));
+}
+$("hierarchy-root").addEventListener("click",()=>{resetHierarchy();renderHierarchy();});
+$("hierarchy-up").addEventListener("click",()=>{hierarchyPrefix.pop();hierarchyOffset=0;renderHierarchy();});
+$("hierarchy-prev").addEventListener("click",()=>{hierarchyOffset=Math.max(0,hierarchyOffset-HIERARCHY_PAGE);renderHierarchy();});
+$("hierarchy-next").addEventListener("click",()=>{hierarchyOffset+=HIERARCHY_PAGE;renderHierarchy();});
 </script>
 </body></html>
