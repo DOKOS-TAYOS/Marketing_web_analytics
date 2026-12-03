@@ -13,6 +13,8 @@ from .gsc import Query, collect_day, validate_property
 
 _LOG = logging.getLogger(__name__)
 
+MAX_COLLECTION_DAYS = 500
+
 
 class GscError(ValueError):
     """Sanitized collection error; never include remote response bodies."""
@@ -31,8 +33,8 @@ class CollectionRun:
 def validate_range(property_id: str, start: date, end: date, max_requests: int,
                    row_limit: int, delay: float) -> None:
     validate_property(property_id)
-    if type(start) is not date or type(end) is not date or not 0 <= (end-start).days < 31:
-        raise ValueError("Collect at most 31 consecutive days")
+    if type(start) is not date or type(end) is not date or not 0 <= (end-start).days < MAX_COLLECTION_DAYS:
+        raise ValueError(f"Collect at most {MAX_COLLECTION_DAYS} consecutive days")
     if type(max_requests) is not int or not 1 <= max_requests <= 1000:
         raise ValueError("Invalid request budget")
     if type(row_limit) is not int or not 500 <= row_limit <= 25000:

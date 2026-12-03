@@ -136,7 +136,7 @@ Fuentes oficiales de los pasos (consultadas el 3 de diciembre de 2026): [requisi
 
 Localiza el tipo exacto de propiedad en Search Console. El identificador de dominio es, por ejemplo, sc-domain:example.com; el de prefijo de URL es, por ejemplo, https://www.example.com/. Usa el identificador real, incluido protocolo y barra final si corresponde. No conviertas una propiedad de prefijo en una de dominio.
 
-Este ejemplo utiliza una propiedad de dominio ficticia y fechas históricas de ejemplo. Sustituye la propiedad y selecciona fechas que Search Console ya muestre como definitivas (máximo 31 días por recogida). Los días se interpretan en la zona horaria del Pacífico de Search Console. Ejecuta la orden completa en una sola línea, en PowerShell o Linux:
+Este ejemplo utiliza una propiedad de dominio ficticia y fechas históricas de ejemplo. Sustituye la propiedad y selecciona fechas que Search Console ya muestre como definitivas (máximo 500 días por recogida). Los días se interpretan en la zona horaria del Pacífico de Search Console. Ejecuta la orden completa en una sola línea, en PowerShell o Linux:
 
 ~~~sh
 marketing-web-analytics collect-gsc --client-secrets "$HOME/mwa-private/client_secret.json" --database "$HOME/mwa-private/analytics.sqlite" --property "sc-domain:example.com" --start 2026-11-01 --end 2026-11-07 --confirm-authorized --resume
@@ -195,3 +195,18 @@ Los códigos de salida de adquisición son 0 (operación terminada según su con
 La instalación local es el despliegue previsto; no necesitas publicar la web, levantar un contenedor ni abrir puertos. La conexión OAuth usa temporalmente el navegador y un puerto local de loopback. Cuando recibas una actualización del repositorio, conserva config.toml, data/ y mwa-private; actualiza el checkout (git pull --ff-only si lo clonaste y está limpio) o extrae el nuevo ZIP en otra carpeta, y vuelve a ejecutar los comandos de instalación del paso 1. No copies .venv de un sistema operativo a otro. Mantén las copias privadas y no subas credenciales, bases ni informes a Git.
 
 Más información: [piloto](pilot.md), [Search Console](search-console.md), [visualizador](viewer.md), [informes](reports.md), [mantenimiento](maintenance.md), [roadmap](roadmap.md). El [adaptador CrawlSEO](crawlseo.md) es opcional y no interviene en ningún paso de esta guía.
+
+## 9. Recuperar el histórico disponible de ITCL
+
+Si tienes autorización sobre `https://itcl.es/`, utiliza la propiedad exacta que aparece en Search Console: `sc-domain:itcl.es` solo si existe y tienes acceso; si no, usa el prefijo verificado (por ejemplo, `https://itcl.es/`). Comprueba primero en Rendimiento las fechas definitivas disponibles. Google conserva aproximadamente 16 meses; recuperar fechas anteriores requiere exportaciones conservadas por ITCL. No uses BigQuery si quieres evitar servicios con facturación.
+
+Ejemplo de un intervalo de más de un año, a fecha 2026-12-03 (ajusta las fechas a las definitivas y disponibles en tu propiedad):
+
+~~~sh
+marketing-web-analytics collect-gsc --client-secrets "$HOME/mwa-private/client_secret.json" --database "$HOME/mwa-private/analytics.sqlite" --property "sc-domain:itcl.es" --start 2025-11-03 --end 2026-11-30 --max-requests 1000 --confirm-authorized --resume
+marketing-web-analytics plan-gsc --database "$HOME/mwa-private/analytics.sqlite" --property "sc-domain:itcl.es" --start 2025-11-03 --end 2026-11-30
+~~~
+
+Si la recogida se interrumpe, revisa el motivo y repite la misma orden con `--resume`. Si hay una cuota agotada o autorización expirada, resuelve primero ese motivo. No se garantiza recuperar todas las consultas. Conserva la base para futuras actualizaciones. Si el visor supera sus límites de memoria o intervalo, selecciona un intervalo menor: la base conserva todos los días almacenados.
+
+Para estructura, configura `start_url = "https://itcl.es/"` y ejecuta el piloto autorizado con `--data-only`. El piloto continúa limitado a 25 páginas; **no equivale a rastrear toda la web**. La activación del rastreo general requiere revisar el primer piloto real. El grafo y el SQLite son fuentes distintas; las URL devueltas por Google también aparecen en Páginas aunque no estén en el grafo.
