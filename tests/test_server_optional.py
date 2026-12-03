@@ -40,3 +40,63 @@ class ServerOptionalTests(unittest.TestCase):
         StructuredProvider("llama_cpp", "https://inference.example/v1", "")
         with self.assertRaises(ValueError):
             StructuredProvider("openai", "https://other.example/v1", "secret")
+
+
+    def test_provider_payloads_and_no_redirects(self):
+        import json
+        from unittest.mock import patch
+
+        import httpx
+        from pydantic import BaseModel, ConfigDict
+        from marketing_web_analytics.ai.providers import (
+            ProviderError, StructuredProvider, StructuredRequest, Usage,
+        )
+
+        class Result(BaseModel):
+            model_config = ConfigDict(extra="forbid")
+            label: str
+
+        request = StructuredRequest("Classify only.", {"text": "synthetic"}, Result, "classification")
+        calls = []
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            calls.append(req)
+            body = json.loads(req.content)
+            if req.url.path.endswith("/responses"):
+                self.assertIs(body["store"], False)
+                self.assertEqual(body["model"], "gpt-6-luna")
+                self.assertEqual(body["text"]["format"]["type"], "json_schema")
+                return httpx.Response(200, json={
+                    "status": "completed", "output": [{"type": "message", "content": [
+                        {"type": "output_text", "text": '{"label":"ok"}'}]}],
+                    "usage": {"input_tokens": 12, "output_tokens": 3,
+                              "input_tokens_details": {"cached_tokens": 2}}})
+            self.assertEqual(body["max_tokens"], 1024)
+            self.assertFalse(body["stream"])
+            self.assertNotIn("authorization", req.headers)
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop",
+                "message": {"content": '{"label":"ok"}'}}],
+                "usage": {"prompt_tokens": 7, "completion_tokens": 2}})
+
+        real_client = httpx.Client
+        for kind, url, key, model, expected in (
+            ("openai", "https://api.openai.com/v1", "synthetic-key", "gpt-6-luna", Usage(12, 3, 2)),
+            ("llama_cpp", "http://127.0.0.1:8080/v1", "", "gguf-test", Usage(7, 2)),
+        ):
+            with patch("marketing_web_analytics.ai.providers.httpx.Client",
+                       return_value=real_client(transport=httpx.MockTransport(handler))) as factory:
+                result, usage = StructuredProvider(kind, url, key).generate(model, request)
+                self.assertEqual(result.label, "ok")
+                self.assertEqual(usage, expected)
+                self.assertFalse(factory.call_args.kwargs["follow_redirects"])
+                self.assertFalse(factory.call_args.kwargs["trust_env"])
+        self.assertEqual(len(calls), 2)
+
+        def redirect(req: httpx.Request) -> httpx.Response:
+            return httpx.Response(302, headers={"Location": "https://elsewhere.example/"})
+
+        with patch("marketing_web_analytics.ai.providers.httpx.Client",
+                   return_value=real_client(transport=httpx.MockTransport(redirect))):
+            with self.assertRaises(ProviderError):
+                StructuredProvider("openai", "https://api.openai.com/v1", "key").generate(
+                    "gpt-6-luna", request)

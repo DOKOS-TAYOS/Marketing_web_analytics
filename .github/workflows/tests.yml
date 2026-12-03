@@ -79,3 +79,11 @@ jobs:
           name: portable-preview
           path: portable-previews/
           if-no-files-found: error
+
+
+      - name: Install optional web and inference dependencies
+        run: python -m pip install ".[server,ai]"
+      - name: Verify optional server and provider contracts without network calls
+        run: python -m unittest discover -s tests -p test_server_optional.py -v
+      - name: Verify resolved Python dependencies
+        run: python -m pip check

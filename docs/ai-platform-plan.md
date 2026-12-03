@@ -84,3 +84,18 @@ customer information belongs in tests, CI logs or Git.
 Run the existing unittest suite and the optional server tests in an environment
 with the extras installed. Record actual verification in the next checkpoint;
 this document makes no passing-test claim.
+
+
+## Budget ledger foundation
+
+The independent UsageLedger reserves estimated maximum charges using a
+transaction before a call; concurrent callers share the same monthly limit.
+Amounts are integer USD nanos (one billionth of a dollar). Rates are
+configurable, not embedded current prices. Known usage is settled using
+the appropriate rates; missing usage or ambiguous timeouts retain the
+reservation until reconciliation. A restart does not free held funds.
+If billed usage exceeds a reservation, the actual amount is recorded and
+further calls are denied when the budget is exhausted. This is a local
+admission control, not a provider-side hard billing cap. The ledger is not
+yet wired to any inference endpoint. Do not use the analytics source DB as
+the ledger. Provision a private writable state directory before activation.
