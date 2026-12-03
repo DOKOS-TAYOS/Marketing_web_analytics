@@ -60,7 +60,7 @@ Abre data/demo/viewer.html haciendo doble clic o con Chrome/Edge. La demo contie
 
 ## 2. Analizar tu web (sin Google todavía)
 
-Copia config.pilot.example.toml a config.toml. Puedes hacerlo con el explorador de archivos o desde la terminal:
+Si aún no tienes un `config.toml`, copia `config.pilot.example.toml` a `config.toml`. Si ya existe, edítalo en lugar de sobrescribirlo. Puedes hacerlo con el explorador de archivos o desde la terminal:
 
 ~~~powershell
 # Windows
@@ -72,14 +72,14 @@ Copy-Item config.pilot.example.toml config.toml
 cp config.pilot.example.toml config.toml
 ~~~
 
-Abre config.toml con un editor de texto. Cambia la URL del apartado [site] por la dirección HTTPS de la web que tienes autorización para analizar. No cambies las comillas ni el nombre start_url. Revisa las exclusiones de [scope] y conserva los límites de ejemplo para la primera prueba.
+Abre config.toml con un editor de texto. Cambia la URL del apartado [site] por la dirección HTTPS de la web que tienes autorización para analizar. No cambies las comillas ni el nombre start_url. Revisa las exclusiones de [scope] y conserva los límites de ejemplo (15 páginas y 50 peticiones) para la primera prueba.
 
 ~~~toml
 [site]
 start_url = "https://example.com/"
 ~~~
 
-Sustituye example.com por tu web real. Si la web utiliza www, pon el host correcto; el piloto no sigue redirecciones a otro host. La configuración de Google no va en este archivo.
+Sustituye example.com por tu web real. Si la web utiliza www, pon el host correcto; el piloto no sigue redirecciones a otro host. La configuración de Google no va en este archivo. Los comandos de Google reciben la propiedad y la ruta del JSON de credenciales por separado.
 
 ~~~sh
 marketing-web-analytics check-config --config config.toml
