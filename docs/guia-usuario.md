@@ -1,5 +1,7 @@
 # Guía rápida: versión nativa de Marketing Web Analytics
 
+**Nuevo flujo recomendado para compartir datos:** [visor portátil reutilizable](portable-viewer.md). Descarga el HTML una vez; usa `pilot-crawl --data-only`, y abre el JSON y el SQLite directamente en el navegador. Los pasos de instalación, adquisición y autorización Google de esta guía siguen siendo válidos. El informe combinado de la sección 5 corresponde a la exportación anterior, que permanece disponible.
+
 Para analizar una web propia o autorizada, combinar su estructura con datos de Google Search Console y abrir el resultado en el navegador. No hace falta saber programar, instalar CrawlSEO, Docker, PostgreSQL ni desplegar un servidor. La aplicación se instala y ejecuta en tu ordenador; el informe HTML funciona sin Internet una vez generado.
 
 **Estado actual:** versión de desarrollo, no una publicación definitiva. El modo de rastreo real es un piloto restringido a un host HTTPS y hasta 25 páginas. Las pruebas offline, de instalación y del contrato de Google han pasado en CI; falta validar el primer rastreo y consentimiento OAuth reales.

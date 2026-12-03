@@ -230,3 +230,7 @@ class IntegrationTests(unittest.TestCase):
             report = snapshots[0].with_suffix(".html").read_text(encoding="utf-8")
             self.assertIn("Pilot", report)
             self.assertEqual(seen, [ROOT + "/robots.txt", ROOT + "/"])
+            self.assertEqual(main(["pilot-crawl", "--config", str(path),
+                                   "--confirm-authorized", "--data-only"]), 0)
+            self.assertEqual(len(list(output.glob("crawl-*.json"))), 2)
+            self.assertEqual(len(list(output.glob("crawl-*.html"))), 1)

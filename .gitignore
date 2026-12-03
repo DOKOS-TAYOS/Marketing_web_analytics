@@ -22,3 +22,6 @@ crawlseo-*.json
 pages-*.csv
 pages-*.json
 comparison-*.json
+
+.portable-deps/
+portable-previews/

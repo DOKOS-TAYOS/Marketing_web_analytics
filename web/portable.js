@@ -21,6 +21,7 @@ function validateGraph(g){
  const ids=new Map(),urls=new Set(),ins=new Map(),outs=new Map();let observed=0,seed=null;
  for(const n of g.nodes){
   if(!n||typeof n.id!=="string"||!/^[a-f0-9]{64}$/.test(n.id)||ids.has(n.id)||urls.has(n.url)||!hosts.includes(validateURL(n.url).hostname)||typeof n.observed!=="boolean"||!(n.status==null||integer(n.status,100,599))||!(n.depth==null||integer(n.depth,0,MAX_NODES-1))||!["title","description","canonical","robots","error","language"].every(k=>safeText(n[k]))||!(n.h1==null||(Array.isArray(n.h1)&&n.h1.every(x=>typeof x==="string"))))throw Error("Nodo inválido o duplicado.");
+  if(n.canonical!=null)validateURL(n.canonical);
   if(!n.observed&&["title","description","canonical","robots","error","language","status","h1"].some(k=>n[k]!=null))throw Error("Metadatos sin observación.");
   ids.set(n.id,n);urls.add(n.url);ins.set(n.id,[]);outs.set(n.id,[]);if(n.observed)observed++;if(n.url===g.site)seed=n;
  }
@@ -94,7 +95,7 @@ function renderMap(items=filtered()){
  const edges=[];let total=0;for(const n of nodes)for(const e of outgoing.get(n.id))if(chosen.has(e.target)){total++;if(edges.length<MAP_EDGES)edges.push(e);}
  // Seeded force layout: bounded repulsion, real directed edge springs (undirected
  // for geometry), weak URL-prefix/depth attraction. Geometry is not semantic similarity.
- const groups=new Map();for(const n of nodes){const u=new URL(n.url),key=u.hostname+"/"+u.pathname.split("/").filter(Boolean)[0];if(!groups.has(key))groups.set(key,groups.size);const h=hash(key),j=hash(n.id),k=hash(n.id.slice(8));coords.set(n.id,{x:180+640*h+120*(j-.5),y:130+540*hash(key+"y")+120*(k-.5),vx:0,vy:0,ax:0,ay:0});}
+ for(const n of nodes){const u=new URL(n.url),key=u.hostname+"/"+u.pathname.split("/").filter(Boolean)[0];const h=hash(key),j=hash(n.id),k=hash(n.id.slice(8));coords.set(n.id,{x:180+640*h+120*(j-.5),y:130+540*hash(key+"y")+120*(k-.5),vx:0,vy:0,ax:0,ay:0});}
  const points=nodes.map(n=>coords.get(n.id)),springs=edges.filter(e=>e.source!==e.target).map(e=>[coords.get(e.source),coords.get(e.target)]);
  for(let iteration=0;iteration<85;iteration++){
   for(const p of points){p.ax=(500-p.x)*.003;p.ay=(400-p.y)*.003;}
@@ -165,5 +166,5 @@ $("graph-file").addEventListener("change",e=>onFile(e,loadGraph));$("db-file").a
 for(const id of ["search","state","sort"]){$(id).addEventListener(id==="search"?"input":"change",()=>{offset=0;refresh();});}
 $("reset").addEventListener("click",()=>{$("search").value="";$("state").value="all";$("sort").value="links";offset=0;refresh();});
 $("prev").addEventListener("click",()=>{offset=Math.max(0,offset-PAGE_SIZE);renderList();});$("next").addEventListener("click",()=>{offset+=PAGE_SIZE;renderList();});$("size").addEventListener("change",()=>renderMap());for(const b of document.querySelectorAll("[data-tab]"))b.addEventListener("click",()=>{tab=b.dataset.tab;renderInspector();});
-$("fit").addEventListener("click",()=>{view=[0,0,1000,800];setView();});$("zoom-in").addEventListener("click",()=>zoom(.8));$("zoom-out").addEventListener("click",()=>zoom(1.25));$("map").addEventListener("wheel",e=>{e.preventDefault();zoom(e.deltaY>0?1.12:.89);},{passive:false});
+$("fit").addEventListener("click",()=>{view=[0,0,1000,800];setView();});$("zoom-in").addEventListener("click",()=>zoom(.8));$("zoom-out").addEventListener("click",()=>zoom(1.25));$("map").addEventListener("wheel",e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();zoom(e.deltaY>0?1.12:.89);},{passive:false});
 $("map").addEventListener("pointerdown",e=>{if(e.target.closest("circle"))return;const r=$("map").getBoundingClientRect(),scale=Math.min(r.width/view[2],r.height/view[3]);if(!scale)return;drag={x:e.clientX,y:e.clientY,v:[...view],scale};$("map").setPointerCapture(e.pointerId);$("map").classList.add("dragging");});$("map").addEventListener("pointermove",e=>{if(!drag)return;view=[drag.v[0]-(e.clientX-drag.x)/drag.scale,drag.v[1]-(e.clientY-drag.y)/drag.scale,drag.v[2],drag.v[3]];setView();});for(const name of ["pointerup","pointercancel","lostpointercapture"])$("map").addEventListener(name,()=>{drag=null;$("map").classList.remove("dragging");});

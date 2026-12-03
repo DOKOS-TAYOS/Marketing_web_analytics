@@ -2,10 +2,10 @@
 
 import logging
 import shutil
-from typing import TextIO
 from threading import Event, Lock, Thread
 from time import monotonic
 from types import TracebackType
+from typing import TextIO
 
 from .crawl import Acquisition
 
@@ -55,7 +55,7 @@ class CrawlProgress:
             self._last, self._last_count = now, count
             phase, requests, errors = self._phase, self._requests, self._errors
         if self._stream is not None and not final:
-            message = (f"Crawl {phase} {elapsed:.1f}s | {count}/{self._max_pages} pages | "
+            message = (f"Crawl {phase} {elapsed:.1f}s | {count}/{self._max_pages} acq | "
                        f"{requests}/{self._max_requests} requests | {average:.2f}/s avg "
                        f"{recent:.2f}/s recent | {errors} errors")
             width = max(1, shutil.get_terminal_size((120, 24)).columns - 1)
