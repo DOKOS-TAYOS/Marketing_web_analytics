@@ -34,3 +34,7 @@ server.toml
 
 state/
 deployment/config/
+
+# Private result exports (use private directories for other names).
+analysis-*.json
+eval-*.json

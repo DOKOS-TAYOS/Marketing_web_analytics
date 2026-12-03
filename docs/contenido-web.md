@@ -1,7 +1,7 @@
 # Adquisición autorizada de contenido web
 
-Esta función de desarrollo prepara el almacenamiento documental para futuras
-búsquedas semánticas. No realiza crawling recursivo ni consulta buscadores.
+Esta función prepara el almacenamiento documental para las búsquedas
+literales del chatbot; no implementa RAG generativo. No realiza crawling recursivo ni consulta buscadores.
 No llama a ningún modelo.
 
 ## Requisitos

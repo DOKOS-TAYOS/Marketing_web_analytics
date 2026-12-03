@@ -41,17 +41,29 @@ python -m marketing_web_analytics check-config --config config.example.toml
 
 Only crawl websites you are authorized to analyze. Never publish collected corporate data, credentials or OAuth tokens.
 
-## Optional web and AI platform (development)
+## Optional web and AI platform (internal preview)
 
-The development branch contains an optional authenticated web server, analytics
-chat and commercial intelligence workspace. Start with the
-[Spanish installation and deployment guide](docs/instalacion-servidor.md),
-[administration guide](docs/administracion-servidor.md), [AI configuration](docs/configuracion-ia.md),
-[chat manual](docs/manual-chatbot.md), [commercial analysis](docs/inteligencia-comercial.md)
-[provider evaluation](docs/evaluacion-ia.md), [acceptance checklist](docs/aceptacion-plataforma.md)
-and [implementation checkpoint](docs/ai-platform-plan.md).
-The standalone viewer and existing acquisition commands remain independent.
-No production deployment or real model acceptance is claimed.
+The optional authenticated web server adds a registered-site catalog, the
+shared analyst viewer, structured analytics chat and commercial intelligence.
+The standalone HTML and acquisition commands remain independent. Choose
+either llama.cpp or an authorized OpenAI model, or disable AI entirely.
+Reports, trends and lexical grouping do not require generative inference.
+
+Start with [installation and deployment (Spanish)](docs/instalacion-servidor.md)
+and [operator quick start and credentials](docs/puesta-en-marcha.md).
+See [administration](docs/administracion-servidor.md),
+[AI configuration](docs/configuracion-ia.md), [chat](docs/manual-chatbot.md),
+[commercial intelligence](docs/inteligencia-comercial.md),
+[authorized page content](docs/contenido-web.md),
+[provider evaluation](docs/evaluacion-ia.md), and
+[API reference](docs/api-servidor.md).
+
+The synthetic functional validation is recorded in
+[acceptance and residual risks](docs/aceptacion-plataforma.md);
+[implementation history](docs/ai-platform-plan.md) records the development
+increments. Code integration does not authorize production deployment,
+real model use, transfer of corporate data or paid inference. Distribution
+licensing and operational acceptance remain pending.
 
 ## Maintenance
 

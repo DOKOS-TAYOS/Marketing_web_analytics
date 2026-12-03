@@ -118,3 +118,23 @@ PRs #1 through #27 are merged and main CI passed. The analyst workspace incremen
 ## Operational profile (2026-12-03)
 
 The operator reports successful functional pilot validation and requests routine internal use. The bounded HTTPS CLI and configuration example enable that workflow without an unlimited mode. Pilot and Google checkpoints remain available. No raw acceptance logs, independent security certification or actual expanded-site results were provided; licensing, larger real workloads and unattended operation remain unresolved. Portable viewer improvements through PR #34 are merged; see its documentation for supported modes and limits.
+
+
+## Phase 9: optional web platform (PR #36)
+
+- [x] Authenticated single-operator catalog and read-only bounded HTTP analytics API.
+- [x] Shared served viewer without changing the committed portable artifact.
+- [x] Explicit llama.cpp/OpenAI profiles, schema validation, no automatic fallback, cache and durable budget reservations.
+- [x] Single-turn structured analytics chat and authorized stored-content search.
+- [x] Versioned lexical taxonomy, optional TF-IDF grouping, incremental model labels and operator review.
+- [x] Equal-window trends, explainable opportunities and technology/sector combinations.
+- [x] Durable single-worker jobs, cancellation, recovery, status and JSON reports.
+- [x] Native Windows/Linux and private Docker deployment; synthetic browser, wheel and container tests.
+- [x] Synthetic functional validation reported on SHA 47127ce6f00f80b2ebd336b8fe6dd44680f1e3cf; four CI jobs independently verified.
+- [ ] Accept each enabled real provider, real Search Console consent/property access and authorized corporate data.
+- [ ] Characterize target concurrency, resource use and recovery; review outstanding container CVEs.
+- [ ] Confirm license before distribution; no public release or production certification.
+- [ ] Evaluate optional embeddings against a representative corpus before adding a second model.
+
+See [acceptance evidence and gates](aceptacion-plataforma.md) for the
+distinction between integration and operational acceptance.

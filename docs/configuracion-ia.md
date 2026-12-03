@@ -1,4 +1,4 @@
-# Configuración de IA (rama de desarrollo)
+# Configuración de IA
 
 La IA es opcional. Puedes instalar el servidor sin activarla. Elige uno o
 ambos perfiles de proveedor en config.server.example.toml; cada petición
@@ -33,7 +33,10 @@ esto no equivale a garantía de retención cero por parte del proveedor.
 Los valores monetarios son enteros en milmillonésimas de USD. Un presupuesto
 mensual de 10 USD se expresa como 10000000000. Una tarifa de 0,10 USD por
 millón de tokens se expresa como 100. Las tarifas del ejemplo son ilustrativas.
-Si no autorizas gasto, deja el presupuesto en cero o no habilites el perfil.
+Ambos ejemplos de configuración empiezan con presupuesto cero. Habilitar el
+perfil OpenAI requiere su clave, pero no autoriza gasto hasta configurar
+límites positivos y dar permiso explícito por operación. Una suscripción
+ChatGPT no sustituye la clave ni la facturación de API.
 
 Cada llamada reserva una estimación conservadora basada en bytes de entrada,
 margen de protocolo y máximo de tokens de salida. Se liquida con el uso
@@ -57,8 +60,9 @@ La caché es optativa y está desactivada en el ejemplo. Cuando se habilita,
 guarda planes validados en SQLite durante siete días, con un máximo de
 10.000 entradas. Su clave incluye el proveedor, modelo, revisión, esquema,
 instrucciones, contexto y ámbito del dataset. Cambia la revisión al sustituir
-el GGUF, su plantilla o un alias. Las clasificaciones futuras requerirán
-también versiones de taxonomía y de los datos correspondientes.
+el GGUF, su plantilla o un alias. Las etiquetas semánticas persistentes incorporan el dataset, proveedor,
+modelo, endpoint, revisión y hash de taxonomía; las correcciones manuales
+son independientes del modelo.
 
 No guarda el texto original de la pregunta como columna, pero los planes
 pueden contener filtros sensibles. Protege la carpeta y sus copias. Para
@@ -74,8 +78,9 @@ local autorizado o desactiva la IA.
 
 ## Estado
 
-Los comandos de instalación y la interoperabilidad real con los modelos
-deben validarse antes de un despliegue. El frontend permite elegir los perfiles configurados; no modifica secretos ni endpoints. Véase [manual de chatbot](manual-chatbot.md).
+La instalación y los contratos simulados se han comprobado en CI y en
+una validación sintética local. La interoperabilidad con modelos reales
+sigue pendiente antes de habilitar los perfiles. El frontend permite elegir los perfiles configurados; no modifica secretos ni endpoints. Véase [manual de chatbot](manual-chatbot.md).
 
 
 ## Endpoint HTTPS privado

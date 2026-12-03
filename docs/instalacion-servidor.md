@@ -17,10 +17,13 @@ El modelo generativo es independiente de la aplicación. Puedes utilizar
 solo OpenAI o solo llama.cpp. El modelo y sus recursos de CPU/GPU no están
 incluidos en la imagen. Consulta [configuración de IA](configuracion-ia.md).
 
+Consulta primero la [lista de preparación y credenciales](puesta-en-marcha.md).
+
 ## 2. Instalación nativa
 
-Obtén la revisión autorizada del repositorio. Durante el desarrollo utiliza
-la rama feature/ai-web-platform, no main. En Linux:
+Obtén la revisión aprobada del repositorio (consulta main y el SHA indicado
+por el responsable de integración). No utilices una rama de desarrollo
+arbitraria ni supongas que la integración autoriza un despliegue real. En Linux:
 
 ~~~sh
 python3 -m venv .venv
@@ -90,8 +93,8 @@ chmod 600 .env
 chmod 700 state state/ai state/analysis
 ~~~
 
-Edita .env con MWA_UID y MWA_GID del usuario propietario de las carpetas
-(id -u e id -g en Linux), un puerto libre y una contraseña aleatoria real.
+Edita .env con MWA_UID y MWA_GID no privilegiados del usuario propietario de las carpetas
+(id -u e id -g en Linux; no uses UID/GID 0), un puerto libre y una contraseña aleatoria real.
 No utilices el marcador del ejemplo. En Docker Desktop, asegúrate de que
 los directorios montados son accesibles al UID/GID del contenedor.
 El archivo .env se transmite al entorno del proceso; un administrador con

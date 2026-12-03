@@ -163,6 +163,10 @@ def create_app(settings: Settings) -> FastAPI:
         def disabled_providers() -> list:
             return []
 
+        @app.get("/api/v1/ai/usage", dependencies=[Depends(authenticate)])
+        def disabled_usage() -> dict:
+            return {"openai": None}
+
     if settings.taxonomy is not None and settings.analysis_state is not None:
         from ..ai.config import private_database
         from ..intelligence.jobs import JobRunner, JobStore

@@ -18,8 +18,9 @@ property = "sc-domain:example.com"
 # Verify the current price before enabling OpenAI; values below are illustrative.
 # [ai]
 # state_directory = "data/ai-state"
-# monthly_budget_nanos = 10000000000
-# per_call_budget_nanos = 50000000
+# Set positive limits explicitly only after authorizing paid inference.
+# monthly_budget_nanos = 0
+# per_call_budget_nanos = 0
 # cache = false
 #
 # [ai.openai]

@@ -60,3 +60,14 @@ Operator requests ranking by pages and queries, connectivity, shortest paths, hi
 ## Internal operational acquisition
 
 Following operator-reported functional acceptance on 2026-12-03, enable a separately bounded routine HTTPS profile with explicit authorization of every configured host, retaining all network safeguards and partial coverage semantics. Synthetic regressions exercise the actual CLI beyond the pilot page cap; real expanded-run security and resource behavior remain to be measured. This is internal operator-run use, not public distribution or a claim that all release gates are complete. Keep the smaller pilot for unfamiliar sites.
+
+
+## Optional web platform (PR #36)
+
+The implementation is complete for the initial internal preview: registered
+datasets, shared viewer, structured chat, explicit independent providers,
+commercial analysis, manual review, budgets, persistent jobs and private
+deployment. The original acquisition and standalone HTML are unchanged.
+Synthetic validation and the remaining real-environment gates are recorded
+in [platform acceptance](aceptacion-plataforma.md). Integrating the code
+does not approve a corporate deployment or public distribution.

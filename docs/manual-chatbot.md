@@ -1,6 +1,6 @@
-# Manual del chatbot (API, desarrollo)
+# Manual del chatbot
 
-El primer incremento admite consultas de un solo turno sobre una web y un
+El chatbot admite consultas de un solo turno sobre una web y un
 intervalo seleccionados. No dispone todavía de memoria conversacional,
 recuperación web en directo ni análisis de múltiples webs.
 Los cálculos se realizan siempre con los datos originales; no se solicita
@@ -8,7 +8,7 @@ al modelo que invente cifras ni ejecute SQL.
 
 ## Uso desde el navegador
 
-Arranca el servidor desde la copia del repositorio y abre
+Arranca el servidor instalado y abre
 http://127.0.0.1:8000. Introduce las credenciales del operador, selecciona
 una web, aplica las fechas y abre Chatbot. Selecciona un proveedor
 configurado, escribe la pregunta y pulsa Consultar. Para GPT debes
@@ -76,6 +76,6 @@ del proveedor no se exponen al cliente.
 
 ## Validación pendiente
 
-Estas instrucciones describen la API en desarrollo. La precisión lingüística,
+La API se ha comprobado con respuestas simuladas. La precisión lingüística,
 latencia, consumo y compatibilidad real de ambos proveedores se evaluarán
 con casos representativos y autorización explícita para las llamadas pagadas.

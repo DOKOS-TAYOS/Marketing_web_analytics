@@ -17,7 +17,8 @@ requiere autenticación y comprueba la presencia de las fuentes y recursos,
 no disponibilidad de proveedores. GET /api/v1/status muestra contadores
 del proceso, latencia HTTP media, número de datasets, perfiles habilitados
 y trabajos activos; no devuelve claves ni rutas locales.
-GET /api/v1/ai/usage permite revisar gasto liquidado y reservado.
+GET /api/v1/ai/usage permite revisar gasto liquidado y reservado; devuelve
+openai: null cuando no hay un perfil OpenAI habilitado.
 
 Los registros de HTTP incluyen método, plantilla de ruta, código de estado
 y duración; no contienen preguntas, consultas, URL solicitadas, cuerpo
@@ -76,8 +77,9 @@ La configuración y los datos se consideran administrados y confiables;
 no admiten subidas anónimas. Verifica los permisos reales del sistema de
 archivos y las políticas de red de tu organización.
 
-Los límites de CPU/memoria son parámetros iniciales, no resultados de
-benchmark. Reduce intervalos si se rechazan ventanas grandes. Una llamada
+Los límites de CPU/memoria son parámetros iniciales, no garantías de
+capacidad. Consulta las mediciones sintéticas en
+[aceptación](aceptacion-plataforma.md). Reduce intervalos si se rechazan ventanas grandes. Una llamada
 activa puede tardar hasta el timeout configurado por el proveedor (los
 timeouts de transporte no constituyen una fecha límite total garantizada).
 La cancelación se comprueba entre lotes. La parada forzada puede dejar una

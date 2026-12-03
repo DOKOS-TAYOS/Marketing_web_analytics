@@ -1,6 +1,9 @@
 # Local deployment and maintenance
 
-The supported development deployment is a local Python 3.11+ environment with a local Chromium browser. See the [Spanish beginner guide](guia-usuario.md) for Windows and Linux installation, authorized native crawl, Google Cloud configuration, private file locations, report generation, updates and troubleshooting. There is no hosted deployment, Docker requirement, public release, GUI launcher or unattended OAuth in the current version. Installation may access package indexes; offline report use does not. CI verifies Python 3.11 and 3.13 on Linux, and 3.13 on Windows. ARM64 and real deployments have not been independently validated.
+The supported development deployment is a local Python 3.11+ environment with a local Chromium browser. See the [Spanish beginner guide](guia-usuario.md) for Windows and Linux installation, authorized native crawl, Google Cloud configuration, private file locations, report generation, updates and troubleshooting. The offline mode has no Docker requirement. An optional private web server
+can be installed natively or in Docker Compose; see
+[installation](instalacion-servidor.md) and [administration](administracion-servidor.md).
+There is no public hosted service, public release, GUI installer or unattended OAuth. Installation may access package indexes; offline report use does not. CI verifies Python 3.11 and 3.13 on Linux, and 3.13 on Windows. ARM64 and real deployments have not been independently validated.
 
 ## Repository map
 
@@ -16,7 +19,12 @@ The supported development deployment is a local Python 3.11+ environment with a 
 | opportunities.py, viewer.py, viewer.html | Explainable signals, inert embedded data and local interactive display |
 | reports.py, bundle.py | Historical comparisons, portable reports and manifest |
 | crawlseo.py, integrations/crawlseo/ | Optional offline interoperability (not required by native path) |
-| tests/, .github/workflows/tests.yml | Regression suite, installation, browser and synthetic SQL verification |
+| server/ | Authenticated API, catalog, read-only analytics, web resources and status |
+| ai/ | Explicit provider adapters, structured plans, privacy, cache, budget ledger and evaluation |
+| intelligence/ | Taxonomy, trends, TF-IDF, semantic labels, manual review, content and durable jobs |
+| web/, scripts/build_portable.py, setup.py | Shared viewer, deterministic offline build and wheel web resources |
+| Dockerfile, compose.yaml, deployment/, constraints-linux-py313.txt | Optional private container deployment and runtime constraints |
+| tests/, .github/workflows/ | Regression suite, installation, browser, synthetic SQL and container verification |
 
 Module paths without a directory prefix are within marketing_web_analytics/. For implementation contracts and algorithms, see [graph](graph-contract.md), [network](native-network.md), [HTTP transport](http-transport.md), [discovery](discovery.md), [crawler](crawl.md), [scope](scope-cli.md), [Search Console](search-console.md), [viewer](viewer.md) and [reports](reports.md). The [roadmap](roadmap.md) and [delivery plan](delivery-plan.md) distinguish code present from release acceptance. Use the bounded operational HTTPS profile after operator acceptance; never weaken mandatory network and authorization controls to fix an operator error.
 
@@ -40,6 +48,12 @@ python tests/verify_oauth_install.py
 ~~~
 
 Real Chromium and synthetic PostgreSQL tests are exercised by CI under the conditions in .github/workflows/tests.yml. The optional PostgreSQL fixture is meant only for an isolated CI database, never an operator's database. Browser test execution requires the Chromium executable and the MWA_REQUIRE_BROWSER=1 environment variable. Use the synthetic demo to isolate local installation and rendering issues. Use check-config before a live pilot; do not make real requests solely to debug an installation. Keep real consent/authorization and crawl acceptance evidence separate from CI. Sanitize operational logs, URLs, paths and property names before sharing.
+
+For the server install the optional extras with \`python -m pip install ".[server,ai,intelligence]"\`.
+Follow the full [acceptance checklist](aceptacion-plataforma.md) for the exact
+CI commands, provider evaluation and security gates. The synthetic local
+validation used Edge on Windows and Docker in WSL; the runtime image uses
+pinned Debian 13, with an explicit libzstd1 security package version.
 
 Distribution licensing remains unresolved. Do not publish a release or claim production readiness, full website coverage, guaranteed Search Console totals or unattended operation.
 
