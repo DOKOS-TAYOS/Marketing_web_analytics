@@ -9,11 +9,7 @@ from fastapi.responses import HTMLResponse, Response
 WEB_ROOT = Path(__file__).resolve().parents[2] / "web"
 ASSETS = {
     "portable.css": "text/css",
-    "portable.js": "text/javascript",
-    "analyst.js": "text/javascript",
-    "office.js": "text/javascript",
-    "hierarchy.js": "text/javascript",
-    "server.js": "text/javascript",
+    "viewer.js": "text/javascript",
     "server.css": "text/css",
 }
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -56,9 +52,8 @@ def build_page(root: Path = WEB_ROOT) -> str:
                    '<script type="text/plain" id="license">__LICENSE__</script>',
                    '<script>__ENGINE__</script>'):
         source = _replace_once(source, marker, "")
-    scripts = "\n".join(f'<script src="/assets/{name}" defer></script>'
-                        for name in ("portable.js", "analyst.js", "office.js",
-                                     "hierarchy.js", "server.js"))
+    # Preserve the original single-script lexical scope and declaration hoisting.
+    scripts = '<script src="/assets/viewer.js" defer></script>'
     source = _replace_once(source, "<script>__APP__</script>", scripts)
     return source
 
@@ -77,6 +72,12 @@ def web_router(authenticate, root: Path = WEB_ROOT) -> APIRouter:
         media = ASSETS.get(name)
         if media is None:
             raise HTTPException(404)
+        if name == "viewer.js":
+            parts = ("portable.js", "analyst.js", "office.js", "hierarchy.js", "server.js")
+            if not all((root / part).is_file() for part in parts):
+                raise HTTPException(503, "Viewer sources missing")
+            return Response("\n".join((root / part).read_text(encoding="utf-8")
+                                      for part in parts), media_type=media)
         path = root / name
         if not path.is_file():
             raise HTTPException(404)

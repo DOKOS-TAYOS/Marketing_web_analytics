@@ -47,15 +47,15 @@ class ViewerHTTPTests(unittest.TestCase):
             auth = ("operator", "x" * 24)
             with TestClient(create_app(settings)) as client:
                 self.assertEqual(client.get("/").status_code, 401)
-                self.assertEqual(client.get("/assets/server.js").status_code, 401)
+                self.assertEqual(client.get("/assets/viewer.js").status_code, 401)
                 page = client.get("/", auth=auth)
                 self.assertEqual(page.status_code, 200, page.text[:300])
                 self.assertIn("connect-src 'self'", page.headers["Content-Security-Policy"])
                 self.assertNotIn("'unsafe-inline'", page.headers["Content-Security-Policy"])
                 self.assertNotIn("__WASM__", page.text)
                 self.assertIn('id="analysis-chat"', page.text)
-                self.assertIn('src="/assets/server.js"', page.text)
-                self.assertEqual(client.get("/assets/server.js", auth=auth).status_code, 200)
+                self.assertIn('src="/assets/viewer.js"', page.text)
+                self.assertEqual(client.get("/assets/viewer.js", auth=auth).status_code, 200)
                 self.assertEqual(client.get("/assets/unknown", auth=auth).status_code, 404)
                 self.assertEqual(client.get("/api/v1/sites/demo/dates", auth=auth).status_code, 200)
                 response = client.get("/api/v1/sites/demo/viewer-records", auth=auth,

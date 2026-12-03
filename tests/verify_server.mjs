@@ -13,15 +13,15 @@ try{
  const targets=await (await fetch("http://127.0.0.1:"+port+"/json/list")).json();
  ws=new WebSocket(targets.find(t=>t.type==="page").webSocketDebuggerUrl);
  await new Promise((ok,fail)=>{ws.addEventListener("open",ok,{once:true});ws.addEventListener("error",fail,{once:true});});
- let id=0;const pending=new Map(),errors=[];
- ws.addEventListener("message",ev=>{const m=JSON.parse(ev.data);if(m.id){const p=pending.get(m.id);if(p){clearTimeout(p.timer);pending.delete(m.id);if(m.error)p.reject(Error(m.error.message));else p.resolve(m.result);}}else if(m.method==="Runtime.exceptionThrown")errors.push(m.params.exceptionDetails.text);});
+ let id=0;const pending=new Map(),errors=[],requests=[];
+ ws.addEventListener("message",ev=>{const m=JSON.parse(ev.data);if(m.id){const p=pending.get(m.id);if(p){clearTimeout(p.timer);pending.delete(m.id);if(m.error)p.reject(Error(m.error.message));else p.resolve(m.result);}}else if(m.method==="Runtime.exceptionThrown")errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);else if(m.method==="Network.responseReceived")requests.push([m.params.response.status,new URL(m.params.response.url).pathname]);else if(m.method==="Network.loadingFailed")errors.push(m.params.errorText);else if(m.method==="Fetch.requestPaused")send("Fetch.continueRequest",{requestId:m.params.requestId}).catch(e=>errors.push(e.message));else if(m.method==="Fetch.authRequired"){const same=new URL(m.params.request.url).origin===new URL(url).origin;send("Fetch.continueWithAuth",{requestId:m.params.requestId,authChallengeResponse:same?{response:"ProvideCredentials",username:"operator",password:"x".repeat(24)}:{response:"CancelAuth"}}).catch(e=>errors.push(e.message));}});
  function send(method,params={}){return new Promise((resolve,reject)=>{const key=++id,timer=setTimeout(()=>{pending.delete(key);reject(Error("CDP timeout "+method));},10000);pending.set(key,{resolve,reject,timer});ws.send(JSON.stringify({id:key,method,params}));});}
  async function evaluate(expression){const r=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
  async function check(expression,message){if(!await evaluate(expression))throw Error(message);}
- async function wait(expression,message){for(let i=0;i<150;i++){if(await evaluate(expression))return;await sleep(50);}throw Error(message);}
+ async function wait(expression,message){for(let i=0;i<150;i++){if(await evaluate(expression))return;await sleep(50);}throw Error(message+" | "+JSON.stringify({status:await evaluate("document.getElementById('status')?.textContent||document.title"),errors,requests}));}
  await send("Runtime.enable");await send("Network.enable");await send("Page.enable");
  // Synthetic local-only credential, never a real operator secret.
- await send("Network.setExtraHTTPHeaders",{headers:{Authorization:"Basic "+Buffer.from("operator:"+"x".repeat(24)).toString("base64")}});
+ await send("Fetch.enable",{handleAuthRequests:true,patterns:[{urlPattern:new URL(url).origin+"/*"}]});
  await send("Page.navigate",{url});
  await wait("typeof serverCurrent!=='undefined'&&serverCurrent!==null&&!serverBusy&&analytics!==null","server data not loaded");
  await check("$('nodes').querySelectorAll('circle').length===6","graph");
