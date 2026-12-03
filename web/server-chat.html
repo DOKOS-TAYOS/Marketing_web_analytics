@@ -1,0 +1,10 @@
+<section class="panel analysis-panel" id="analysis-chat" hidden>
+ <div class="analysis-heading"><div><h2>Chatbot de datos</h2><p class="muted">Consulta la web y el intervalo seleccionados. Las cifras se calculan en el servidor.</p></div><div id="chat-budget" class="muted" role="status"></div></div>
+ <div class="analysis-controls"><label>Proveedor de IA<select id="chat-provider"><option value="">Selecciona un proveedor</option></select></label>
+ <label id="chat-cloud-label" hidden><span>Autorización de transferencia</span><span><input type="checkbox" id="chat-cloud"> Enviar esta pregunta a OpenAI</span></label></div>
+ <div id="chat-scope" class="notice"></div>
+ <div id="chat-results" aria-live="polite"></div>
+ <label>Pregunta<textarea id="chat-question" maxlength="1500" rows="3" placeholder="¿Cuáles son las consultas con más clics?"></textarea></label>
+ <div class="analysis-controls"><button id="chat-send" class="primary" disabled>Consultar</button><button id="chat-clear">Limpiar resultados</button></div>
+ <p class="muted">Consulta de un turno. No se envían los datos de Search Console al modelo. No introduzcas secretos ni información personal.</p>
+</section>

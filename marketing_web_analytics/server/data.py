@@ -8,6 +8,7 @@ from time import monotonic
 from typing import Literal
 
 from ..analytics import summarize_pages
+from ..gsc import parse_row
 from ..snapshot import load_snapshot
 from .settings import Dataset
 
@@ -112,3 +113,69 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
         "items": [_metric(*row) for row in rows[:limit]],
         "offset": offset, "has_next": len(rows) > limit,
     }
+
+
+def viewer_dates(dataset: Dataset) -> dict:
+    uri, prop = _analytics_source(dataset)
+    with closing(sqlite3.connect(uri, uri=True, timeout=3.0)) as connection:
+        connection.execute("PRAGMA trusted_schema=OFF")
+        connection.execute("PRAGMA query_only=ON")
+        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
+            raise ValueError("Unsupported analytics schema version")
+        start, end = connection.execute(
+            "SELECT MIN(day), MAX(day) FROM collection WHERE property=?", (prop,)
+        ).fetchone()
+    if start is not None:
+        if date.fromisoformat(start).isoformat() != start or date.fromisoformat(end).isoformat() != end:
+            raise ValueError("Invalid stored dates")
+    return {"property": prop, "start": start, "end": end}
+
+
+def viewer_records(dataset: Dataset, start: date, end: date) -> dict:
+    """Match the portable viewer's bounded record window, without transferring SQLite."""
+    days = (end - start).days + 1
+    if not 1 <= days <= 500:
+        raise ValueError("Select between one and 500 days")
+    uri, prop = _analytics_source(dataset)
+    args = (prop, start.isoformat(), end.isoformat())
+    records = []
+    actual = {}
+    text_size = 0
+    with closing(sqlite3.connect(uri, uri=True, timeout=3.0)) as connection:
+        connection.execute("PRAGMA trusted_schema=OFF")
+        connection.execute("PRAGMA query_only=ON")
+        deadline = monotonic() + 30
+        connection.set_progress_handler(lambda: int(monotonic() >= deadline), 10_000)
+        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
+            raise ValueError("Unsupported analytics schema version")
+        connection.execute("BEGIN")
+        coverage = connection.execute(
+            "SELECT day,coverage,row_count FROM collection "
+            "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day LIMIT 501", args
+        ).fetchall()
+        counts = {}
+        for day, status, count in coverage:
+            if (day in counts or date.fromisoformat(day).isoformat() != day
+                    or status not in {"visible_exhausted", "row_cap"}
+                    or type(count) is not int or not 0 <= count <= 50_000):
+                raise ValueError("Invalid stored coverage")
+            counts[day] = count
+        if sum(counts.values()) > 500_000:
+            raise ValueError("Viewer record limit exceeded; narrow the interval")
+        for day, page, query, clicks, impressions, position in connection.execute(
+            "SELECT day,page,query,clicks,impressions,position FROM observation "
+            "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day,page,query LIMIT 500001", args
+        ):
+            if day not in counts or len(records) >= 500_000:
+                raise ValueError("Invalid or excessive observations")
+            row = parse_row({"keys": [page, query], "clicks": clicks,
+                             "impressions": impressions, "position": position})
+            text_size += len(page.encode("utf-8")) + len(query.encode("utf-8"))
+            if text_size > 64 * 1024**2:
+                raise ValueError("Viewer text limit exceeded; narrow the interval")
+            actual[day] = actual.get(day, 0) + 1
+            records.append([day, row.page, row.query, row.clicks, row.impressions, row.position])
+        if any(actual.get(day, 0) != count for day, count in counts.items()):
+            raise ValueError("Inconsistent stored observations")
+    return {"property": prop, "start": args[1], "end": args[2], "days": days,
+            "coverage": coverage, "records": records}

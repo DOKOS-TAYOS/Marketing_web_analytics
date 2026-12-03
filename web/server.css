@@ -1,0 +1,9 @@
+.server-site{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+#server-site{max-width:min(360px,75vw)}
+#analysis-chat textarea{font:inherit;color:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;resize:vertical}
+#chat-results{display:grid;gap:12px;margin:12px 0}
+.chat-turn{border:1px solid var(--line);border-radius:8px;padding:12px;overflow-wrap:anywhere}
+.chat-turn>p{margin:8px 0;white-space:pre-wrap}
+.chat-turn .analysis-table{max-height:420px;overflow:auto}
+.chat-turn pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8rem}
+#chat-cloud-label input{vertical-align:middle}

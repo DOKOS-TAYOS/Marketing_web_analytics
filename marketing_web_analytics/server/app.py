@@ -11,7 +11,8 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .data import aggregate, graph_data, viewer_data
+from .data import aggregate, graph_data, viewer_data, viewer_dates, viewer_records
+from .web_ui import web_router
 from .settings import Dataset, Settings, load_settings
 
 
@@ -41,7 +42,8 @@ def create_app(settings: Settings) -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+        if "Content-Security-Policy" not in response.headers:
+            response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
         return response
 
     @app.exception_handler(ValueError)
@@ -80,6 +82,16 @@ def create_app(settings: Settings) -> FastAPI:
                 sort: Literal["impressions", "clicks", "ctr", "position"] = "impressions") -> dict:
         return aggregate(dataset(site_id), start, end, group, page=page, query=query,
                          limit=limit, offset=offset, sort=sort)
+
+    @app.get("/api/v1/sites/{site_id}/dates", dependencies=[Depends(authenticate)])
+    def dates(site_id: str) -> dict:
+        return viewer_dates(dataset(site_id))
+
+    @app.get("/api/v1/sites/{site_id}/viewer-records", dependencies=[Depends(authenticate)])
+    def records(site_id: str, start: date, end: date) -> dict:
+        return viewer_records(dataset(site_id), start, end)
+
+    app.include_router(web_router(authenticate))
 
     if settings.ai is not None:
         from ..ai.runtime import build_engines

@@ -1,0 +1,136 @@
+/* Same-origin server mode. Offline sources are unchanged. */
+let serverCatalog=[],serverCurrent=null,serverBusy=false,chatBusy=false,chatEpoch=0,chatCounter=0;
+const serverError=e=>e instanceof Error?e.message:"Error de conexión";
+
+async function serverJSON(path,options={}){
+ const response=await fetch(path,{credentials:"same-origin",cache:"no-store",redirect:"error",...options});
+ if(!response.ok){const messages={400:"Petición o intervalo no admitido. Reduce el intervalo si contiene muchos datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:"El proveedor no ha respondido correctamente.",503:"Datos temporalmente no disponibles."};throw Error(messages[response.status]||"Error HTTP "+response.status);}
+ return response.json();
+}
+function serverPath(site,part){return "/api/v1/sites/"+encodeURIComponent(site.id)+"/"+part;}
+function setServerBusy(value){
+ serverBusy=value;$("server-site").disabled=value;$("server-reload").disabled=value;$("apply").disabled=value;syncChat();
+}
+function invalidateChat(){
+ chatEpoch++;$("chat-results").replaceChildren();$("chat-cloud").checked=false;syncChat();
+}
+function syncChat(){
+ const cloud=$("chat-provider").value==="openai";
+ $("chat-cloud-label").hidden=!cloud;
+ $("chat-send").disabled=serverBusy||chatBusy||!serverCurrent||!$("chat-provider").value||!$("chat-question").value.trim()||(cloud&&!$("chat-cloud").checked);
+ $("chat-scope").textContent=serverCurrent?serverCurrent.label+" · "+(analytics?analytics.start+" / "+analytics.end:"Sin intervalo Google aplicado; solo resumen estructural"):"Selecciona una web.";
+}
+function ingestServerRecords(payload){
+ const {property,start,end,days,coverage,records}=payload;
+ if(!dateOK(start)||!dateOK(end)||start>end||days!==(Date.parse(end)-Date.parse(start))/86400000+1||days>500||!Array.isArray(coverage)||!Array.isArray(records)||records.length>MAX_ROWS)throw Error("Datos del servidor incompatibles.");
+ const counts=new Map(),actual=new Map(),m=new Map(),q=new Map(),unmatched=new Set(),seen=new Set(),allPages=new Map(),terms=new Map(),termPages=new Map();
+ for(const [d,c,n] of coverage){if(!dateOK(d)||d<start||d>end||counts.has(d)||!["visible_exhausted","row_cap"].includes(c)||!integer(n,0,50000))throw Error("Cobertura inválida.");counts.set(d,n);}
+ let textSize=0;
+ for(const [d,page,term,c,i,p] of records){
+  if(!counts.has(d)||typeof page!=="string"||page.length>8192||typeof term!=="string"||term.length>8192||!integer(c,0,1e12)||!integer(i,0,1e12)||c>i||!Number.isFinite(p)||p<0||p>1e9||(i>0&&p<1))throw Error("Observación inválida.");
+  textSize+=page.length+term.length;if(textSize>MAX_ROW_TEXT)throw Error("Demasiado texto de consultas.");
+  const key=JSON.stringify([d,page,term]);if(seen.has(key))throw Error("Observación duplicada.");seen.add(key);actual.set(d,(actual.get(d)||0)+1);
+  add(allPages,page,c,i,p);add(terms,term,c,i,p);
+  if(i>0){if(!termPages.has(term))termPages.set(term,new Set());termPages.get(term).add(page);}
+  const id=byURL.get(page);if(!id){unmatched.add(page);continue;}
+  add(m,id,c,i,p);if(!q.has(id))q.set(id,new Map());add(q.get(id),term,c,i,p);
+ }
+ if(coverage.some(([d,,n])=>(actual.get(d)||0)!==n))throw Error("Cobertura inconsistente.");
+ for(const map of [m,allPages,terms])for(const v of map.values()){v.ctr=v.impressions?v.clicks/v.impressions:null;v.position=v.impressions?v.weighted/v.impressions:null;}
+ return {metrics:m,queries:q,analystData:{records,allPages,terms,termPages},analytics:{property,start,end,days,coverage,capped:coverage.filter(r=>r[1]==="row_cap").length,unmatched:unmatched.size}};
+}
+async function applyServerDates(){
+ if(!serverCurrent?.has_analytics||!$("start").value||!$("end").value)return;
+ const start=$("start").value,end=$("end").value;
+ const payload=await serverJSON(serverPath(serverCurrent,"viewer-records")+"?"+new URLSearchParams({start,end}));
+ if(payload.property!==serverCurrent.property||payload.start!==start||payload.end!==end)throw Error("Ámbito de datos inconsistente.");
+ ({metrics,queries,analystData,analytics}=ingestServerRecords(payload));
+ refresh();renderAnalysis();info();invalidateChat();
+}
+async function selectServerSite(){
+ if(serverBusy)return;const next=serverCatalog.find(item=>item.id===$("server-site").value);if(!next)return;
+ setServerBusy(true);let switched=false;
+ try{
+  const [g,dates]=await Promise.all([serverJSON(serverPath(next,"graph")),next.has_analytics?serverJSON(serverPath(next,"dates")):null]);
+  validateGraph(g);
+  if(dates&&dates.property!==next.property)throw Error("Propiedad incompatible.");
+  await loadGraph(new File([JSON.stringify(g)],next.label+".json",{type:"application/json"}));
+  serverCurrent=next;switched=true;invalidateChat();
+  $("property").replaceChildren();$("start").value=$("end").value="";$("date-controls").hidden=true;dbName="";
+  if(dates?.start&&dates?.end){
+   const option=text("option",dates.property);option.value=dates.property;$("property").append(option);
+   $("property").disabled=true;$("end").value=dates.end;
+   const d=new Date(dates.end+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-30);
+   $("start").value=[dates.start,d.toISOString().slice(0,10)].sort().pop();
+   $("date-controls").hidden=false;
+   await applyServerDates();
+  }
+  info();
+ }catch(e){if(!switched&&serverCurrent)$("server-site").value=serverCurrent.id;status(serverError(e),true);}
+ finally{setServerBusy(false);}
+}
+$("server-site").addEventListener("change",selectServerSite);
+$("server-reload").addEventListener("click",selectServerSite);
+$("apply").addEventListener("click",async()=>{
+ if(serverBusy)return;setServerBusy(true);
+ try{await applyServerDates();}catch(e){if(analytics){$("start").value=analytics.start;$("end").value=analytics.end;}status(serverError(e),true);}
+ finally{setServerBusy(false);}
+});
+// The shared navigation knows the offline views; this extra panel follows it
+// without changing the original build.
+const sharedShowAnalysis=showAnalysis;
+showAnalysis=function(name){sharedShowAnalysis(name);$("analysis-chat").hidden=name!=="chat";syncChat();};
+
+async function updateChatBudget(){
+ try{
+  const result=await serverJSON("/api/v1/ai/usage");
+  const u=result.openai;
+  $("chat-budget").textContent=u?"OpenAI · contabilizado y reservado: $"+(u.committed_nanos/1e9).toFixed(4)+" / $"+(u.monthly_limit_nanos/1e9).toFixed(2):"Sin proveedor OpenAI configurado";
+ }catch{$("chat-budget").textContent="Consumo no disponible";}
+}
+function renderChat(question,result){
+ const root=text("article",null,"chat-turn");root.append(text("h3",question),text("p",result.answer));
+ const data=result.data;
+ if(data?.items){
+  const id="chat-table-"+(++chatCounter),target=text("div",null,"analysis-table");target.id=id;root.append(target);$("chat-results").append(root);
+  table(id,["Grupo o página","Clics","Impr.","CTR","Posición"],data.items.map(row=>[row.key,...metricCells(row)]));
+  root.append(text("p",data.property+" · "+data.start+" / "+data.end+" · "+data.coverage.length+"/"+data.requested_days+" días recogidos"+(data.has_next?" · Resultados limitados":""),"muted"));
+ }else if(data?.current&&data?.previous){
+  const id="chat-table-"+(++chatCounter),target=text("div",null,"analysis-table");target.id=id;root.append(target);$("chat-results").append(root);
+  table(id,["Periodo","Clics","Impr.","CTR","Posición"],[data.previous,data.current].map(row=>[row.start+" / "+row.end,...metricCells(row)]));
+  root.append(text("p",data.comparable_coverage?"Cobertura comparable. Diferencias: "+JSON.stringify(data.delta):"Cobertura no comparable; diferencias omitidas.","muted"));
+ }else if(data){root.append(text("pre",JSON.stringify(data,null,2)));}
+ for(const warning of result.warnings||[])root.append(text("p",warning,"notice"));
+ root.append(text("p",result.provider+" · "+result.model+" · "+(result.cached?"Caché":result.cost_nanos===null?"Coste desconocido":"Coste API estimado $"+(result.cost_nanos/1e9).toFixed(6)),"muted"));
+ const details=text("details");details.append(text("summary","Plan interpretado"),text("pre",JSON.stringify(result.plan,null,2)));root.append(details);
+ if(!root.isConnected)$("chat-results").append(root);
+ while($("chat-results").children.length>20)$("chat-results").firstElementChild.remove();
+}
+$("chat-provider").addEventListener("change",()=>{$("chat-cloud").checked=false;syncChat();});
+$("chat-cloud").addEventListener("change",syncChat);$("chat-question").addEventListener("input",syncChat);
+$("chat-clear").addEventListener("click",invalidateChat);
+$("chat-send").addEventListener("click",async()=>{
+ if($("chat-send").disabled)return;
+ const provider=$("chat-provider").value,question=$("chat-question").value.trim(),epoch=chatEpoch;
+ const fallback=new Date().toISOString().slice(0,10);
+ const body={provider,site_id:serverCurrent.id,start:analytics?.start||fallback,end:analytics?.end||fallback,question,allow_cloud:provider==="openai"&&$("chat-cloud").checked};
+ chatBusy=true;$("chat-cloud").checked=false;syncChat();
+ try{
+  const result=await serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat"},body:JSON.stringify(body)});
+  if(epoch===chatEpoch)renderChat(question,result);
+ }catch(e){if(epoch===chatEpoch)$("chat-results").append(text("p",serverError(e),"notice"));}
+ finally{chatBusy=false;syncChat();await updateChatBudget();}
+});
+async function initializeServer(){
+ try{
+  serverCatalog=await serverJSON("/api/v1/sites");
+  $("server-site").replaceChildren(...serverCatalog.map(item=>{const o=text("option",item.label);o.value=item.id;return o;}));
+  $("server-site").disabled=$("server-reload").disabled=!serverCatalog.length;
+  const profiles=await serverJSON("/api/v1/ai/providers");
+  for(const p of profiles){const o=text("option",p.model+" ("+p.provider+")");o.value=p.provider;$("chat-provider").append(o);}
+  if(profiles.length===1)$("chat-provider").value=profiles[0].provider;
+  if(profiles.length)await updateChatBudget();else $("chat-budget").textContent="IA desactivada";
+  if(serverCatalog.length)await selectServerSite();
+ }catch(e){status(serverError(e),true);}
+}
+initializeServer();
