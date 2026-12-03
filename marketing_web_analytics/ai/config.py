@@ -18,6 +18,7 @@ class Profile:
     max_output_tokens: int = 512
     timeout_seconds: int = 60
     rates: Rates | None = None
+    ca_file: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -64,14 +65,15 @@ def load_ai_config(value: object, config_directory: Path) -> AIConfig:
             continue
         entry = value[kind]
         extra = ({"input_rate", "output_rate", "cached_input_rate"} if kind == "openai"
-                 else {"base_url"})
-        needed = common | ({"input_rate", "output_rate"} if kind == "openai" else extra)
+                 else {"base_url", "ca_file"})
+        needed = common | ({"input_rate", "output_rate"} if kind == "openai" else {"base_url"})
         if not isinstance(entry, dict) or not needed <= set(entry) <= common | extra:
             raise ValueError("Invalid AI profile keys")
         model, revision = _string(entry["model"]), _string(entry["revision"])
         output = _integer(entry["max_output_tokens"], 1, 8192)
         timeout = _integer(entry["timeout_seconds"], 1, 600)
         rates = None
+        ca_file = None
         if kind == "openai":
             key = os.environ.get("OPENAI_API_KEY", "")
             if not key:
@@ -83,7 +85,14 @@ def load_ai_config(value: object, config_directory: Path) -> AIConfig:
         else:
             key = os.environ.get("MWA_LLAMA_API_KEY", "")
             endpoint = _string(entry["base_url"])
-        profiles.append(Profile(kind, model, revision, endpoint, key, output, timeout, rates))
+            if "ca_file" in entry:
+                value = entry["ca_file"]
+                if not isinstance(value, str) or not value or not endpoint.startswith("https://"):
+                    raise ValueError("A private CA requires an HTTPS llama.cpp endpoint")
+                ca_file = (config_directory / value).resolve(strict=True)
+                if not ca_file.is_file() or ca_file.stat().st_size > 1024**2:
+                    raise ValueError("Invalid CA certificate file")
+        profiles.append(Profile(kind, model, revision, endpoint, key, output, timeout, rates, ca_file))
     if not profiles:
         raise ValueError("Configure at least one provider or omit the ai table")
     return AIConfig(root, tuple(profiles), monthly, per_call, value["cache"])

@@ -6,7 +6,9 @@ import re
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse, Response
 
-WEB_ROOT = Path(__file__).resolve().parents[2] / "web"
+_PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+_CHECKOUT_WEB = _PACKAGE_ROOT.parent / "web"
+WEB_ROOT = _CHECKOUT_WEB if (_CHECKOUT_WEB / "portable.html").is_file() else _PACKAGE_ROOT / "_web"
 ASSETS = {
     "portable.css": "text/css",
     "viewer.js": "text/javascript",
@@ -60,13 +62,19 @@ def build_page(root: Path = WEB_ROOT) -> str:
     return source
 
 
+def viewer_script(root: Path = WEB_ROOT) -> str:
+    parts = ("portable.js", "analyst.js", "office.js", "hierarchy.js",
+             "server.js", "server-intelligence.js")
+    return "\n".join((root / part).read_text(encoding="utf-8") for part in parts)
+
+
 def web_router(authenticate, root: Path = WEB_ROOT) -> APIRouter:
     router = APIRouter(dependencies=[Depends(authenticate)])
 
     @router.get("/", response_class=HTMLResponse)
     def home() -> HTMLResponse:
         if not (root / "portable.html").is_file():
-            raise HTTPException(503, "Web sources missing; run from the project checkout")
+            raise HTTPException(503, "Web resources missing; reinstall the application package")
         return HTMLResponse(build_page(root), headers={"Content-Security-Policy": CSP})
 
     @router.get("/assets/{name}")
@@ -75,11 +83,7 @@ def web_router(authenticate, root: Path = WEB_ROOT) -> APIRouter:
         if media is None:
             raise HTTPException(404)
         if name == "viewer.js":
-            parts = ("portable.js", "analyst.js", "office.js", "hierarchy.js", "server.js", "server-intelligence.js")
-            if not all((root / part).is_file() for part in parts):
-                raise HTTPException(503, "Viewer sources missing")
-            return Response("\n".join((root / part).read_text(encoding="utf-8")
-                                      for part in parts), media_type=media)
+            return Response(viewer_script(root), media_type=media)
         path = root / name
         if not path.is_file():
             raise HTTPException(404)

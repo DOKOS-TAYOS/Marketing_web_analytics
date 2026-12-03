@@ -147,18 +147,32 @@ def create_app(settings: Settings) -> FastAPI:
 
 
 def main() -> None:
-    """Run on loopback; a remote deployment must use a separate secured entry point."""
+    """Run on loopback by default; container mode requires network isolation."""
     import argparse
+    import json
     import uvicorn
+    from .preflight import check
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--check-config", action="store_true", help="Validate without inference or writes")
+    parser.add_argument("--container", action="store_true", help="Bind container interface; publish only to host loopback")
     args = parser.parse_args()
-    settings = load_settings(args.config)
-    uvicorn.run(create_app(settings), host="127.0.0.1", port=args.port,
+    if not 1 <= args.port <= 65535:
+        parser.error("Invalid port")
+    try:
+        settings = load_settings(args.config)
+        verified = check(settings)
+        if args.check_config:
+            print(json.dumps(verified, ensure_ascii=True))
+            return
+        app = create_app(settings)
+    except (OSError, ValueError, sqlite3.Error):
+        parser.exit(2, "Invalid configuration or dataset; review the operator manual.\n")
+    uvicorn.run(app, host="0.0.0.0" if args.container else "127.0.0.1", port=args.port,
                 access_log=False, proxy_headers=False, limit_concurrency=8,
-                timeout_keep_alive=5)
+                timeout_keep_alive=5, workers=1, timeout_graceful_shutdown=30)
 
 
 if __name__ == "__main__":

@@ -38,6 +38,7 @@ property = "sc-domain:example.com"
 # max_output_tokens = 512
 # timeout_seconds = 120
 # Optional MWA_LLAMA_API_KEY in the process environment.
+# For a private HTTPS endpoint: ca_file = "trusted-inference-ca.pem"
 
 
 # Optional commercial intelligence. Create a private state directory first.

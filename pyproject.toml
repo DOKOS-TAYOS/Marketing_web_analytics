@@ -17,6 +17,7 @@ intelligence = ["scikit-learn>=1.6,<2"]
 
 [project.scripts]
 marketing-web-analytics = "marketing_web_analytics.cli:main"
+marketing-web-analytics-serve = "marketing_web_analytics.server.app:main"
 
 [tool.setuptools.packages.find]
 include = ["marketing_web_analytics*"]

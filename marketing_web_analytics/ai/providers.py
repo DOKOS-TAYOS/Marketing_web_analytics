@@ -6,6 +6,8 @@ THIRD_PARTY_NOTICES.md. No fallback or automatic retries.
 
 import ipaddress
 import json
+import ssl
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
@@ -78,9 +80,14 @@ class StructuredProvider:
     api_key: str = field(repr=False)
     max_output_tokens: int = 1024
     timeout_seconds: float = 60.0
+    ca_file: Path | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "base_url", _endpoint(self.kind, self.base_url))
+        if self.ca_file is not None:
+            if self.kind != "llama_cpp" or not self.base_url.startswith("https://"):
+                raise ValueError("Custom CA only supports HTTPS llama.cpp")
+            ssl.create_default_context(cafile=str(self.ca_file))
         if self.kind == "openai" and not self.api_key:
             raise ValueError("OpenAI key required")
         if type(self.max_output_tokens) is not int or not 1 <= self.max_output_tokens <= 8192:
@@ -116,8 +123,9 @@ class StructuredProvider:
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
         try:
+            verify = ssl.create_default_context(cafile=str(self.ca_file)) if self.ca_file else True
             with httpx.Client(timeout=self.timeout_seconds, trust_env=False,
-                              follow_redirects=False) as client:
+                              follow_redirects=False, verify=verify) as client:
                 with client.stream("POST", self.base_url + route, headers=headers,
                                    content=encoded) as response:
                     response.raise_for_status()
