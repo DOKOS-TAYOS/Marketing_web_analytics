@@ -32,6 +32,8 @@ def render_viewer(graph: dict, *, summary: dict | None = None) -> str:
         "site": graph["site"], "crawl_id": graph["crawl_id"],
         "created_at": graph["created_at"], "coverage": graph["coverage"],
         "stop_reason": stop if isinstance(stop, str) else None,
+        "crawlseo_import": diagnostic.get("source") == "crawlseo",
+        "crawlseo_link_cap": diagnostic.get("upstream_link_cap_reached") is True,
         "analytics": analytics,
         "signals": signals[:1000], "signal_count": len(signals),
         "nodes": [{key: node.get(key) for key in fields} for node in graph["nodes"]],

@@ -47,3 +47,7 @@ jobs:
       - name: Verify installed OAuth library contracts
         if: ${{ matrix.python == '3.13' }}
         run: python tests/verify_oauth_install.py
+
+      - name: Verify CrawlSEO SQL export against synthetic PostgreSQL
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        run: bash tests/verify_crawlseo_sql.sh
