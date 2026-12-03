@@ -55,8 +55,9 @@ One operator credential initially grants access to all explicitly registered
 datasets. Do not share the service with users who should see different data.
 Bind only to loopback in this increment. Remote HTTPS/VPN deployment, request
 throttling, CSRF for state-changing endpoints, bounded jobs and per-dataset
-authorization if needed are subsequent gates. No mutation or AI API endpoint
-is exposed. Health does not perform paid inference.
+authorization if needed are subsequent gates. The first increment did not expose AI endpoints. The second increment adds
+an authenticated bounded chat endpoint; see the current manual. Health does
+not perform paid inference.
 
 ## Provider contract
 
@@ -67,9 +68,8 @@ environment proxy, disallows redirects and validates the response locally.
 Loopback HTTP or an explicitly configured HTTPS inference endpoint is
 supported for llama.cpp. Remote host authentication and network restriction
 are the administrator's responsibility. The provider adapter alone does not
-enforce a monetary budget or anonymize requests: it is not yet connected to an
-HTTP route. The next increment must enforce a durable reservation before calls,
-sanitized telemetry, limited context and privacy policy.
+enforce a monetary budget or anonymize requests: the second increment connects it through the inference engine, with durable
+reservations, limited context and a task-specific cloud input guard.
 
 ## Data and verification
 
@@ -96,6 +96,19 @@ the appropriate rates; missing usage or ambiguous timeouts retain the
 reservation until reconciliation. A restart does not free held funds.
 If billed usage exceeds a reservation, the actual amount is recorded and
 further calls are denied when the budget is exhausted. This is a local
-admission control, not a provider-side hard billing cap. The ledger is not
-yet wired to any inference endpoint. Do not use the analytics source DB as
+admission control, not a provider-side hard billing cap. The ledger is now connected to the chat inference pipeline. Do not use the analytics source DB as
 the ledger. Provision a private writable state directory before activation.
+
+
+## Second increment: chat and explicit provider selection
+
+The workflow Tests at c501c776bacf0af40788494a54391dd7af415543 completed
+successfully (GitHub Actions run 47195369277). This validates the first
+increment, not the current revision. See [AI configuration](configuracion-ia.md)
+and [chat API usage](manual-chatbot.md) for the next implementation checkpoint.
+
+Only a single structured plan call is used, followed by deterministic data
+operations. Cache stores validated plans, not numeric results, so metrics
+are freshly computed on each request. Cloud selection requires per-request
+permission and a configured cost budget. The browser UI, conversation
+history, content retrieval and semantic analysis remain future increments.

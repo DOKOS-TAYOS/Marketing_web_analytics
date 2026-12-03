@@ -41,6 +41,14 @@ python -m marketing_web_analytics check-config --config config.example.toml
 
 Only crawl websites you are authorized to analyze. Never publish collected corporate data, credentials or OAuth tokens.
 
+## Optional web and AI platform (development)
+
+The development branch contains an optional authenticated server and structured
+analytics chat. See [implementation checkpoint](docs/ai-platform-plan.md),
+[AI configuration](docs/configuracion-ia.md) and [chat API manual](docs/manual-chatbot.md).
+The standalone viewer and existing acquisition commands remain independent.
+No production deployment or real model acceptance is claimed.
+
 ## Maintenance
 
 See [local deployment and maintenance](docs/maintenance.md) for the repository map, installation/update procedure, tests and operational limitations.

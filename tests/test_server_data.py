@@ -41,3 +41,20 @@ class ServerDataTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 aggregate(ds, first, third, "page; DROP TABLE observation")
             self.assertNotEqual(second, third)
+
+
+    def test_total_and_ordering(self):
+        with TemporaryDirectory() as directory:
+            db = Path(directory) / "analytics.sqlite"
+            prop = "sc-domain:example.com"
+            day = date(2026, 11, 1)
+            store_day(db, SearchDay(prop, day, (
+                SearchRow("https://example.com/a", "a", 2, 100, 10),
+                SearchRow("https://example.com/b", "b", 9, 20, 2),
+            ), 1, "visible_exhausted"))
+            ds = Dataset("demo", "Demo", Path(directory) / "graph.json", db, prop)
+            self.assertEqual(aggregate(ds, day, day, "query", sort="clicks")["items"][0]["key"], "b")
+            self.assertEqual(aggregate(ds, day, day, "query", sort="position")["items"][0]["key"], "b")
+            self.assertEqual(aggregate(ds, day, day, "query", sort="ctr")["items"][0]["key"], "b")
+            self.assertEqual(aggregate(ds, day, day, "total")["items"][0]["impressions"], 120)
+            self.assertEqual(aggregate(ds, day, day, "total", query="absent")["items"], [])
