@@ -36,6 +36,7 @@ async function run(width,height){
   await upload("graph-file",join(root,"demo","graph.json"));
   await check("!$('workspace').hidden&&$('nodes').querySelectorAll('circle').length===6","JSON load");
   await check("$('edges').querySelectorAll('path').length>0&&$('nodes').querySelector('.selected')!==null","graph and seed");
+  await check("$('labels').querySelectorAll('text').length>=3","small graph labels");
   const product="[...$('nodes').querySelectorAll('circle')].find(n=>n.getAttribute('aria-label').endsWith('/products'))";
   await evaluate(product+".dispatchEvent(new PointerEvent('pointerenter',{clientX:500,clientY:300}))");
   await check("!$('hover').hidden&&$('hover').textContent.includes('Products')","hover contents");
@@ -67,6 +68,13 @@ async function run(width,height){
   if(errors.length)throw Error("Runtime exceptions: "+errors.join("; "));
   const {data}=await send("Page.captureScreenshot",{format:"png"});
   await writeFile(join(screenshots,"preview-"+width+".png"),Buffer.from(data,"base64"));
+  if(width===1440){
+   await upload("graph-file",join(root,"dense.json"));
+   await check("$('nodes').querySelectorAll('circle').length===43","dense graph nodes");
+   await evaluate("$('clear-db').click()");
+   const {data: dense}=await send("Page.captureScreenshot",{format:"png"});
+   await writeFile(join(screenshots,"preview-dense.png"),Buffer.from(dense,"base64"));
+  }
   console.log("Portable viewer: real JSON + SQLite + hover + replacement + date filters, viewport "+width+"x"+height);
  }finally{ws?.close();chrome.kill();}
 }
