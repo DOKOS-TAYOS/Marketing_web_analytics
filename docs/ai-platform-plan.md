@@ -196,3 +196,21 @@ HTTP telemetry, authenticated readiness/status, installation and operations
 manuals. The latest revision and real deployment remain unverified.
 The container tag and resolved dependencies still require release pinning
 and a security review before a production acceptance claim.
+
+
+## Seventh increment: operator review, opportunity evidence and job budgets
+
+The sixth increment passed Tests 47207958993 and Container smoke
+47207959004. Manual review now persists separately by dataset and taxonomy
+revision, with explicit precedence over semantic and lexical labels.
+The review checkpoint passed Tests 47210886453 and Container smoke
+47210886752. Commercial reports now include overlap and position-change
+signals, technology-sector pairs, a bounded review score with components,
+and a separate job budget for OpenAI classification. Reaching a budget
+limit returns partial progress rather than repeating paid operations.
+
+Embeddings remain a deliberately deferred optional extension pending
+a real multilingual quality/cost evaluation. Existing deterministic
+grouping and model labels do not require a separate embedding model.
+Real-model acceptance, dependency pinning, independent security review
+and full regression on the final revision remain open.

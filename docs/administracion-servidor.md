@@ -40,6 +40,7 @@ Las carpetas de estado contienen:
 | ai-cache.sqlite | Planes estructurados regenerables |
 | documents.sqlite | Texto web y procedencia, regenerable mediante adquisición autorizada |
 | query-labels.sqlite | Etiquetas y revisiones; preservar para evitar gasto repetido |
+| manual-labels.sqlite | Revisiones del operador; preservar siempre |
 | analysis-jobs.sqlite | Historial, estados y resultados; exportar informes importantes |
 
 Detén el servicio y cualquier colector/CLI que utilice esas bases antes

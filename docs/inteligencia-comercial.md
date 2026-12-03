@@ -53,7 +53,7 @@ La cobertura agotada de filas visibles no implica cobertura total de Google.
 
 ## Estado
 
-Las etiquetas manuales y la validación de calidad quedan pendientes. Este primer informe es reproducible con datos
+La validación de calidad de los modelos reales queda pendiente. Este primer informe es reproducible con datos
 sintéticos y no incurre en gasto de API.
 
 
@@ -76,7 +76,7 @@ clasificaciones vacías, y se reutiliza al repetir el comando. El ámbito
 incluye dataset, revisión de taxonomía, proveedor, modelo, endpoint y
 revisión del modelo. Si una ejecución falla, los lotes ya guardados se
 conservan. Las respuestas deben contener exactamente un índice por término
-y solo IDs de categorías existentes. El informe CLI utiliza reglas léxicas; la interfaz permite incorporar etiquetas persistentes del modelo seleccionado. La revisión manual queda pendiente. No se han validado modelos
+y solo IDs de categorías existentes. El informe CLI utiliza reglas léxicas; la interfaz permite incorporar etiquetas persistentes del modelo seleccionado. Las revisiones manuales se gestionan desde la interfaz. No se han validado modelos
 reales ni calibrado la calidad de clasificación.
 
 
@@ -102,9 +102,7 @@ concurrentemente con el servicio para evitar trabajo redundante.
 
 Las categorías muestran clics, impresiones actuales y anteriores y
 crecimiento relativo cuando la cobertura de ambos periodos es comparable.
-Los totales pueden solaparse y las etiquetas pueden ser parciales. Las
-oportunidades se ordenan por impresiones, sin una puntuación comercial
-calibrada. Se muestran hasta 100 términos y oportunidades por informe;
+Los totales pueden solaparse y las etiquetas pueden ser parciales. Las oportunidades se ordenan por una puntuación heurística de revisión, no calibrada. Se muestran hasta 100 términos y oportunidades por informe;
 los totales se calculan antes de ese límite. La agrupación léxica
 requiere el extra intelligence y se muestra con ejemplos.
 
@@ -122,5 +120,72 @@ las etiquetas ya persistidas. Ejecuta un solo proceso servidor por
 directorio de estado; no uses varios workers Uvicorn ni un directorio
 compartido por instancias distintas. Protege las bases y sus copias.
 
-La revisión manual, las agrupaciones mediante embeddings y la validación
-de modelos reales siguen pendientes.
+Las agrupaciones mediante embeddings y la validación de modelos reales siguen pendientes.
+
+
+## Revisión manual
+
+Genera un informe para el intervalo deseado. En Revisar etiquetas, elige
+una consulta del informe y las categorías que consideres correctas.
+Guardar revisión establece una corrección para la consulta exacta,
+dataset y revisión de taxonomía, independiente del proveedor. Una lista
+vacía significa que has revisado la consulta y no corresponde a ninguna
+categoría. Quitar revisión elimina la corrección. Genera un nuevo informe
+para ver los cambios; los informes anteriores permanecen inmutables.
+La precedencia es revisión manual, etiqueta semántica persistente y
+regla léxica, en ese orden. Las etiquetas manuales ya existentes se
+excluyen de nuevos trabajos de clasificación iniciados desde la web.
+La CLI de clasificación no utiliza esta exclusión todavía.
+
+## Señales adicionales y prioridad
+
+Se señala posible solapamiento si una consulta tiene al menos 100
+impresiones y su segunda página por impresiones concentra al menos
+un 20 % del total visible, con cobertura actual sin días ausentes o
+limitados. Es una señal de revisión, no evidencia de canibalización.
+Se señala descenso de posición si empeora al menos tres posiciones
+medias, con al menos 100 impresiones en ambos periodos comparables.
+Una etiqueta de dimensión intent con ID intent_commercial añade una
+señal de posible intención comercial a partir de 100 impresiones
+con cobertura actual suficiente.
+
+La prioridad de revisión se calcula de forma determinista:
+- Visibilidad: min(40, 10 * ln(1 + impresiones) / ln(101)).
+- Crecimiento: min(20, 20 * max(0, crecimiento relativo)).
+- Señales: 10 puntos por señal distinta, hasta 30, excluida intención comercial.
+- Intención: 10 puntos si existe la etiqueta intent_commercial.
+
+El máximo teórico es 100; la puntuación y cada componente se incluyen
+en el JSON exportado. Los pesos iniciales son una decisión de diseño,
+no coeficientes aprendidos ni probabilidades de compra. Los cruces
+tecnología-sector muestran combinaciones de etiquetas y sus métricas,
+con solapamientos explícitos. El informe conserva las tres principales
+páginas visibles por término y los días con impresiones positivas.
+
+## Presupuesto por trabajo
+
+La clasificación con OpenAI añade un máximo estimado de gasto en USD
+seleccionado por el operador (0,10 USD es el valor inicial ilustrativo).
+El límite se aplica además del presupuesto mensual y por llamada. En
+CLI se puede indicar --max-cost-nanos; si no se indica, el máximo inicial
+es el menor entre el presupuesto mensual y diez veces el máximo por
+llamada. Las llamadas reutilizadas de caché no consumen presupuesto.
+Si la siguiente reserva no cabe, el trabajo termina con stopped =
+budget_limit y conserva las etiquetas de los lotes anteriores. Revisa
+los contadores de términos pendientes y el ledger antes de relanzar.
+El gasto real puede superar la reserva estimada; este control no
+sustituye los límites de facturación del proveedor.
+
+## Agrupaciones semánticas: decisión de alcance
+
+El sistema ya proporciona agrupación léxica reproducible y etiquetas
+semánticas multidimensionales. Un segundo motor de embeddings podría
+mejorar la detección de sinónimos y temas emergentes, pero requiere
+un modelo de embeddings explícito, compatibilidad de idiomas,
+versionado de vectores, memoria de trabajo y evaluación con términos
+representativos. No se debe asumir que el GGUF generativo configurado
+para el chatbot admite embeddings adecuados. Tampoco debe añadirse
+una transferencia de términos a un servicio remoto de forma implícita.
+Por tanto se conserva TF-IDF como agrupación predeterminada y se
+pospone la integración vectorial hasta comparar calidad y coste sobre
+un corpus de evaluación autorizado. No hay un benchmark real todavía.
