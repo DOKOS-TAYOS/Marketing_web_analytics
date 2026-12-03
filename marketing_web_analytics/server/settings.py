@@ -1,0 +1,87 @@
+"""Explicit administrator-owned dataset catalog and web service settings."""
+
+import os
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ..gsc import validate_property
+
+
+@dataclass(frozen=True)
+class Dataset:
+    id: str
+    label: str
+    graph: Path
+    database: Path | None
+    property: str | None
+
+
+@dataclass(frozen=True)
+class Settings:
+    datasets: tuple[Dataset, ...]
+    hosts: tuple[str, ...]
+    username: str
+    password: str = field(repr=False)
+
+
+def _path(root: Path, value: object) -> Path:
+    if not isinstance(value, str) or not value or Path(value).is_absolute():
+        raise ValueError("Dataset paths must be relative to data_root")
+    path = (root / value).resolve(strict=True)
+    if not path.is_relative_to(root) or not path.is_file():
+        raise ValueError("Dataset file must be inside data_root")
+    return path
+
+
+def load_settings(path: Path) -> Settings:
+    """Load a trusted local catalog, not paths or credentials from HTTP clients."""
+    with path.open("rb") as stream:
+        raw = stream.read(256 * 1024 + 1)
+    if len(raw) > 256 * 1024:
+        raise ValueError("Server configuration too large")
+    config = tomllib.loads(raw.decode("utf-8"))
+    if set(config) != {"server", "datasets"}:
+        raise ValueError("Expected server and datasets tables")
+    server = config["server"]
+    if not isinstance(server, dict) or set(server) != {"data_root", "hosts", "username"}:
+        raise ValueError("Invalid server configuration keys")
+    root_value = server["data_root"]
+    if not isinstance(root_value, str) or not root_value:
+        raise ValueError("Invalid data root")
+    root = (path.resolve().parent / root_value).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("Data root must be a directory")
+    hosts = server["hosts"]
+    if (not isinstance(hosts, list) or not 1 <= len(hosts) <= 16
+            or any(not isinstance(host, str) or not re.fullmatch(
+                r"[A-Za-z0-9.-]{1,253}", host) for host in hosts)):
+        raise ValueError("Use explicit host names or IPv4 addresses")
+    username = server["username"]
+    password = os.environ.get("MWA_OPERATOR_PASSWORD", "")
+    if (not isinstance(username, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username)
+            or not 24 <= len(password) <= 256 or not password.isascii()
+            or any(ord(char) < 33 or ord(char) > 126 for char in password)):
+        raise ValueError("Configure an operator name and a strong MWA_OPERATOR_PASSWORD")
+    entries = config["datasets"]
+    if not isinstance(entries, list) or not 1 <= len(entries) <= 100:
+        raise ValueError("Configure between one and 100 datasets")
+    datasets = []
+    ids = set()
+    for entry in entries:
+        if (not isinstance(entry, dict)
+                or set(entry) not in ({"id", "label", "graph"},
+                                      {"id", "label", "graph", "database", "property"})):
+            raise ValueError("Invalid dataset keys")
+        identifier, label = entry["id"], entry["label"]
+        if (not isinstance(identifier, str) or not re.fullmatch(r"[a-z0-9_-]{1,64}", identifier)
+                or identifier in ids or not isinstance(label, str)
+                or not 1 <= len(label) <= 160 or any(ord(c) < 32 for c in label)):
+            raise ValueError("Invalid or repeated dataset identifier/label")
+        ids.add(identifier)
+        graph = _path(root, entry["graph"])
+        database = _path(root, entry["database"]) if "database" in entry else None
+        prop = validate_property(entry["property"]) if database else None
+        datasets.append(Dataset(identifier, label, graph, database, prop))
+    return Settings(tuple(datasets), tuple(hosts), username, password)

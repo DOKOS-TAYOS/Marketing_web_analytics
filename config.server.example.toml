@@ -1,0 +1,12 @@
+# Copy to a private server.toml. Paths are relative to that file/data_root.
+[server]
+data_root = "data"
+hosts = ["127.0.0.1", "localhost"]
+username = "operator"
+
+[[datasets]]
+id = "demo"
+label = "Synthetic demo"
+graph = "demo/graph.json"
+database = "demo/analytics.sqlite"
+property = "sc-domain:example.com"

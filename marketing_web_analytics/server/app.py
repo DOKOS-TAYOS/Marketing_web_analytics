@@ -1,0 +1,102 @@
+"""Authenticated, same-origin read-only HTTP API (first server increment)."""
+
+import hmac
+import sqlite3
+from datetime import date
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .data import aggregate, graph_data, viewer_data
+from .settings import Dataset, Settings, load_settings
+
+
+def create_app(settings: Settings) -> FastAPI:
+    app = FastAPI(title="Marketing Web Analytics", docs_url=None,
+                  redoc_url=None, openapi_url=None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.hosts))
+    basic = HTTPBasic()
+    catalog = {dataset.id: dataset for dataset in settings.datasets}
+
+    def authenticate(credentials: Annotated[HTTPBasicCredentials, Depends(basic)]) -> None:
+        username_ok = hmac.compare_digest(credentials.username.encode(), settings.username.encode())
+        password_ok = hmac.compare_digest(credentials.password.encode(), settings.password.encode())
+        if not (username_ok and password_ok):
+            raise HTTPException(401, headers={"WWW-Authenticate": "Basic"})
+
+    def dataset(site_id: str) -> Dataset:
+        result = catalog.get(site_id)
+        if result is None:
+            raise HTTPException(404, "Unknown dataset")
+        return result
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+        return response
+
+    @app.exception_handler(ValueError)
+    async def invalid_data(request: Request, exc: ValueError) -> JSONResponse:
+        return JSONResponse({"detail": "Invalid request or unsupported dataset"}, status_code=400)
+
+    @app.exception_handler(OSError)
+    @app.exception_handler(sqlite3.Error)
+    async def unavailable_data(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"detail": "Dataset unavailable or query limit exceeded"}, status_code=503)
+
+    @app.get("/health")
+    def health() -> dict:
+        return {"status": "ok"}
+
+    @app.get("/api/v1/sites", dependencies=[Depends(authenticate)])
+    def sites() -> list[dict]:
+        return [{"id": item.id, "label": item.label, "property": item.property,
+                 "has_analytics": item.database is not None} for item in settings.datasets]
+
+    @app.get("/api/v1/sites/{site_id}/graph", dependencies=[Depends(authenticate)])
+    def graph(site_id: str) -> dict:
+        return graph_data(dataset(site_id))
+
+    @app.get("/api/v1/sites/{site_id}/viewer-data", dependencies=[Depends(authenticate)])
+    def viewer(site_id: str, start: date, end: date) -> dict:
+        return viewer_data(dataset(site_id), start, end)
+
+    @app.get("/api/v1/sites/{site_id}/metrics", dependencies=[Depends(authenticate)])
+    def metrics(site_id: str, start: date, end: date,
+                group: Literal["page", "query", "day"] = "page",
+                page: Annotated[str | None, Query(max_length=8192)] = None,
+                query: Annotated[str | None, Query(max_length=8192)] = None,
+                limit: Annotated[int, Query(ge=1, le=500)] = 100,
+                offset: Annotated[int, Query(ge=0, le=100_000)] = 0) -> dict:
+        return aggregate(dataset(site_id), start, end, group, page=page, query=query,
+                         limit=limit, offset=offset)
+
+    return app
+
+
+def main() -> None:
+    """Run on loopback; a remote deployment must use a separate secured entry point."""
+    import argparse
+    import uvicorn
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    settings = load_settings(args.config)
+    uvicorn.run(create_app(settings), host="127.0.0.1", port=args.port,
+                access_log=False, proxy_headers=False, limit_concurrency=8,
+                timeout_keep_alive=5)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,147 @@
+"""Bounded structured inference adapters.
+
+Adapted from message-extraction-pipeline/app/providers.py (MIT); see
+THIRD_PARTY_NOTICES.md. No fallback or automatic retries.
+"""
+
+import ipaddress
+import json
+from dataclasses import dataclass, field
+from typing import Literal, Protocol
+from urllib.parse import urlsplit
+
+import httpx
+from pydantic import BaseModel
+
+MAX_REQUEST_BYTES = 512 * 1024
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class StructuredRequest:
+    instructions: str
+    data: dict
+    schema: type[BaseModel]
+    name: str
+
+
+@dataclass(frozen=True)
+class Usage:
+    input_tokens: int | None
+    output_tokens: int | None
+    cached_input_tokens: int | None = None
+
+
+class Provider(Protocol):
+    def generate(self, model: str, request: StructuredRequest) -> tuple[BaseModel, Usage]: ...
+
+
+class ProviderError(RuntimeError):
+    """Sanitized failure; do not log provider response bodies."""
+
+
+def _tokens(value: object) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def _endpoint(kind: str, url: str) -> str:
+    if kind == "openai":
+        if url != "https://api.openai.com/v1":
+            raise ValueError("Unsupported OpenAI endpoint")
+        return url
+    if kind != "llama_cpp":
+        raise ValueError("Unknown provider")
+    parts = urlsplit(url)
+    if (not parts.hostname or parts.username is not None or parts.password is not None
+            or parts.query or parts.fragment or parts.path.rstrip("/") != "/v1"
+            or any(ord(c) <= 32 or ord(c) == 127 for c in url)):
+        raise ValueError("Invalid llama.cpp endpoint")
+    # Admin-configured HTTPS supports a separate inference host; plain HTTP is
+    # restricted to literal loopback IPs. Never accept this URL from a user prompt.
+    if parts.scheme == "http":
+        try:
+            if not ipaddress.ip_address(parts.hostname).is_loopback:
+                raise ValueError("HTTP requires loopback")
+        except ValueError:
+            raise ValueError("HTTP requires a literal loopback IP") from None
+    elif parts.scheme != "https":
+        raise ValueError("HTTPS required for non-loopback inference")
+    if parts.port is not None and not 1 <= parts.port <= 65535:
+        raise ValueError("Invalid endpoint port")
+    return url.rstrip("/")
+
+
+@dataclass(frozen=True)
+class StructuredProvider:
+    kind: Literal["openai", "llama_cpp"]
+    base_url: str
+    api_key: str = field(repr=False)
+    max_output_tokens: int = 1024
+    timeout_seconds: float = 60.0
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "base_url", _endpoint(self.kind, self.base_url))
+        if self.kind == "openai" and not self.api_key:
+            raise ValueError("OpenAI key required")
+        if type(self.max_output_tokens) is not int or not 1 <= self.max_output_tokens <= 8192:
+            raise ValueError("Invalid output token limit")
+        if not 1 <= self.timeout_seconds <= 600:
+            raise ValueError("Invalid provider timeout")
+
+    def generate(self, model: str, request: StructuredRequest) -> tuple[BaseModel, Usage]:
+        schema = request.schema.model_json_schema()
+        data = json.dumps(request.data, ensure_ascii=False, allow_nan=False)
+        if self.kind == "openai":
+            route = "/responses"
+            body = {"model": model, "store": False, "instructions": request.instructions,
+                    "input": data, "max_output_tokens": self.max_output_tokens,
+                    "text": {"format": {"type": "json_schema", "name": request.name,
+                                       "strict": True, "schema": schema}}}
+        else:
+            route = "/chat/completions"
+            body = {"model": model, "messages": [
+                {"role": "system", "content": request.instructions},
+                {"role": "user", "content": data}], "stream": False,
+                "max_tokens": self.max_output_tokens,
+                "response_format": {"type": "json_schema", "schema": schema}}
+        encoded = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        if len(encoded) > MAX_REQUEST_BYTES:
+            raise ValueError("Inference request exceeds size limit")
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = "Bearer " + self.api_key
+        try:
+            with httpx.Client(timeout=self.timeout_seconds, trust_env=False,
+                              follow_redirects=False) as client:
+                with client.stream("POST", self.base_url + route, headers=headers,
+                                   content=encoded) as response:
+                    response.raise_for_status()
+                    raw = bytearray()
+                    for chunk in response.iter_bytes():
+                        raw.extend(chunk)
+                        if len(raw) > MAX_RESPONSE_BYTES:
+                            raise ProviderError("Provider response exceeds size limit")
+            payload = json.loads(raw)
+            usage = payload.get("usage") or {}
+            if self.kind == "openai":
+                if payload.get("status") != "completed":
+                    raise ProviderError("Incomplete model response")
+                text = "".join(part["text"] for item in payload.get("output", [])
+                               if item.get("type") == "message"
+                               for part in item.get("content", [])
+                               if part.get("type") == "output_text")
+                counts = Usage(_tokens(usage.get("input_tokens")),
+                               _tokens(usage.get("output_tokens")),
+                               _tokens((usage.get("input_tokens_details") or {}).get("cached_tokens")))
+            else:
+                choice = payload["choices"][0]
+                if choice.get("finish_reason") != "stop" or choice["message"].get("refusal"):
+                    raise ProviderError("Incomplete or refused model response")
+                text = choice["message"]["content"]
+                counts = Usage(_tokens(usage.get("prompt_tokens")),
+                               _tokens(usage.get("completion_tokens")))
+            return request.schema.model_validate_json(text, strict=True), counts
+        except ProviderError:
+            raise
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+            raise ProviderError("Provider request or response validation failed") from None
