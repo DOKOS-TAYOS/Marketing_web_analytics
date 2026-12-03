@@ -139,3 +139,22 @@ Content acquisition is operator-only, uses the existing authorized
 crawler config and exact graph membership, and refuses all redirects.
 It stores approximate HTML text and provenance in a private SQLite cache.
 No content is sent to models yet. See [content acquisition](contenido-web.md).
+
+
+## Fourth increment: commercial analysis foundation
+
+Third increment CI run 47199587816 passed Windows, Linux 3.11 and
+non-browser checks but failed the served Chromium startup. Diagnostic
+run 47200272399 recorded HTTP 503 at the root URL. The browser test now
+runs explicitly against checkout sources (PYTHONPATH=.) and verifies the
+authenticated HTTP page before launching Chromium. Shared JS is served as
+one script, matching the original build's declaration semantics.
+Verification remains pending on the updated head.
+
+The deterministic commercial report now supports a versioned lexical
+taxonomy, overlapping category totals, equal-period visible-query trends,
+transparent growth/decline/newly-visible/CTR signals and optional TF-IDF
+character n-gram clustering with fixed seed. No inference provider is
+needed. See [commercial analysis manual](inteligencia-comercial.md).
+Semantic classification, durable jobs and integration with the browser
+are not yet complete.

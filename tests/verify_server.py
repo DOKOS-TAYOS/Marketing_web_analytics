@@ -8,6 +8,9 @@ import threading
 import time
 from pathlib import Path
 from unittest.mock import patch
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from base64 import b64encode
 
 import uvicorn
 
@@ -50,6 +53,15 @@ def main() -> None:
                         time.sleep(.05)
                     if not server.started:
                         raise RuntimeError("Synthetic server did not start")
+                    url = f"http://127.0.0.1:{port}/"
+                    req = Request(url, headers={"Authorization": "Basic " +
+                                  b64encode(b"operator:" + b"x" * 24).decode()})
+                    try:
+                        with urlopen(req, timeout=5) as response:
+                            if b'id="analysis-chat"' not in response.read():
+                                raise RuntimeError("Served viewer missing chat panel")
+                    except HTTPError as exc:
+                        raise RuntimeError(f"Viewer HTTP {exc.code}: {exc.read().decode()}") from exc
                     subprocess.run(["node", str(Path(__file__).with_name("verify_server.mjs")),
                                     browser, f"http://127.0.0.1:{port}/", str(root)],
                                    timeout=60, check=True)
