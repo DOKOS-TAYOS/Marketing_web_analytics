@@ -1,0 +1,102 @@
+/* Commercial analysis: bounded server jobs, no implicit paid operations. */
+let intelConfig=null,intelProviders=[],intelJob=null,intelPending=false,intelTimer=null,intelGeneration=0;
+const intelLabels={visibility_growth:"Crecimiento de visibilidad",visibility_decline:"Descenso de visibilidad",newly_visible:"Nueva consulta visible",review_ctr:"Revisar CTR"};
+function syncIntelligence(){
+ const provider=$("intel-provider").value,cloud=provider==="openai";
+ const days=analytics?(Date.parse(analytics.end)-Date.parse(analytics.start))/86400000+1:0;
+ const ready=!!intelConfig?.enabled&&!serverBusy&&!intelPending&&!!serverCurrent&&days>=1&&days<=250;
+ $("intel-report").disabled=!ready;
+ $("intel-classify").disabled=!ready||!provider||(cloud&&!$("intel-cloud").checked);
+ $("intel-cloud-label").hidden=!cloud;
+ $("intel-scope").textContent=serverCurrent?serverCurrent.label+" · "+(analytics?analytics.start+" / "+analytics.end:"Sin intervalo aplicado"):"Selecciona una web.";
+ $("intel-cancel").disabled=!intelJob||!["queued","running"].includes(intelJob.state)||intelJob.cancel_requested;
+ $("intel-download").disabled=!intelJob?.result;
+}
+function intelStatus(value){$("intel-status").textContent=value;}
+function intelTable(root,id,headers,rows){
+ const target=text("div",null,"analysis-table");target.id=id;root.append(target);table(id,headers,rows);
+}
+function renderIntel(job){
+ intelJob=job;const root=$("intel-result");root.replaceChildren();
+ const scope=job.spec,active=serverCurrent?.id===scope.site_id&&analytics?.start===scope.start&&analytics?.end===scope.end;
+ const names={queued:"Pendiente",running:"En ejecución",completed:"Completado",failed:"Error",cancelled:"Cancelado",interrupted:"Interrumpido"};
+ intelStatus((names[job.state]||job.state)+" · "+scope.site_id+" · "+scope.start+" / "+scope.end+(job.error?" · "+job.error:"")+(job.cancel_requested?" · Cancelación solicitada":""));
+ $("intel-progress").hidden=!["queued","running"].includes(job.state);
+ $("intel-progress").max=job.total||1;$("intel-progress").value=job.done;
+ if(!active)root.append(text("p","El trabajo corresponde a otro ámbito; sus resultados conservan las fechas y web originales.","notice"));
+ const data=job.result;
+ if(data&&scope.kind==="classify"){
+  root.append(text("h3","Clasificación incremental"));
+  intelTable(root,"intel-classification",["Indicador","Valor"],[["Términos elegibles",data.eligible],["Reutilizados",data.reused],["Clasificados",data.classified],["Pendientes",data.remaining],["Omitidos",data.skipped],["Llamadas",data.model_calls],["Coste API estimado",data.cost_nanos===null?"Desconocido":"$"+(data.cost_nanos/1e9).toFixed(6)]]);
+  root.append(text("p","Genera un informe seleccionando el mismo proveedor para consultar las etiquetas guardadas.","muted"));
+ }else if(data){
+  const cov=data.current_coverage,prev=data.previous_coverage,tax=data.taxonomy;
+  root.append(text("p","Cobertura actual: "+cov.collected+"/"+cov.days+" días; "+cov.capped+" limitados. Anterior: "+prev.collected+"/"+prev.days+" días; "+prev.capped+" limitados.","notice"));
+  root.append(text("h3","Categorías · "+tax.version),text("p",tax.semantic_current_terms+"/"+tax.current_terms+" términos actuales con etiquetas de IA guardadas; "+tax.unclassified_current_terms+" sin categoría. Totales solapados.","muted"));
+  const max=Math.max(1,...tax.categories.map(c=>c.impressions));
+  for(const category of tax.categories.filter(c=>c.impressions>0).slice(0,20)){
+   const row=text("div",null,"intel-bar");const meter=document.createElement("meter");meter.min=0;meter.max=max;meter.value=category.impressions;
+   meter.setAttribute("aria-label",category.label+" impresiones");row.append(text("span",category.label),meter,text("strong",fmt(category.impressions)));root.append(row);
+  }
+  intelTable(root,"intel-categories",["Dimensión","Categoría","Términos","Clics","Impr.","Impr. previas","Variación"],tax.categories.map(c=>[c.dimension,c.label,c.term_count,fmt(c.clicks),fmt(c.impressions),fmt(c.previous_impressions),ctr(c.impression_growth)]));
+  root.append(text("h3","Oportunidades para revisión ("+data.opportunity_count+")"),text("p","Ordenadas por impresiones visibles. Se muestran hasta "+data.opportunities.length+" señales.","muted"));
+  intelTable(root,"intel-opportunities",["Consulta","Indicio","Clics","Impr.","CTR","Posición","Variación"],data.opportunities.map(t=>[t.query,t.signals.map(s=>intelLabels[s]||s).join(" · "),...metricCells(t.current),ctr(t.impression_growth)]));
+  root.append(text("h3","Términos ("+data.total_terms+")"));
+  intelTable(root,"intel-terms",["Consulta","Categorías","Origen","Clics","Impr.","CTR","Posición"],data.terms.map(t=>[t.query,t.labels.join(", "),t.label_source==="semantic"?"IA":"Léxico",...metricCells(t.current)]));
+  if(data.lexical){root.append(text("h3","Agrupaciones léxicas"),text("p",data.lexical.selected_raw_terms+" términos originales seleccionados de "+data.lexical.eligible_raw_terms+" elegibles.","muted"));intelTable(root,"intel-groups",["Grupo","Términos","Ejemplos"],data.lexical.groups.map(g=>[g.id,g.term_count,g.examples.join(" · ")]));}
+  root.append(text("p","Las variaciones pueden deberse a cambios de posicionamiento o cobertura. No constituyen una predicción de ventas.","notice"));
+ }
+ syncIntelligence();
+}
+async function refreshIntelJobs(){
+ if(!intelConfig?.enabled)return;
+ const list=await serverJSON("/api/v1/jobs"),selected=$("intel-jobs").value;
+ $("intel-jobs").replaceChildren(text("option","Selecciona un trabajo"));
+ $("intel-jobs").firstElementChild.value="";
+ for(const job of list){const o=text("option",job.spec.kind+" · "+job.spec.site_id+" · "+job.created.slice(0,16)+" · "+job.state);o.value=job.id;$("intel-jobs").append(o);}
+ if(list.some(j=>j.id===selected))$("intel-jobs").value=selected;
+}
+async function watchIntel(id){
+ const generation=++intelGeneration;clearTimeout(intelTimer);
+ if(!id){intelJob=null;$("intel-result").replaceChildren();intelStatus("");syncIntelligence();return;}
+ async function poll(){
+  try{
+   const job=await serverJSON("/api/v1/jobs/"+encodeURIComponent(id));
+   if(generation!==intelGeneration)return;renderIntel(job);
+   if(["queued","running"].includes(job.state))intelTimer=setTimeout(poll,1200);
+   else {await refreshIntelJobs();await updateChatBudget();}
+  }catch(e){if(generation===intelGeneration)intelStatus(serverError(e));}
+ }
+ await poll();
+}
+async function submitIntel(kind){
+ const provider=$("intel-provider").value||null;
+ if($(kind==="report"?"intel-report":"intel-classify").disabled)return;
+ const body={kind,site_id:serverCurrent.id,start:analytics.start,end:analytics.end,provider,clusters:kind==="report"&&$("intel-clusters").checked,max_new:Number($("intel-max-new").value),allow_cloud:kind==="classify"&&provider==="openai"&&$("intel-cloud").checked};
+ intelPending=true;$("intel-cloud").checked=false;syncIntelligence();
+ try{const response=await serverJSON("/api/v1/jobs",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"analysis"},body:JSON.stringify(body)});await refreshIntelJobs();$("intel-jobs").value=response.id;await watchIntel(response.id);}
+ catch(e){intelStatus(serverError(e));}finally{intelPending=false;syncIntelligence();}
+}
+$("intel-provider").addEventListener("change",()=>{$("intel-cloud").checked=false;syncIntelligence();});
+$("intel-cloud").addEventListener("change",syncIntelligence);
+$("intel-report").addEventListener("click",()=>submitIntel("report"));
+$("intel-classify").addEventListener("click",()=>submitIntel("classify"));
+$("intel-jobs").addEventListener("change",()=>watchIntel($("intel-jobs").value));
+$("intel-refresh").addEventListener("click",async()=>{try{await refreshIntelJobs();await watchIntel($("intel-jobs").value);}catch(e){intelStatus(serverError(e));}});
+$("intel-cancel").addEventListener("click",async()=>{if(!intelJob)return;const id=intelJob.id;try{await serverJSON("/api/v1/jobs/"+encodeURIComponent(id)+"/cancel",{method:"POST",headers:{"X-MWA-Request":"analysis"}});if(id===$("intel-jobs").value)await watchIntel(id);}catch(e){intelStatus(serverError(e));}});
+$("intel-download").addEventListener("click",()=>{if(intelJob?.result)download("analysis-"+intelJob.id+".json",JSON.stringify(intelJob,null,2),"application/json");});
+const chatNavigation=showAnalysis;
+showAnalysis=function(name){chatNavigation(name);$("analysis-intelligence").hidden=name!=="intelligence";syncIntelligence();};
+async function initializeIntelligence(){
+ try{
+  intelConfig=await serverJSON("/api/v1/analysis/config");
+  $("intel-taxonomy").textContent=intelConfig.enabled?"Taxonomía "+intelConfig.taxonomy:"Inteligencia comercial no configurada";
+  if(intelConfig.enabled){
+   intelProviders=await serverJSON("/api/v1/ai/providers");
+   for(const p of intelProviders){const o=text("option",p.model+" (etiquetas "+p.provider+")");o.value=p.provider;$("intel-provider").append(o);}
+   await refreshIntelJobs();
+  }
+ }catch(e){intelStatus(serverError(e));}
+ syncIntelligence();
+}
+initializeIntelligence();

@@ -38,8 +38,10 @@ def build_page(root: Path = WEB_ROOT) -> str:
                            '<div class="file-actions" hidden>')
     source = _replace_once(source, '</nav>\n<div id="top-page-scope"',
                            '<button data-view="chat" aria-pressed="false">Chatbot</button>'
+                           '<button data-view="intelligence" aria-pressed="false">Inteligencia comercial</button>'
                            '</nav>\n<div id="top-page-scope"')
-    panel = (root / "server-chat.html").read_text(encoding="utf-8")
+    panel = "\n".join((root / name).read_text(encoding="utf-8")
+                      for name in ("server-chat.html", "server-intelligence.html"))
     source = _replace_once(source, '</section>\n<article id="print-report"',
                            panel + '\n</section>\n<article id="print-report"')
     source = _replace_once(source, 'Abre el JSON de un rastreo. Puedes añadir después una base SQLite de Search Console.',
@@ -73,7 +75,7 @@ def web_router(authenticate, root: Path = WEB_ROOT) -> APIRouter:
         if media is None:
             raise HTTPException(404)
         if name == "viewer.js":
-            parts = ("portable.js", "analyst.js", "office.js", "hierarchy.js", "server.js")
+            parts = ("portable.js", "analyst.js", "office.js", "hierarchy.js", "server.js", "server-intelligence.js")
             if not all((root / part).is_file() for part in parts):
                 raise HTTPException(503, "Viewer sources missing")
             return Response("\n".join((root / part).read_text(encoding="utf-8")

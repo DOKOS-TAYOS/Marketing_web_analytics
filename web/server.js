@@ -12,12 +12,14 @@ function setServerBusy(value){
  serverBusy=value;$("server-site").disabled=value;$("server-reload").disabled=value;$("apply").disabled=value;syncChat();
 }
 function invalidateChat(){
+ if(typeof syncIntelligence==="function"){ $("intel-cloud").checked=false; syncIntelligence(); }
  chatEpoch++;$("chat-results").replaceChildren();$("chat-cloud").checked=false;syncChat();
 }
 function syncChat(){
  const cloud=$("chat-provider").value==="openai";
  $("chat-cloud-label").hidden=!cloud;
  $("chat-send").disabled=serverBusy||chatBusy||!serverCurrent||(serverCurrent.has_analytics&&!analytics)||!$("chat-provider").value||!$("chat-question").value.trim()||(cloud&&!$("chat-cloud").checked);
+ if(typeof syncIntelligence==="function")syncIntelligence();
  $("chat-scope").textContent=serverCurrent?serverCurrent.label+" · "+(analytics?analytics.start+" / "+analytics.end:"Sin intervalo Google aplicado; solo resumen estructural"):"Selecciona una web.";
 }
 function ingestServerRecords(payload){
