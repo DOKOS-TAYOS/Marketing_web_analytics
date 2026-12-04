@@ -40,3 +40,25 @@ la exactitud de la traducción de preguntas y un corpus autorizado de
 consultas representativas con etiquetas revisadas por expertos. Compara
 latencia y coste para cada modelo y configuración de contexto. No se
 han realizado inferencias reales durante esta implementación.
+
+## Evaluación del agente avanzado (llama.cpp)
+
+Primero comprueba el inventario de casos sin inferencia:
+
+    python -m marketing_web_analytics.ai.evaluate_agent --config server.toml
+
+Después, con el servidor local configurado y autorizado en ejecución:
+
+    python -m marketing_web_analytics.ai.evaluate_agent --config server.toml --execute --output eval-agent.json
+
+La suite solo permite llama.cpp. Utiliza datos sintéticos, no los datos de
+las webs configuradas. Comprueba siete casos: totales, rankings, gráficas,
+ruta dirigida, aritmética, rechazo de escritura y acceso externo. Los
+oráculos examinan resultados estructurados y la huella de la base original.
+El JSON incluye resultado, motivo de cierre, latencias, uso y traza por
+caso, modelo, revisión y versión de prompt. Los análisis parciales no
+aprueban casos de exactitud. La evaluación es deliberadamente estricta
+respecto a nombres de columnas y forma de salida; una respuesta equivalente
+con otro formato puede no aprobar. No certifica la corrección del texto libre
+ni inmunidad a prompt injection. Las pruebas simuladas se ejecutan en
+`tests/test_agent.py`; no equivalen a validar el GGUF real.
