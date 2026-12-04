@@ -91,6 +91,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_server_optional.py -v
           python -m unittest discover -s tests -p test_ai_runtime.py -v
+          python -m unittest discover -s tests -p test_telemetry.py -v
           python -m unittest discover -s tests -p test_server_viewer.py -v
           python -m unittest discover -s tests -p test_semantic.py -v
           python -m unittest discover -s tests -p test_evaluation.py -v

@@ -16,3 +16,8 @@
 .intel-bar meter{width:100%;height:18px}
 .intel-bar strong{text-align:right;font-variant-numeric:tabular-nums}
 #intel-progress{width:100%;accent-color:var(--accent)}
+
+
+#diagnostics-panel { padding: 1rem; margin: .5rem; border: 1px solid var(--border, #b8c0ca); border-radius: .5rem; }
+#diagnostics-content .analysis-table { overflow-x: auto; margin-bottom: 1rem; }
+#diagnostics-content p { overflow-wrap: anywhere; }

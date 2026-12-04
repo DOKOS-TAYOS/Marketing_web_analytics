@@ -19,7 +19,8 @@ There is no public hosted service, public release, GUI installer or unattended O
 | opportunities.py, viewer.py, viewer.html | Explainable signals, inert embedded data and local interactive display |
 | reports.py, bundle.py | Historical comparisons, portable reports and manifest |
 | crawlseo.py, integrations/crawlseo/ | Optional offline interoperability (not required by native path) |
-| server/ | Authenticated API, catalog, read-only analytics, web resources and status |
+| server/ | Authenticated API, catalog, read-only analytics, web resources, process metrics and diagnostics |
+| telemetry.py | Bounded local structured events, correlation, retained-window usage summaries |
 | ai/ | Explicit provider adapters, structured plans, privacy, cache, budget ledger and evaluation |
 | intelligence/ | Taxonomy, trends, TF-IDF, semantic labels, manual review, content and durable jobs |
 | web/, scripts/build_portable.py, setup.py | Shared viewer, deterministic offline build and wheel web resources |

@@ -36,7 +36,15 @@ def build_page(root: Path = WEB_ROOT) -> str:
     source = _replace_once(source, '<div class="file-actions">',
                            '<div class="server-site"><label>Web / dataset'
                            '<select id="server-site" disabled></select></label>'
-                           '<button id="server-reload" disabled>Recargar</button></div>'
+                           '<button id="server-reload" disabled>Recargar</button>'
+                           '<button id="diagnostics-toggle" aria-expanded="false">Diagnóstico</button></div>'
+                           '<section id="diagnostics-panel" hidden>'
+                           '<h2>Diagnóstico del sistema</h2>'
+                           '<div class="analysis-controls"><label>ID de trazabilidad <input id="diagnostics-filter" maxlength="32" placeholder="Opcional"></label>'
+                           '<button id="diagnostics-refresh">Actualizar</button>'
+                           '<button id="diagnostics-export" disabled>Exportar JSON</button></div>'
+                           '<p id="diagnostics-status" role="status"></p>'
+                           '<div id="diagnostics-content"></div></section>'
                            '<div class="file-actions" hidden>')
     source = _replace_once(source, '</nav>\n<div id="top-page-scope"',
                            '<button data-view="chat" aria-pressed="false">Chatbot</button>'

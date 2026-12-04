@@ -5,6 +5,8 @@ import sqlite3
 from contextlib import asynccontextmanager
 from threading import BoundedSemaphore
 from time import monotonic
+from uuid import uuid4
+from starlette.concurrency import run_in_threadpool
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
@@ -18,23 +20,30 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .data import aggregate, graph_data, viewer_data, viewer_dates, viewer_records
 from .web_ui import web_router
 from .settings import Dataset, Settings, load_settings
-from .observability import Observability
+from .observability import Observability, process_resources
+from ..telemetry import Telemetry, correlation
+from ..ai.config import private_database
 
 
 def create_app(settings: Settings) -> FastAPI:
     runner = None
-    observation = Observability()
+    state = settings.telemetry_state or (settings.ai.state_directory if settings.ai else settings.analysis_state)
+    telemetry = Telemetry(private_database(state, "telemetry.sqlite") if state else None)
+    observation = Observability(telemetry)
 
     @asynccontextmanager
     async def lifespan(app):
         if runner is not None:
-            runner.store.recover()
+            for identifier in runner.store.recover():
+                with correlation(job_id=identifier):
+                    telemetry.emit("job", outcome="interrupted", error="restart")
+        telemetry.emit("service", outcome="started")
         try:
             yield
         finally:
             if runner is not None:
-                from starlette.concurrency import run_in_threadpool
                 await run_in_threadpool(runner.close)
+            telemetry.emit("service", outcome="stopped")
 
     app = FastAPI(title="Marketing Web Analytics", docs_url=None,
                   redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -57,14 +66,21 @@ def create_app(settings: Settings) -> FastAPI:
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         started = monotonic()
+        identifier = uuid4().hex
+        observation.begin()
         try:
-            response = await call_next(request)
-        except Exception:
-            # Report a sanitized failure rather than raw provider or dataset details.
-            response = JSONResponse({"detail": "Internal service error"}, status_code=500)
-        route = getattr(request.scope.get("route"), "path", "unmatched")
-        method = request.method if request.method in {"GET", "POST", "HEAD", "OPTIONS"} else "OTHER"
-        observation.record(method, route, response.status_code, monotonic() - started)
+            with correlation(request_id=identifier):
+                try:
+                    response = await call_next(request)
+                except Exception:
+                    response = JSONResponse({"detail": "Internal service error"}, status_code=500)
+                route = getattr(request.scope.get("route"), "path", "unmatched")
+                method = request.method if request.method in {"GET", "POST", "HEAD", "OPTIONS"} else "OTHER"
+                await run_in_threadpool(observation.record, method, route, response.status_code,
+                                        monotonic() - started)
+        finally:
+            observation.end()
+        response.headers["X-MWA-Request-ID"] = identifier
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -108,6 +124,25 @@ def create_app(settings: Settings) -> FastAPI:
                 "active_jobs": sum(job["state"] in {"queued", "running"}
                                    for job in runner.store.recent()) if runner else 0}
 
+    @app.get("/api/v1/diagnostics", dependencies=[Depends(authenticate)])
+    def diagnostics() -> dict:
+        engine = engines.get("openai")
+        budget = None
+        if engine is not None and engine.ledger is not None:
+            budget = {**engine.ledger.summary(), "monthly_limit_nanos": engine.monthly_limit,
+                      "per_call_limit_nanos": engine.per_call_limit,
+                      "reservation_states": engine.ledger.diagnostics()["states"],
+                      "history": engine.ledger.history()}
+        return {"process": observation.summary(), "resources": process_resources(state),
+                "telemetry": telemetry.summary(), "openai_budget": budget,
+                "instance": telemetry.instance}
+
+    @app.get("/api/v1/diagnostics/events", dependencies=[Depends(authenticate)])
+    def diagnostic_events(limit: Annotated[int, Query(ge=1, le=500)] = 100,
+                          identifier: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None) -> dict:
+        return {"events": telemetry.recent(limit, identifier=identifier),
+                "persistent": telemetry.path is not None, "identifier": identifier}
+
     @app.get("/api/v1/sites", dependencies=[Depends(authenticate)])
     def sites() -> list[dict]:
         return [{"id": item.id, "label": item.label, "property": item.property,
@@ -149,11 +184,10 @@ def create_app(settings: Settings) -> FastAPI:
         from ..ai.runtime import build_engines
         from .chat_api import chat_router
 
-        from ..ai.config import private_database
         from ..intelligence.documents import DocumentStore
 
         documents = DocumentStore(private_database(settings.ai.state_directory, 'documents.sqlite'))
-        engines = build_engines(settings.ai)
+        engines = build_engines(settings.ai, telemetry=telemetry)
         app.include_router(chat_router(engines, authenticate, dataset, documents, gate=gate))
         if settings.taxonomy is not None:
             from ..intelligence.semantic import LabelStore
@@ -168,13 +202,13 @@ def create_app(settings: Settings) -> FastAPI:
             return {"openai": None}
 
     if settings.taxonomy is not None and settings.analysis_state is not None:
-        from ..ai.config import private_database
         from ..intelligence.jobs import JobRunner, JobStore
         from ..intelligence.taxonomy import load_taxonomy
         from ..intelligence.review import ReviewStore
         from .intelligence_api import intelligence_router
 
-        runner = JobRunner(JobStore(private_database(settings.analysis_state, "analysis-jobs.sqlite")))
+        runner = JobRunner(JobStore(private_database(settings.analysis_state, "analysis-jobs.sqlite")),
+                           telemetry=telemetry)
         app.include_router(intelligence_router(runner, load_taxonomy(settings.taxonomy),
                                                authenticate, dataset, engines, labels, gate,
                                                ReviewStore(private_database(settings.analysis_state, 'manual-labels.sqlite'))))

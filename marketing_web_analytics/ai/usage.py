@@ -149,3 +149,29 @@ class UsageLedger:
         period = _month(month) if month is not None else datetime.now(timezone.utc).strftime("%Y-%m")
         with closing(self._connect()) as connection:
             return {"month": period, **self._totals(connection, period)}
+
+
+    def diagnostics(self, month: str | None = None) -> dict:
+        """Break down unsettled reservations without changing budget calculations."""
+        period = _month(month) if month is not None else datetime.now(timezone.utc).strftime("%Y-%m")
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT state, COUNT(*), SUM(reserved), SUM(actual) FROM ai_reservation "
+                "WHERE month=? GROUP BY state", (period,)).fetchall()
+        return {"month": period, "states": [
+            {"state": state, "count": count, "reserved_nanos": reserved, "actual_nanos": actual}
+            for state, count, reserved, actual in rows]}
+
+    def history(self, limit: int = 12) -> list[dict]:
+        """Actual recorded months; no invented zero months."""
+        if type(limit) is not int or not 1 <= limit <= 24:
+            raise ValueError("Invalid history limit")
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT month, COALESCE(SUM(actual),0), "
+                "COALESCE(SUM(CASE WHEN state!='settled' THEN reserved ELSE 0 END),0), "
+                "COUNT(*), COALESCE(SUM(state='unknown'),0), COALESCE(SUM(state='pending'),0) "
+                "FROM ai_reservation GROUP BY month ORDER BY month DESC LIMIT ?", (limit,)).fetchall()
+        return [{"month": month, "settled_nanos": settled, "held_nanos": held,
+                 "requests": requests, "unknown": unknown, "pending": pending}
+                for month, settled, held, requests, unknown, pending in rows]

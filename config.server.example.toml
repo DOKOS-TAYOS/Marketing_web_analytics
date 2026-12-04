@@ -46,3 +46,9 @@ property = "sc-domain:example.com"
 # [intelligence]
 # taxonomy = "config.taxonomy.example.toml"
 # state_directory = "data/analysis-state"
+
+
+# Optional dedicated telemetry directory; otherwise AI/analysis state is reused.
+# Create the directory with private permissions before starting.
+# [observability]
+# state_directory = "data/telemetry-state"

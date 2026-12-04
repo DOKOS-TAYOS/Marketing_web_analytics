@@ -28,6 +28,7 @@ class Settings:
     ai: AIConfig | None = None
     taxonomy: Path | None = None
     analysis_state: Path | None = None
+    telemetry_state: Path | None = None
 
 
 def _path(root: Path, value: object) -> Path:
@@ -46,7 +47,7 @@ def load_settings(path: Path) -> Settings:
     if len(raw) > 256 * 1024:
         raise ValueError("Server configuration too large")
     config = tomllib.loads(raw.decode("utf-8"))
-    if not {"server", "datasets"} <= set(config) <= {"server", "datasets", "ai", "intelligence"}:
+    if not {"server", "datasets"} <= set(config) <= {"server", "datasets", "ai", "intelligence", "observability"}:
         raise ValueError("Expected server and datasets tables")
     server = config["server"]
     if not isinstance(server, dict) or set(server) != {"data_root", "hosts", "username"}:
@@ -92,7 +93,7 @@ def load_settings(path: Path) -> Settings:
     ai = load_ai_config(config['ai'], path.resolve().parent) if 'ai' in config else None
     if ai is not None:
         sources = {item.graph for item in datasets} | {item.database for item in datasets}
-        for name in ('ai-usage.sqlite', 'ai-cache.sqlite', 'documents.sqlite', 'query-labels.sqlite'):
+        for name in ('ai-usage.sqlite', 'ai-cache.sqlite', 'documents.sqlite', 'query-labels.sqlite', 'telemetry.sqlite'):
             if (ai.state_directory / name).resolve() in sources:
                 raise ValueError('AI state must not overwrite source datasets')
     taxonomy = analysis_state = None
@@ -109,6 +110,20 @@ def load_settings(path: Path) -> Settings:
             raise ValueError("Taxonomy and private intelligence state directory must exist")
         sources = {item.graph for item in datasets} | {item.database for item in datasets}
         if any((analysis_state / name).resolve() in sources
-               for name in ("analysis-jobs.sqlite", "manual-labels.sqlite")):
+               for name in ("analysis-jobs.sqlite", "manual-labels.sqlite", "telemetry.sqlite")):
             raise ValueError("Analysis state must not overwrite source datasets")
-    return Settings(tuple(datasets), tuple(hosts), username, password, ai, taxonomy, analysis_state)
+    telemetry_state = None
+    if "observability" in config:
+        section = config["observability"]
+        if (not isinstance(section, dict) or set(section) != {"state_directory"}
+                or not isinstance(section["state_directory"], str)
+                or not section["state_directory"]):
+            raise ValueError("Invalid observability configuration")
+        telemetry_state = (path.resolve().parent / section["state_directory"]).resolve(strict=True)
+        if not telemetry_state.is_dir():
+            raise ValueError("Observability state directory must exist")
+        sources = {item.graph for item in datasets} | {item.database for item in datasets}
+        if (telemetry_state / "telemetry.sqlite").resolve() in sources:
+            raise ValueError("Telemetry state must not overwrite source datasets")
+    return Settings(tuple(datasets), tuple(hosts), username, password, ai, taxonomy,
+                    analysis_state, telemetry_state)
