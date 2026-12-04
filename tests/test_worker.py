@@ -124,3 +124,17 @@ class WorkerTests(unittest.TestCase):
                 transport.get(self.root, allow=lambda url: True)
             hop.assert_not_called()
         self.assertEqual(transport.attempts, 2)
+
+
+    def test_conditional_worker_result_and_payload(self) -> None:
+        completed = subprocess.CompletedProcess([], 0, stdout=json.dumps(
+            {"result": [304, None, None, None, None, '"tag"']}).encode())
+        with patch("marketing_web_analytics.transport.subprocess.run",
+                   return_value=completed) as run:
+            result = self.transport.get(self.root, allow=lambda url: True,
+                                        capture_etag=True, etag='"tag"')
+        self.assertEqual((result.status, result.etag, result.body), (304, '"tag"', None))
+        payload = json.loads(run.call_args.kwargs["input"])
+        self.assertTrue(payload["capture_etag"])
+        self.assertEqual(payload["etag"], '"tag"')
+        self.assertEqual(self.transport.body_bytes, 0)

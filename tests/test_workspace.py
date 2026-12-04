@@ -1,0 +1,147 @@
+"""One permanent configuration, bounded selection and stable graph publication."""
+import os
+import re
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch, Mock
+
+from marketing_web_analytics.cli import main, run_crawl
+from marketing_web_analytics.config import Config, CrawlLimits
+from marketing_web_analytics.crawl import CrawlResult
+from marketing_web_analytics.discovery import SitemapDiscovery
+from marketing_web_analytics.graph import Page
+from marketing_web_analytics.scope import Scope
+from marketing_web_analytics.snapshot import load_snapshot
+from marketing_web_analytics.server.settings import load_settings
+from marketing_web_analytics.workspace import load_workspace, load_secrets
+
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "config.workspace.example.toml"
+CONFIG = """
+[server]
+data_root = "data"
+hosts = ["localhost"]
+username = "operator"
+[search_console]
+client_secrets = "private/client.json"
+[scope]
+exclude_paths = ["/private"]
+[[sites]]
+id = "alpha"
+label = "Alpha"
+start_url = "https://example.com/"
+property = "sc-domain:example.com"
+database = "history/source.sqlite"
+[[sites]]
+id = "beta"
+label = "Beta"
+start_url = "https://other.example/"
+"""
+
+
+def make_result(config: Config, *, complete: bool) -> CrawlResult:
+    return CrawlResult(config.start_url, (Page(config.start_url, 200),), (), (),
+                       SitemapDiscovery((), 0, 0, 0, 0, (), None),
+                       (), 0, 0, 0, 0, 1, "frontier_exhausted" if complete else "page_budget",
+                       allowed_hosts=(config.allowed_host,), limits=config.limits, scope=config.scope)
+
+
+class WorkspaceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.path = self.root / "config.toml"
+        self.path.write_text(CONFIG, encoding="utf-8")
+
+    def test_example_and_paths(self) -> None:
+        example = load_workspace(EXAMPLE)
+        self.assertEqual(example.sites[0].id, "example")
+        workspace = load_workspace(self.path)
+        self.assertEqual(workspace.select("alpha")[0].database,
+                         self.root / "data/alpha/history/source.sqlite")
+        self.assertEqual(workspace.sites[0].crawl.scope.exclude_paths, ("/private",))
+        self.assertEqual(workspace.google.dates(date(2026, 12, 4)),
+                         (date(2025, 8, 4), date(2026, 11, 30)))
+        self.assertFalse(workspace.root.exists())
+        self.assertEqual(main(["check-config", "--config", str(self.path)]), 0)
+        self.assertFalse(workspace.root.exists())
+        self.assertEqual(main(["init", "--config", str(self.path)]), 0)
+        self.assertTrue(workspace.sites[0].database.parent.is_dir())
+        with self.assertRaises(ValueError):
+            workspace.select("missing")
+
+    def test_invalid_scope_paths_and_duplicate_properties(self) -> None:
+        for invalid in (
+            CONFIG.replace('database = "history/source.sqlite"', 'database = "../other.sqlite"'),
+            CONFIG.replace('id = "beta"', 'id = "alpha"'),
+            CONFIG.replace('id = "beta"', 'id = "beta"\ndirectory = "alpha/sub"'),
+            CONFIG.replace('start_url = "https://other.example/"',
+                           'start_url = "https://other.example/"\nproperty = "sc-domain:example.com"'),
+            CONFIG.replace('exclude_paths = ["/private"]', 'additional_hosts = ["other.example"]'),
+        ):
+            self.path.write_text(invalid, encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_workspace(self.path)
+
+    def test_collection_selection_and_resume(self) -> None:
+        with patch("marketing_web_analytics.cli.run_worker", return_value=0) as worker:
+            self.assertEqual(main(["collect", "--config", str(self.path), "--all"]), 2)
+            worker.assert_not_called()
+            self.assertEqual(main(["collect", "--config", str(self.path), "--all",
+                                   "--confirm-authorized"]), 0)
+            worker.assert_called_once()
+            arguments = worker.call_args.args[0]
+            self.assertIn("--resume", arguments)
+            self.assertIn("sc-domain:example.com", arguments)
+            self.assertIn(str(self.root / "private/client.json"), arguments)
+            self.assertIn(str(self.root / "data/alpha/history/source.sqlite"), arguments)
+            self.assertEqual(main(["collect", "--config", str(self.path), "--site", "alpha",
+                                   "--confirm-authorized", "--refresh"]), 0)
+            self.assertNotIn("--resume", worker.call_args.args[0])
+        self.assertEqual(main(["plan", "--config", str(self.path), "--site", "alpha"]), 0)
+
+    def test_workspace_crawl_and_current_graph_policy(self) -> None:
+        workspace = load_workspace(self.path)
+        config = workspace.sites[0].crawl
+        first = make_result(config, complete=False)
+        complete = make_result(config, complete=True)
+        session = Mock()
+        session.transport.pacing_seconds = 0.0
+        session.transport.hop_seconds = 0.0
+        session.transport.max_hop_seconds = 0.0
+        with patch("marketing_web_analytics.cli.SiteSession", return_value=session), patch(
+                "marketing_web_analytics.cli.crawl_pages", side_effect=[first, complete, first, complete]) as crawl:
+            args = ["crawl", "--config", str(self.path), "--site", "alpha", "--confirm-authorized"]
+            self.assertEqual(main(args), 1)
+            alias = config.output_directory / "graph.json"
+            self.assertFalse(load_snapshot(alias)["crawl"]["complete"])
+            self.assertEqual(main(args), 0)
+            previous = alias.read_bytes()
+            self.assertEqual(main(args), 1)
+            self.assertEqual(alias.read_bytes(), previous)
+            self.assertEqual(main([*args, "--full"]), 0)
+            self.assertIsNone(crawl.call_args.kwargs["page_cache"].baseline)
+        snapshots = list(config.output_directory.glob("crawl-*.json"))
+        self.assertEqual(len(snapshots), 4)
+        self.assertTrue(all(re.fullmatch(r"crawl-\d{8}T\d{6}\.\d{6}Z-[a-f0-9]{32}\.json",
+                                         p.name) for p in snapshots))
+        self.assertFalse(workspace.sites[1].graph.exists())
+        with patch.dict(os.environ, {"MWA_OPERATOR_PASSWORD": "x" * 32}):
+            settings = load_settings(self.path)
+        self.assertEqual([item.id for item in settings.datasets], ["alpha"])
+        self.assertEqual(settings.datasets[0].graph, alias)
+
+    def test_secrets_are_scoped_and_do_not_override_environment(self) -> None:
+        path = self.root / ".env"
+        path.write_text("MWA_OPERATOR_PASSWORD=" + "a" * 32 + "\nOPENAI_API_KEY=synthetic-key\n")
+        with patch.dict(os.environ, {"MWA_OPERATOR_PASSWORD": "b" * 32}, clear=True):
+            with load_secrets(path):
+                self.assertEqual(os.environ["MWA_OPERATOR_PASSWORD"], "b" * 32)
+                self.assertEqual(os.environ["OPENAI_API_KEY"], "synthetic-key")
+            self.assertNotIn("OPENAI_API_KEY", os.environ)
+        path.write_text("PATH=anything\n")
+        with self.assertRaises(ValueError), load_secrets(path):
+            pass

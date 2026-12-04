@@ -1,0 +1,156 @@
+# Configuración única y actualización diaria
+
+La configuración de trabajo centraliza las rutas y los sitios autorizados. No
+es necesario editar fechas, credenciales ni destinos en cada ejecución. Los
+comandos anteriores con TOML del crawler y server.toml siguen disponibles.
+
+## Preparación única (Windows PowerShell)
+
+Desde la raíz del repositorio, con Python 3.11+ y las credenciales OAuth
+Desktop de Google descargadas según la [guía](guia-usuario.md):
+
+~~~powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install ".[server,ai,intelligence]" -r requirements-gsc.txt
+Copy-Item config.workspace.example.toml config.toml
+Copy-Item deployment/workspace.env.example .env
+~~~
+
+No sobrescribas un config.toml o .env existentes sin conservar una copia.
+Edita config.toml una vez: ajusta data_root, client_secrets y los bloques
+[[sites]] (ID estable, etiqueta, URL HTTPS, propiedad exacta, directorio y
+nombre de SQLite). Las rutas globales pueden ser absolutas o relativas al
+TOML; directorio y base de cada sitio son relativos a sus raíces respectivas.
+Puedes apuntar a un SQLite anterior dentro del directorio del sitio para
+conservar los datos. Mantén credenciales y configuración fuera de los
+directorios de resultados; los directorios de los sitios no se solapan.
+No configures propiedades o hosts no autorizados. Si añades o quitas un
+sitio del catálogo, añade o quita su bloque; las páginas internas nuevas
+o desaparecidas no requieren editar la configuración. No se borran
+automáticamente archivos de un sitio retirado.
+
+Edita .env con MWA_OPERATOR_PASSWORD (24 caracteres ASCII imprimibles como
+mínimo) y OPENAI_API_KEY. Usa líneas KEY=VALUE literales sin comillas,
+exportaciones o expansiones. Las variables de entorno ya existentes tienen
+prioridad; los secretos se cargan solo durante la configuración del servicio.
+No se imprimen ni se incluyen en el TOML. Protege ambos ficheros privados.
+
+En [ai.openai], confirma el identificador de modelo de tu proyecto de API
+y sus tarifas. El ejemplo gpt-6-luna y las tarifas son ilustrativos,
+no una verificación de acceso o facturación. Los presupuestos iniciales
+son cero para evitar llamadas pagadas involuntarias. USD nanos = USD * 1e9;
+tarifa USD/millón de tokens * 1000 = nanos/token. Configura límites positivos
+solo después de aprobar el gasto. El chatbot mantiene el consentimiento
+explícito por operación. La taxonomía de ejemplo funciona sin editarla.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m marketing_web_analytics check-config
+.\.venv\Scripts\python.exe -m marketing_web_analytics init
+~~~
+
+check-config valida la adquisición sin red ni escrituras; init crea los
+directorios de datos y estado sin contactar con Google o OpenAI.
+
+## Operaciones
+
+Con el entorno virtual activado, los comandos son:
+
+~~~sh
+marketing-web-analytics plan --all
+marketing-web-analytics collect --all --confirm-authorized
+marketing-web-analytics crawl --all --confirm-authorized
+marketing-web-analytics acquire-all --confirm-authorized
+marketing-web-analytics crawl --site example --confirm-authorized
+marketing-web-analytics crawl --site example --full --confirm-authorized
+marketing-web-analytics serve --check-config
+marketing-web-analytics serve
+~~~
+
+Sin activarlo, sustituye marketing-web-analytics por
+.\.venv\Scripts\python.exe -m marketing_web_analytics (Windows) o
+./.venv/bin/python -m marketing_web_analytics (Linux).
+El TOML por defecto es config.toml; --config permite seleccionar otro.
+Las operaciones con red requieren confirmación explícita. Sin --site se
+procesa todo el catálogo. No hay descubrimiento automático de dominios
+corporativos: la autorización de Search Console no equivale a autorización
+de crawling. La adquisición es secuencial; una cancelación detiene el lote.
+Los códigos 0/1/2 indican finalizado según contrato, incompleto y error,
+respectivamente; 130 indica cancelación.
+
+collect usa un intervalo móvil de hasta 16 meses con cuatro días de margen
+(configurable) para evitar fechas todavía provisionales. La fecha base
+utiliza UTC-08 como aproximación conservadora al día del Pacífico.
+--incremental es el modo predeterminado: conserva la base, reutiliza días
+completos y reintenta ausentes o limitados. --refresh vuelve a consultar el
+intervalo vigente, conservando el resto de datos. No garantiza recuperar
+todas las filas de Google. No elimina observaciones anteriores a la
+retención móvil. Consulta plan para ver cobertura. Los logs se escriben
+por sitio con nombre UTC único. OAuth sigue siendo interactivo por propiedad
+pendiente, con sesión en memoria; no hay autorización desatendida persistente.
+
+crawl actualiza el grafo; acquire-all hace ambas operaciones. La adquisición
+no llama a la IA. La lista de sitios del servidor se construye a partir del
+mismo config. Los sitios sin grafo publicado se omiten hasta adquirirlo;
+si no hay ninguno, el servidor no arranca. Tras añadir/quitar sitios o
+incorporar una primera base SQLite, reinicia el servicio. Para un sitio
+ya registrado, recarga el dataset para leer el nuevo graph.json.
+Abre http://127.0.0.1:8000 (o el puerto configurado).
+
+El contenido documental opcional también admite el mismo TOML:
+~~~sh
+python -m marketing_web_analytics.intelligence.acquire --site example --url https://example.com/ --confirm-authorized
+~~~
+No descarga todo el texto de todas las páginas automáticamente; el
+almacén documental sigue siendo independiente y acotado.
+
+## Rastreo incremental y trazabilidad
+
+Cada ejecución vuelve a consultar robots.txt, sitemaps y las páginas
+descubiertas desde las raíces actuales; no copia la frontera anterior
+ni considera eliminada una URL solo porque no aparezca. El crawler usa
+un caché local de extracción de la representación anterior para URLs
+exactas con ETag fuerte. Si la URL devuelve HTTP 304 y confirma el mismo
+ETag, se reutilizan metadatos y enlaces extraídos, incluyendo multiplicidad,
+y se aplican de nuevo el alcance y presupuestos actuales. Se registra el
+304 real en la adquisición y el estado 200 de la representación validada
+en el nodo. Si el servidor devuelve contenido nuevo se analiza de nuevo;
+si el validador es débil, ausente, ambiguo o no reutilizable se descarga
+normalmente. Un 304 no verificable fuerza una petición incondicional
+acotada; un segundo 304 no solicitado es un error. No se envían validadores
+a destinos de redirección. No se reutiliza contenido sin revalidación.
+Un cambio de alcance, versión del extractor o caché incompatible provoca
+una descarga normal. --full omite el caché previo y genera uno nuevo.
+
+El caché derivado (16 MiB, máximo 5000 entradas, 256 KiB por entrada)
+no guarda cuerpos HTML; permanece privado. Solo se conserva para el
+grafo publicado correspondiente. El ahorro principal es de bytes
+transferidos y parseo, no de número de peticiones ni de espera obligatoria.
+El beneficio depende de que los servidores implementen ETag correctamente.
+No se debilitan TLS, DNS, robots, aislamiento, autorización ni límites.
+
+Por cada sitio:
+
+- crawl-AAAAMMDDTHHMMSS.microsegundosZ-ID.json: snapshot histórico, UTC,
+  con identificador único y created_at. Se conservan incluso los parciales.
+- graph.json: copia atómica del snapshot publicado que consume el servidor.
+  Una ejecución completa según los límites sustituye el grafo actual;
+  una parcial no sustituye un grafo completo anterior del mismo alcance. Antes de obtener
+  el primero completo, se publica el último parcial no cancelado y
+  se marca complete=false. Un error o cancelación no borra el anterior.
+- page-cache.json: extracción reutilizable del grafo publicado.
+- analytics.sqlite (o el nombre configurado), logs de GSC y crawler.
+
+El campo crawl.complete describe la finalización según contrato, no un
+censo del sitio; crawl.baseline_crawl_id y crawl.revalidated_pages
+identifican la reutilización. El ID real del snapshot se mantiene en el
+contenido aunque el alias se llame graph.json. Conserva los snapshots
+para comparar con compare-graphs. No interpretes ausencia en un rastreo
+parcial como eliminación; una URL que devuelve 404/410 es una observación
+HTTP, y una URL no descubierta no prueba que haya desaparecido.
+No hay borrado automático de snapshots. Ejecuta un solo proceso de
+adquisición por directorio/base de datos; no solapes dos tareas diarias.
+Puedes programar la parte crawl con el programador de tu sistema;
+la colección Google necesita consentimiento cuando faltan días.
+
+Los ejemplos son contratos de CLI; la validación automatizada emplea
+fixtures sintéticos, no datos corporativos ni peticiones de pago.

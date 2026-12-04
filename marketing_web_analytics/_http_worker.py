@@ -18,13 +18,18 @@ def main() -> None:
         limits = CrawlLimits(max_response_bytes=data["max_response_bytes"],
                              timeout_seconds=data["timeout_seconds"])
         transport = HttpTransport(policy, limits)
-        status, media_type, charset, body, location = transport._fetch_once(
+        capture = data.get("capture_etag", False)
+        if type(capture) is not bool:
+            raise TransportError("Invalid worker conditional mode")
+        hop = transport._fetch_once(
             url, frozenset(data["media_types"]), monotonic() + limits.timeout_seconds,
+            capture_etag=capture, etag=data.get("etag"),
         )
+        status, media_type, charset, body, location = hop[:5]
         message = {"result": [
             status, media_type, charset,
             base64.b64encode(body).decode("ascii") if body is not None else None,
-            location,
+            location, *hop[5:],
         ]}
     except NetworkPolicyError:
         message = {"error": "policy"}

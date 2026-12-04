@@ -94,6 +94,11 @@ def load_config(path: Path) -> Config:
     """Load TOML without side effects; output paths are relative to the config."""
     with path.open("rb") as stream:
         data = tomllib.load(stream)
+    return parse_config(data, path.parent)
+
+
+def parse_config(data: dict[str, object], directory_root: Path) -> Config:
+    """Apply the legacy crawler validation to an in-memory site configuration."""
     unknown = set(data) - {"site", "crawler", "output", "scope"}
     if unknown:
         raise ValueError(f"Unknown configuration tables: {', '.join(sorted(unknown))}")
@@ -112,4 +117,12 @@ def load_config(path: Path) -> Config:
     directory = output.get("directory", "data/output")
     if not isinstance(directory, str) or not directory.strip() or "\x00" in directory:
         raise ValueError("output.directory must be a non-empty path string")
-    return Config(start_url, limits, path.parent / directory, scope)
+    return Config(start_url, limits, directory_root / directory, scope)
+
+
+def matches_crawl_scope(config: Config, graph: dict) -> bool:
+    """Compare snapshot identity and exact recorded route policy."""
+    return (graph.get("site") == config.start_url
+            and set(graph.get("allowed_hosts", ())) == set(config.scope.policy(config.start_url).allowed_hosts)
+            and graph.get("crawl", {}).get("scope") == {
+                name: list(value) for name, value in vars(config.scope).items()})

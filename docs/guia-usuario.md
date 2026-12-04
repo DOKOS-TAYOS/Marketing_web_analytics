@@ -1,5 +1,7 @@
 # Guía rápida: versión nativa de Marketing Web Analytics
 
+**Configuración única:** para varias webs, adquisición diaria y servidor con IA, utiliza la nueva [guía de trabajo recurrente](workspace.md). Los comandos manuales de esta guía siguen disponibles.
+
 **Nuevo flujo recomendado para compartir datos:** [visor portátil reutilizable](portable-viewer.md). Descarga el HTML una vez; usa `crawl` con el perfil ampliado o `pilot-crawl --data-only` para una comprobación inicial, y abre el JSON y el SQLite directamente en el navegador. Los pasos de instalación, adquisición y autorización Google de esta guía siguen siendo válidos. El informe combinado de la sección 5 corresponde a la exportación anterior, que permanece disponible.
 
 Para analizar una web propia o autorizada, combinar su estructura con datos de Google Search Console y abrir el resultado en el navegador. No hace falta saber programar, instalar CrawlSEO, Docker, PostgreSQL ni desplegar un servidor. La aplicación se instala y ejecuta en tu ordenador; el informe HTML funciona sin Internet una vez generado.
@@ -196,32 +198,32 @@ La instalación local es el despliegue previsto; no necesitas publicar la web, l
 
 Más información: [piloto](pilot.md), [Search Console](search-console.md), [visualizador](viewer.md), [informes](reports.md), [mantenimiento](maintenance.md), [roadmap](roadmap.md). El [adaptador CrawlSEO](crawlseo.md) es opcional y no interviene en ningún paso de esta guía.
 
-## 9. Recuperar el histórico disponible de ITCL
+## 9. Recuperar el histórico disponible de una web autorizada
 
-Si tienes autorización sobre `https://itcl.es/`, utiliza la propiedad exacta que aparece en Search Console: `sc-domain:itcl.es` solo si existe y tienes acceso; si no, usa el prefijo verificado (por ejemplo, `https://itcl.es/`). Comprueba primero en Rendimiento las fechas definitivas disponibles. Google conserva aproximadamente 16 meses; recuperar fechas anteriores requiere exportaciones conservadas por ITCL. No uses BigQuery si quieres evitar servicios con facturación.
+Si tienes autorización sobre `https://example.com/`, utiliza la propiedad exacta que aparece en Search Console: `sc-domain:example.com` solo si existe y tienes acceso; si no, usa el prefijo verificado (por ejemplo, `https://example.com/`). Comprueba primero en Rendimiento las fechas definitivas disponibles. Google conserva aproximadamente 16 meses; recuperar fechas anteriores requiere exportaciones conservadas por la organización. No uses BigQuery si quieres evitar servicios con facturación.
 
 Ejemplo de un intervalo de más de un año, a fecha 2026-12-03 (ajusta las fechas a las definitivas y disponibles en tu propiedad):
 
 ~~~sh
-marketing-web-analytics collect-gsc --client-secrets "$HOME/mwa-private/client_secret.json" --database "$HOME/mwa-private/analytics.sqlite" --property "sc-domain:itcl.es" --start 2025-11-03 --end 2026-11-30 --max-requests 1000 --confirm-authorized --resume
-marketing-web-analytics plan-gsc --database "$HOME/mwa-private/analytics.sqlite" --property "sc-domain:itcl.es" --start 2025-11-03 --end 2026-11-30
+marketing-web-analytics collect-gsc --client-secrets "$HOME/mwa-private/client_secret.json" --database "$HOME/mwa-private/analytics.sqlite" --property "sc-domain:example.com" --start 2025-11-03 --end 2026-11-30 --max-requests 1000 --confirm-authorized --resume
+marketing-web-analytics plan-gsc --database "$HOME/mwa-private/analytics.sqlite" --property "sc-domain:example.com" --start 2025-11-03 --end 2026-11-30
 ~~~
 
 Si la recogida se interrumpe, revisa el motivo y repite la misma orden con `--resume`. Si hay una cuota agotada o autorización expirada, resuelve primero ese motivo. No se garantiza recuperar todas las consultas. Conserva la base para futuras actualizaciones. Si el visor supera sus límites de memoria o intervalo, selecciona un intervalo menor: la base conserva todos los días almacenados.
 
-Para estructura, configura `start_url = "https://itcl.es/"` y utiliza el rastreo ampliado de la sección 11. El piloto de 25 páginas queda para comprobaciones iniciales. El grafo y el SQLite son fuentes distintas; las URL devueltas por Google también aparecen en Páginas aunque no estén en el grafo.
+Para estructura, configura `start_url = "https://example.com/"` y utiliza el rastreo ampliado de la sección 11. El piloto de 25 páginas queda para comprobaciones iniciales. El grafo y el SQLite son fuentes distintas; las URL devueltas por Google también aparecen en Páginas aunque no estén en el grafo.
 
 ## 10. Obtener el máximo disponible de varias webs autorizadas
 
-No existe un botón que descubra automáticamente todas las propiedades de ITCL. En Search Console, anota los identificadores exactos de las propiedades autorizadas, evita duplicar una propiedad de dominio y sus prefijos solapados, y consulta Rendimiento > Fecha para identificar el primer y último día definitivo disponible. Google normalmente conserva 16 meses; las fechas anteriores requieren exportaciones previas de la organización. Guarda un SQLite separado por propiedad si el tamaño puede ser grande. Usa una carpeta privada distinta para cada sitio. El visor abre un grafo y una propiedad a la vez.
+No existe un botón que descubra automáticamente todas las propiedades de la organización. En Search Console, anota los identificadores exactos de las propiedades autorizadas, evita duplicar una propiedad de dominio y sus prefijos solapados, y consulta Rendimiento > Fecha para identificar el primer y último día definitivo disponible. Google normalmente conserva 16 meses; las fechas anteriores requieren exportaciones previas de la organización. Guarda un SQLite separado por propiedad si el tamaño puede ser grande. Usa una carpeta privada distinta para cada sitio. El visor abre un grafo y una propiedad a la vez.
 
-Desde el checkout actualizado, con el entorno virtual y el cliente Desktop configurados como en los pasos 1 y 3, ejemplo PowerShell (ajusta fechas a las definitivas y disponibles; estos comandos no se han ejecutado contra ITCL):
+Desde el checkout actualizado, con el entorno virtual y el cliente Desktop configurados como en los pasos 1 y 3, ejemplo PowerShell (ajusta fechas a las definitivas y disponibles; estos comandos no se han ejecutado contra webs reales):
 
 ~~~powershell
 $py = '.\.venv\Scripts\python.exe'
 $private = Join-Path $HOME 'mwa-private'
-$property = 'sc-domain:itcl.es' # solo si es la propiedad exacta autorizada
-$database = Join-Path $private 'itcl-analytics.sqlite'
+$property = 'sc-domain:example.com' # solo si es la propiedad exacta autorizada
+$database = Join-Path $private 'example-analytics.sqlite'
 $start = '2025-08-03' # ejemplo para diciembre de 2026: confirmar retención real
 $end = '2026-11-30' # confirmar datos definitivos
 & $py -m marketing_web_analytics collect-gsc --client-secrets (Join-Path $private 'client_secret.json') --database $database --property $property --start $start --end $end --max-requests 1000 --confirm-authorized --resume
@@ -243,4 +245,4 @@ $py = '.\.venv\Scripts\python.exe'
 & $py -m marketing_web_analytics crawl --config config.production.toml --confirm-authorized
 ~~~
 
-El comando escribe JSON con un ID único; abre el archivo y el SQLite en `dist/viewer.html`. No genera el HTML antiguo. El perfil permite hasta 5.000 adquisiciones, 15.000 peticiones HTTP, 20.000 descubrimientos, 100.000 enlaces, 256 MiB de cuerpos aceptados y seis horas cooperativas, con un segundo mínimo entre peticiones y robots obligatorio. Los límites más estrictos configurados se respetan. Si termina por límite o error, conserva el snapshot parcial, revisa `crawl.stop_reason` y la cobertura; si necesitas más, divide el alcance por sitio o prefijos autorizados. No existe reanudación de la frontera del rastreo; la reanudación de Search Console sí se mantiene. No confundas el agotamiento de la frontera con un censo. Los snapshots muy grandes pueden superar los límites del visor (64 MiB); divide el alcance en ese caso. Los comandos no se han ejecutado aquí contra ITCL; la ampliación se verifica con fixtures de CI. Para el histórico sigue la sección 10, preservando la base de datos existente.
+El comando escribe JSON con un ID único; abre el archivo y el SQLite en `dist/viewer.html`. No genera el HTML antiguo. El perfil permite hasta 5.000 adquisiciones, 15.000 peticiones HTTP, 20.000 descubrimientos, 100.000 enlaces, 256 MiB de cuerpos aceptados y seis horas cooperativas, con un segundo mínimo entre peticiones y robots obligatorio. Los límites más estrictos configurados se respetan. Si termina por límite o error, conserva el snapshot parcial, revisa `crawl.stop_reason` y la cobertura; si necesitas más, divide el alcance por sitio o prefijos autorizados. No existe reanudación de la frontera del rastreo; la reanudación de Search Console sí se mantiene. No confundas el agotamiento de la frontera con un censo. Los snapshots muy grandes pueden superar los límites del visor (64 MiB); divide el alcance en ese caso. Los comandos no se han ejecutado aquí contra webs reales; la ampliación se verifica con fixtures de CI. Para el histórico sigue la sección 10, preservando la base de datos existente.

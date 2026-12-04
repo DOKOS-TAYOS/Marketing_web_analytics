@@ -5,7 +5,7 @@ import logging
 import sqlite3
 import sys
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from threading import Event
 from time import perf_counter
@@ -17,7 +17,7 @@ from .bundle import create_bundle, verify_bundle
 from .gsc_oauth import open_google_query
 from .gsc_runner import GscError, collect_range, plan_range, validate_range
 from .gsc_process import run_worker
-from .config import Config, load_config
+from .config import Config, load_config, matches_crawl_scope
 from .crawl import crawl_pages
 from .progress import CrawlProgress
 from .crawlseo import import_file
@@ -27,6 +27,7 @@ from .snapshot import load_snapshot
 from .reports import compare_files, page_report, write_report
 from .viewer import export_viewer
 from .transport import CrawlCancelled, TransportError
+from .workspace import load_workspace, read_config
 
 
 _LOG = logging.getLogger(__name__)
@@ -71,21 +72,25 @@ def _operational_config(config: Config) -> Config:
 
 
 def run_crawl(config: Config, cancellation: Event | None = None, *,
-              render_report: bool = False) -> int:
+              render_report: bool = False, publish_current: bool = False,
+              reuse_previous: bool = True) -> int:
     """Run the existing acquisition pipeline and retain partial snapshots."""
     # Reject unusable output directories before issuing any request.
     config.output_directory.mkdir(parents=True, exist_ok=True)
+    from .page_cache import PageCache
+    page_cache = PageCache(config, reuse=reuse_previous) if publish_current else None
     started = perf_counter()
     with CrawlProgress(config.limits.max_pages, config.limits.max_requests,
                        stream=sys.stderr if sys.stderr.isatty() else None) as progress:
         session = SiteSession(config, cancellation=cancellation, on_attempt=progress.request_started)
         result = crawl_pages(session, on_acquisition=progress.acquisition_finished,
-                             on_phase=progress.set_phase)
+                             on_phase=progress.set_phase, page_cache=page_cache)
         acquisition_elapsed = perf_counter() - started
         progress.set_phase("export")
         config.output_directory.mkdir(parents=True, exist_ok=True)
         crawl_id = uuid4().hex
-        graph = config.output_directory / f"crawl-{crawl_id}.json"
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+        graph = config.output_directory / f"crawl-{timestamp}-{crawl_id}.json"
         result.export(graph, crawl_id)
         if render_report and result.stop_reason != "cancelled":
             export_viewer(graph, graph.with_suffix(".html"))
@@ -106,10 +111,28 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
               max(0.0, total_elapsed - acquisition_elapsed))
     if result.stop_reason == "cancelled":
         return 130
-    incomplete = (result.omitted_links or result.omitted_urls or result.depth_limited_urls
-                  or result.sitemap.omitted
-                  or result.sitemap.errors or any(item.error for item in result.acquisitions))
-    return 0 if result.stop_reason == "frontier_exhausted" and not incomplete else 1
+    if publish_current:
+        from .graph import write_snapshot
+        alias = config.output_directory / "graph.json"
+        promote = result.complete or not alias.exists()
+        if not promote:
+            # A complete graph protects only the same configured scope.
+            # Keep the newest usable partial if no compatible complete graph exists.
+            try:
+                previous = load_snapshot(alias)
+                promote = (not matches_crawl_scope(config, previous)
+                           or previous.get("crawl", {}).get("complete") is False)
+            except (OSError, ValueError):
+                promote = False
+        if promote:
+            write_snapshot(alias, load_snapshot(graph))
+            if page_cache is not None:
+                page_cache.save(crawl_id)
+            _LOG.info("Published current graph: %s; complete=%s; %d pages revalidated; %d accepted body bytes",
+                      graph.name, result.complete, result.revalidated_pages, result.body_bytes)
+        else:
+            _LOG.warning("Partial snapshot retained; current graph unchanged")
+    return 0 if result.complete else 1
 
 
 def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> int:
@@ -123,6 +146,10 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
         command.add_argument("--config", type=Path, default=Path("config.toml"))
         if name == "crawl":
             operational = command
+            selector = command.add_mutually_exclusive_group()
+            selector.add_argument("--all", action="store_true")
+            selector.add_argument("--site")
+            command.add_argument("--full", action="store_true", help="Do not reuse previous page extraction")
             command.add_argument("--confirm-authorized", action="store_true",
                                  help="Confirm authorization for every configured host")
     pilot = commands.add_parser("pilot-crawl", help="Experimental restricted authorized HTTPS pilot")
@@ -186,6 +213,23 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
     external.add_argument("--allow-www-alias", action="store_true")
     demo = commands.add_parser("demo", help="Generate a fresh offline synthetic example")
     demo.add_argument("--output", type=Path, required=True)
+    for name in ("init", "collect", "plan", "acquire-all", "serve"):
+        command = commands.add_parser(name, help="Workspace " + name)
+        command.add_argument("--config", type=Path, default=Path("config.toml"))
+        if name in ("collect", "plan", "acquire-all"):
+            selector = command.add_mutually_exclusive_group()
+            selector.add_argument("--all", action="store_true")
+            selector.add_argument("--site")
+        if name in ("collect", "acquire-all"):
+            command.add_argument("--confirm-authorized", action="store_true")
+            mode = command.add_mutually_exclusive_group()
+            mode.add_argument("--incremental", action="store_true", help="Default: resume historical checkpoints")
+            mode.add_argument("--refresh", action="store_true", help="Recollect the selected history window")
+            command.add_argument("--verbose", action="store_true")
+        if name == "acquire-all":
+            command.add_argument("--full", action="store_true", help="Do not reuse previous page extraction")
+        if name == "serve":
+            command.add_argument("--check-config", action="store_true")
     for command in (gsc, pilot, operational):
         command.add_argument("-v", "--verbose", action="store_true",
                              help="Show safe application diagnostics (never OAuth secrets)")
@@ -295,6 +339,14 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
             graph = load_snapshot(args.graph)
             _LOG.info("Graph valid: %d nodes, %d edges", len(graph["nodes"]), len(graph["edges"]))
             return 0
+        if args.command in ("init", "collect", "plan", "acquire-all", "serve", "check-config", "crawl"):
+            raw = read_config(args.config)
+            if "sites" in raw or args.command in ("init", "collect", "plan", "acquire-all", "serve"):
+                from .workspace_runner import run_workspace
+                return run_workspace(load_workspace(args.config, raw), args, main, run_crawl,
+                                     _operational_config)
+            if getattr(args, "site", None) or getattr(args, "all", False) or getattr(args, "full", False):
+                raise ValueError("Site selection requires a workspace config")
         config = load_config(args.config)
         if args.command == "check-config":
             _LOG.info("Configuration valid; no network access performed")

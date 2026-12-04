@@ -73,6 +73,7 @@ class SiteSession:
     def get(
         self, url: str, *, media_types: frozenset[str],
         on_redirect: Callable[[Redirect], None] | None = None,
+        capture_etag: bool = False, etag: str | None = None,
     ) -> Response:
         if self.stopped:
             raise ServerThrottled("Site session stopped after server throttling")
@@ -82,6 +83,7 @@ class SiteSession:
         response = self.transport.get(
             target, allow=self._authorize, media_types=media_types,
             on_redirect=on_redirect,
+            **({"capture_etag": True, "etag": etag} if capture_etag else {}),
         )
         if response.status in (429, 503):
             self._stopped = True

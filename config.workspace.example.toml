@@ -1,0 +1,73 @@
+# Copy once to config.toml. All paths are relative to this file unless absolute.
+[server]
+data_root = "data"
+hosts = ["127.0.0.1", "localhost"]
+username = "operator"
+port = 8000
+
+[secrets]
+env_file = ".env"
+
+[search_console]
+client_secrets = "../mwa-private/client_secret.json"
+history_months = 16
+final_lag_days = 4
+max_requests = 1000
+
+[crawler]
+max_pages = 5000
+max_depth = 50
+max_requests = 15000
+max_response_bytes = 2097152
+max_total_response_bytes = 268435456
+max_redirects = 5
+max_duration_seconds = 21600
+max_sitemaps = 200
+max_sitemap_depth = 5
+max_discovered_urls = 20000
+max_links = 100000
+timeout_seconds = 15.0
+download_delay = 1.0
+respect_robots_txt = true
+
+[scope]
+exclude_paths = ["/admin", "/login", "/logout", "/account", "/cart", "/checkout", "/wp-admin", "/wp-login.php"]
+exclude_query_parameters = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gclid", "fbclid"]
+
+# Repeat this block for each explicitly authorized site. Paths are relative to data_root
+# (directory) and the site directory (database). A site can omit property/database.
+[[sites]]
+id = "example"
+label = "Example site"
+start_url = "https://example.com/"
+property = "sc-domain:example.com"
+directory = "example"
+database = "analytics.sqlite"
+# Optional per-site overrides, including explicitly authorized aliases:
+# [sites.scope]
+# additional_hosts = ["www.example.com"]
+# [sites.crawler]
+# max_pages = 1000
+
+[intelligence]
+taxonomy = "config.taxonomy.example.toml"
+state_directory = "data/analysis-state"
+
+[observability]
+state_directory = "data/telemetry-state"
+
+[ai]
+state_directory = "data/ai-state"
+# Set positive limits after checking the actual model prices and accepting costs.
+monthly_budget_nanos = 0
+per_call_budget_nanos = 0
+cache = false
+
+[ai.openai]
+model = "gpt-6-luna"
+revision = "operator-verified-model-v1"
+max_output_tokens = 512
+timeout_seconds = 60
+# Illustrative only: replace with verified rates in USD nanos/token.
+input_rate = 100
+output_rate = 500

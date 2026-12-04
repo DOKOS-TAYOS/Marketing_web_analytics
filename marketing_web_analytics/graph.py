@@ -194,7 +194,7 @@ def export_graph(
     write_snapshot(destination, build_graph(site, crawl_id, pages, links))
 
 
-def write_snapshot(destination: Path, graph: dict) -> None:
+def write_snapshot(destination: Path, graph: dict, *, indent: int | None = 2) -> None:
     """Atomically serialize a graph built by the internal graph constructors."""
     temporary: Path | None = None
     try:
@@ -202,7 +202,7 @@ def write_snapshot(destination: Path, graph: dict) -> None:
             mode="w", encoding="utf-8", dir=destination.parent, delete=False
         ) as stream:
             temporary = Path(stream.name)
-            json.dump(graph, stream, ensure_ascii=False, allow_nan=False, indent=2)
+            json.dump(graph, stream, ensure_ascii=False, allow_nan=False, indent=indent)
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())

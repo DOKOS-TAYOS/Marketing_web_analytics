@@ -224,7 +224,7 @@ def create_app(settings: Settings) -> FastAPI:
     return app
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """Run on loopback by default; container mode requires network isolation."""
     import argparse
     import json
@@ -236,7 +236,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--check-config", action="store_true", help="Validate without inference or writes")
     parser.add_argument("--container", action="store_true", help="Bind container interface; publish only to host loopback")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("Invalid port")
     try:
