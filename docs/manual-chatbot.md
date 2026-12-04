@@ -1,6 +1,6 @@
 # Manual del chatbot
 
-El chatbot permite conversaciones sobre una web y un intervalo seleccionados. Conserva hasta diez mensajes (cinco preguntas y respuestas) por ámbito en el navegador; cada petición incluye hasta cuatro turnos anteriores y la pregunta actual. No hay recuperación web en directo ni análisis de múltiples webs. Las cifras se calculan siempre con los datos originales; el modelo interpreta operaciones, no inventa cifras ni ejecuta SQL.
+El chatbot permite conversaciones sobre una web y un intervalo seleccionados. Conserva hasta diez mensajes (cinco preguntas y respuestas) por ámbito en el navegador; cada petición incluye hasta cuatro turnos anteriores y la pregunta actual. No hay recuperación web en directo ni análisis de múltiples webs. En el modo básico el modelo interpreta operaciones y el servidor calcula las cifras. El modo avanzado encadena herramientas, incluido SQL aislado de solo lectura.
 
 ## Uso desde el navegador
 
@@ -8,7 +8,7 @@ Arranca el servidor instalado y abre
 http://127.0.0.1:8000. Introduce las credenciales del operador, selecciona
 una web, aplica las fechas y abre Chatbot. Selecciona un proveedor
 configurado, escribe la pregunta y pulsa Consultar. Para GPT debes
-autorizar expresamente el envío de cada pregunta y su contexto. No se envían la base de datos, tablas de resultados ni documentos al modelo. El contexto incluye preguntas anteriores y planes de operación validados; los filtros exactos deben figurar en las preguntas conservadas. El límite de 16 KiB del cuerpo puede reducir el número de turnos enviados. Las referencias ambiguas a resultados concretos pueden no resolverse.
+autorizar expresamente el envío de cada pregunta y su contexto. En el modo básico no se envían la base de datos, tablas de resultados ni documentos al modelo. En el avanzado se requiere consentimiento adicional explícito para enviar resultados acotados de herramientas. El contexto incluye preguntas anteriores y planes de operación validados; los filtros exactos deben figurar en las preguntas conservadas. El límite de 16 KiB del cuerpo puede reducir el número de turnos enviados. Las referencias ambiguas a resultados concretos pueden no resolverse.
 
 Escribe en el cuadro inferior (Enter para enviar, Mayús + Enter para salto de línea), con negrita, cursiva, código y listas Markdown básicas. Las preguntas frecuentes aparecen al iniciar y en un desplegable; plan, avisos y consumo se consultan en chips. El texto se renderiza sin HTML ejecutable.
 
@@ -30,6 +30,39 @@ Ejemplos: "¿Cuáles son las 10 consultas con más clics?", "Muestra la evoluci�
 diaria", "Compara con el periodo inmediatamente anterior". Si quieres filtrar
 por una página o término, escríbelo exactamente como aparece en los datos.
 No se admiten fechas libres fuera del intervalo seleccionado.
+
+## Análisis avanzado
+
+Activa **Análisis avanzado** junto al cuadro de escritura. Usa el proveedor local para datos privados; con OpenAI debes autorizar el envío de preguntas, historial y resultados acotados. El modo básico permanece como opción de bajo coste, y sigue siendo el predeterminado.
+
+Ejemplos:
+
+- «Dibuja las diez consultas con más clics y explica su distribución».
+- «Calcula la correlación entre impresiones y clics por página y muéstrala en una dispersión».
+- «Agrupa por semana y representa la evolución de impresiones».
+- «Dibuja las conexiones de https://example.com/products».
+- «Calcula una media móvil de siete observaciones sobre los clics diarios».
+
+El orquestador solicita una decisión JSON validada por paso, compatible con los adaptadores de salida estructurada existentes. No depende de tool calling nativo ni ejecuta HTML, JavaScript o Python del modelo. Las herramientas comparten resultados por referencias efímeras r1, r2… dentro del turno:
+
+| Herramienta | Alcance |
+| --- | --- |
+| schema | Esquema lógico disponible |
+| metrics | SQL fijo, agregación directa y cobertura |
+| sql | SQLite de solo lectura sobre una copia aislada de la propiedad y fechas |
+| calculate | Aritmética, potencias, raíz, logaritmo, exponencial y valor absoluto mediante AST restringido |
+| statistics | Descriptiva, Pearson, regresión lineal, media móvil y histograma |
+| graph | Resumen, ranking de grados, vecindario dirigido del último snapshot |
+| chart | Líneas, barras y dispersión con hasta cuatro series, derivadas de tablas reales |
+| finish | Bloques ordenados de Markdown y referencias a tablas, gráficas o diagramas |
+
+Las estadísticas trabajan sobre filas devueltas por la herramienta, no sobre filas omitidas; una media móvil usa el orden de las filas y no interpola días ausentes. Correlación no implica causalidad. Las gráficas usan SVG local con leyendas, hover y tabla de datos. El Markdown admite enlaces HTTP(S), tablas, listas, código y fórmulas MathML básicas (fracciones, raíces, índices, potencias y símbolos comunes); no es un motor LaTeX completo. Las expresiones no reconocidas se muestran como texto. No se carga contenido remoto.
+
+### Seguridad y límites
+
+SQL generado nunca se ejecuta en la fuente original. Al primer uso se copian exclusivamente las filas del ámbito autorizado a SQLite en memoria (hasta 100.000 filas y 16 MiB de texto), y se reutiliza esa copia en el mismo turno. Se rechazan ámbitos mayores, no se muestrean silenciosamente. El motor aplica query_only, autorizador de operaciones/columnas/funciones, límites de SQLite, plazo y progreso; no admite escrituras, ATTACH, PRAGMA, extensiones ni acceso a tablas internas. Se permiten SELECT y CTE no recursivas. La salida requiere alias únicos y hasta 500 filas/64 KiB. Para grandes intervalos usa metrics, que agrega en origen sin copiar filas. No existe aislamiento de proceso independiente para esta primera versión; el servicio sigue siendo de operador privado.
+
+Hasta siete inferencias por turno, con presupuesto acumulado limitado al presupuesto configurado por llamada, y plazo de admisión de 120 segundos entre pasos; cada llamada tiene timeout de hasta 30 segundos. Cada resultado para el modelo está limitado a 24 kB y el contexto de herramientas a 48 kB; la respuesta visual a 96 kB. Los resultados se mantienen en memoria y no se guardan en la caché de inferencia del servidor. Se conserva la contabilidad duradera. El historial del navegador sigue limitado a diez mensajes; los resultados intermedios no se reenvían en turnos posteriores. El modelo puede equivocarse al interpretar datos; consulta las tablas y los avisos. El filtro de identificadores cloud es conservador, no una garantía de anonimización.
 
 ## Petición HTTP
 
@@ -57,7 +90,9 @@ GET /api/v1/sites/{site_id}/metrics directamente.
 
 El campo opcional `history` admite hasta cuatro objetos `{"question":"…","plan":null}` o un plan completo con el mismo esquema devuelto por la API. Se valida cada pregunta y filtro, se aplica el consentimiento de nube a todo el contexto y no se aceptan resultados anteriores arbitrarios. Los clientes existentes pueden omitirlo.
 
-La respuesta incluye el plan validado, datos, advertencias, proveedor,
+Para el modo avanzado añade `"advanced":true` y, exclusivamente con consentimiento de transferencia de resultados a OpenAI, `"allow_cloud_results":true`. La respuesta avanzada incluye `blocks` (Markdown y resultados tipados), `tools` (traza sin argumentos) y consumo acumulado; no contiene un plan básico. Los clientes anteriores conservan el comportamiento actual.
+
+La respuesta básica incluye el plan validado, datos, advertencias, proveedor,
 modelo, estado de caché, tokens reportados y coste estimado. El campo data
 es la fuente de las cifras; la respuesta textual es una plantilla, no una
 segunda generación del modelo. Revisa el plan antes de interpretar una

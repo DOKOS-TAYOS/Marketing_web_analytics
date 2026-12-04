@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 import uvicorn
 from browser_paths import find_chromium
 
+from marketing_web_analytics.ai.agent import AgentStep
 from marketing_web_analytics.ai.chat import ChatPlan
 from marketing_web_analytics.ai.config import AIConfig, Profile
 from marketing_web_analytics.ai.providers import Usage
@@ -42,12 +43,26 @@ def main() -> None:
         app = create_app(settings)
         plan = ChatPlan(operation="metrics", group="query", sort="clicks",
                         page=None, query=None, limit=10)
+        agent_steps = iter([
+            {"tool":"metrics","group":"query","sort":"clicks","page":None,"query":None,"limit":10},
+            {"tool":"chart","source":"r1","kind":"bar","x":"key","y":["clicks"],"title":"Clicks"},
+            {"tool":"finish","blocks":[{"type":"markdown","content":r"CTR: $\frac{C}{I}$"},
+                                       {"type":"result","ref":"r2"},{"type":"result","ref":"r1"}]},
+        ])
+        basic_context = []
+
+        def generate_step(model, request):
+            if request.name == "chat_agent":
+                return AgentStep.model_validate({"step":next(agent_steps)}), Usage(10,5)
+            basic_context.append(request.data)
+            return plan, Usage(10,5)
+
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
             server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
             with patch("marketing_web_analytics.ai.providers.StructuredProvider.generate",
-                       return_value=(plan, Usage(10, 5))) as generate:
+                       side_effect=generate_step) as generate:
                 thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
                 thread.start()
                 try:
@@ -69,9 +84,9 @@ def main() -> None:
                     subprocess.run(["node", str(Path(__file__).with_name("verify_server.mjs")),
                                     browser, f"http://127.0.0.1:{port}/", str(root)],
                                    timeout=60, check=True)
-                    if generate.call_count != 2:
-                        raise RuntimeError("Expected exactly two mocked inferences")
-                    if len(generate.call_args.args[1].data.get("history", [])) != 1:
+                    if generate.call_count != 5:
+                        raise RuntimeError("Expected two basic and three advanced inferences")
+                    if len(basic_context[1].get("history", [])) != 1:
                         raise RuntimeError("Follow-up context was not forwarded")
                 finally:
                     server.should_exit = True

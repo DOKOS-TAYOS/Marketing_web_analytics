@@ -46,6 +46,11 @@ try{
  await check("chatTurns.length===2&&$('chat-results').querySelectorAll('.chat-turn').length===2","restore conversation");
  await check("chatMarkdown('**bold** <img src=x>').querySelector('strong').textContent==='bold'&&!chatMarkdown('<img src=x>').querySelector('img')","safe Markdown");
  await evaluate("$('chat-clear').click()");await check("chatTurns.length===0&&!$('chat-empty').hidden","new chat");
+ await evaluate("$('chat-advanced').click();$('chat-question').value='Plot clicks';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
+ await wait("!chatBusy&&chatTurns.length===1&&$('chat-results').querySelector('figure.chat-chart svg')!==null","advanced chart");
+ await check("$('chat-results').querySelector('math mfrac')!==null&&$('chat-results').textContent.includes('example guide')","mixed math chart table");
+ await check("chatMarkdown('[Link](https://example.com/)').querySelector('a').href==='https://example.com/'&&!chatMarkdown('[bad](javascript:alert(1))').querySelector('a')","safe Markdown links");
+ await evaluate("$('chat-clear').click();$('chat-advanced').click()");
  await evaluate("document.querySelector('[data-view=pages]').click()");
  await check("$('analysis-chat').hidden&&!$('analysis-pages').hidden","navigation");
  await evaluate("document.querySelector('[data-view=intelligence]').click()");

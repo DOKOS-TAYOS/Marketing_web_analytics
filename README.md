@@ -60,7 +60,7 @@ Only crawl websites you are authorized to analyze. Never publish collected corpo
 ## Optional web and AI platform (internal preview)
 
 The optional authenticated web server adds a registered-site catalog, the
-shared analyst viewer, structured conversational analytics chat and commercial intelligence. The browser retains at most ten messages per site and date scope, with bounded context sent for follow-ups. The standalone viewer uses the same chat layout with deterministic local queries, not a language model.
+shared analyst viewer, structured conversational analytics chat and commercial intelligence. The browser retains at most ten messages per site and date scope, with bounded context sent for follow-ups. The optional advanced chat mode chains validated analytical tools (scoped read-only SQLite, statistics, arithmetic, graph analysis, SVG charts and Markdown/MathML blocks). The standalone viewer uses the same chat layout with deterministic local queries, not a language model.
 The standalone HTML and acquisition commands remain independent. Choose
 either llama.cpp or an authorized OpenAI model, or disable AI entirely.
 Reports, trends and lexical grouping do not require generative inference.
