@@ -8,6 +8,7 @@ import json
 import math
 import re
 import socket
+import ssl
 import subprocess
 import sys
 from collections.abc import Callable
@@ -30,6 +31,22 @@ _TEXT_TYPES = frozenset({"text/html", "application/xhtml+xml", "text/plain",
 
 class TransportError(RuntimeError):
     """The HTTP operation could not be completed safely."""
+
+
+class ResponseTooLarge(TransportError):
+    """A representation exceeds the worker's body allowance."""
+
+
+class AcquisitionFailure(TransportError):
+    """An allowlisted diagnostic code, safe to retain across process boundaries."""
+
+    CODES = frozenset({"dns_error", "tls_error", "connection_error", "http_protocol_error"})
+
+    def __init__(self, code: str) -> None:
+        if code not in self.CODES:
+            raise ValueError("Invalid acquisition failure code")
+        self.code = code
+        super().__init__(code)
 
 
 class RequestBudgetExceeded(TransportError):
@@ -172,19 +189,19 @@ def _body(response: http.client.HTTPResponse, limit: int, deadline: float) -> by
             raise TransportError("Invalid or ambiguous Content-Length")
         expected = int(length)
         if expected > limit:
-            raise TransportError("Response exceeds the configured byte limit")
+            raise ResponseTooLarge("Response exceeds the configured byte limit")
     result = bytearray()
     while True:
         if monotonic() >= deadline:
-            raise TransportError("HTTP response deadline exceeded")
+            raise AttemptDeadlineExceeded("HTTP response deadline exceeded")
         chunk = response.read(min(65536, limit + 1 - len(result)))
         if monotonic() >= deadline:
-            raise TransportError("HTTP response deadline exceeded")
+            raise AttemptDeadlineExceeded("HTTP response deadline exceeded")
         if not chunk:
             break
         result.extend(chunk)
         if len(result) > limit:
-            raise TransportError("Response exceeds the configured byte limit")
+            raise ResponseTooLarge("Response exceeds the configured byte limit")
     if expected is not None and expected != len(result):
         raise TransportError("Incomplete HTTP response")
     return bytes(result)
@@ -348,6 +365,18 @@ class HttpTransport:
                 raise NetworkPolicyError("HTTP worker rejected network target")
             if message == {"error": "transport"}:
                 raise TransportError("HTTP worker could not acquire response")
+            if message == {"error": "timeout"}:
+                raise AttemptDeadlineExceeded("HTTP worker timed out")
+            if message == {"error": "response_too_large"}:
+                if body_limit < self.limits.max_response_bytes:
+                    # No way to establish that this body fits in a fresh session.
+                    # Stop conservatively rather than recording every later URL as failed.
+                    raise ResponseBudgetExceeded("Remaining document budget cannot fit response")
+                raise ResponseTooLarge("Response exceeds the configured byte limit")
+            if isinstance(message, dict) and set(message) == {"error"}:
+                code = message["error"]
+                if isinstance(code, str) and code in AcquisitionFailure.CODES:
+                    raise AcquisitionFailure(code)
             result = message["result"]
             if not isinstance(result, list) or len(result) != (6 if capture_etag else 5):
                 raise TransportError("Invalid HTTP worker response")
@@ -432,7 +461,7 @@ class HttpTransport:
                 stream, 8 * self.limits.max_response_bytes + 256 * 1024,
             )
             if monotonic() >= deadline:
-                raise TransportError("HTTP connection deadline exceeded")
+                raise AttemptDeadlineExceeded("HTTP connection deadline exceeded")
             request_headers = {
                 "Host": parts.hostname or "",
                 "User-Agent": USER_AGENT,
@@ -446,7 +475,7 @@ class HttpTransport:
             connection.request("GET", _request_target(url), headers=request_headers)
             response = connection.getresponse()
             if monotonic() >= deadline:
-                raise TransportError("HTTP header deadline exceeded")
+                raise AttemptDeadlineExceeded("HTTP header deadline exceeded")
             status = response.status
             headers = response.headers
             if headers.defects:
@@ -468,8 +497,16 @@ class HttpTransport:
                 body = _body(response, self.limits.max_response_bytes, deadline)
             hop = (status, media_type, charset, body, None)
             return (*hop, _response_etag(headers)) if capture_etag else hop
-        except (OSError, http.client.HTTPException) as exc:
-            raise TransportError("HTTP connection or response failed") from exc
+        except socket.gaierror as exc:
+            raise AcquisitionFailure("dns_error") from exc
+        except TimeoutError as exc:
+            raise AttemptDeadlineExceeded("HTTP operation timed out") from exc
+        except ssl.SSLError as exc:
+            raise AcquisitionFailure("tls_error") from exc
+        except OSError as exc:
+            raise AcquisitionFailure("connection_error") from exc
+        except http.client.HTTPException as exc:
+            raise AcquisitionFailure("http_protocol_error") from exc
         finally:
             if response is not None:
                 response.close()

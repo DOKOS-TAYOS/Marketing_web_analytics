@@ -9,7 +9,8 @@ from unittest.mock import patch
 from marketing_web_analytics.config import CrawlLimits
 from marketing_web_analytics.network import NetworkPolicy, NetworkPolicyError
 from marketing_web_analytics.transport import (
-    AttemptDeadlineExceeded, CrawlCancelled, HttpTransport, ResponseBudgetExceeded, TransportError,
+    AcquisitionFailure, AttemptDeadlineExceeded, CrawlCancelled, HttpTransport,
+    ResponseBudgetExceeded, ResponseTooLarge, TransportError,
 )
 
 
@@ -138,3 +139,27 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(payload["capture_etag"])
         self.assertEqual(payload["etag"], '"tag"')
         self.assertEqual(self.transport.body_bytes, 0)
+
+
+    def test_worker_preserves_diagnostic_codes(self) -> None:
+        for code in AcquisitionFailure.CODES:
+            result = subprocess.CompletedProcess([], 0, stdout=json.dumps({"error": code}).encode())
+            with self.subTest(code=code), patch("marketing_web_analytics.transport.subprocess.run",
+                                                return_value=result):
+                with self.assertRaises(AcquisitionFailure) as caught:
+                    self.transport._run_hop(self.root, self.types, monotonic() + 5)
+                self.assertEqual(caught.exception.code, code)
+        result = subprocess.CompletedProcess([], 0, stdout=b'{"error":"timeout"}')
+        with patch("marketing_web_analytics.transport.subprocess.run", return_value=result):
+            with self.assertRaises(AttemptDeadlineExceeded):
+                self.transport._run_hop(self.root, self.types, monotonic() + 5)
+
+    def test_worker_size_error_distinguishes_remaining_budget(self) -> None:
+        result = subprocess.CompletedProcess([], 0, stdout=b'{"error":"response_too_large"}')
+        with patch("marketing_web_analytics.transport.subprocess.run", return_value=result):
+            with self.assertRaises(ResponseTooLarge):
+                self.transport._run_hop(self.root, self.types, monotonic() + 5)
+            bounded = HttpTransport(NetworkPolicy(self.root), CrawlLimits(
+                max_response_bytes=2048, max_total_response_bytes=1500))
+            with self.assertRaises(ResponseBudgetExceeded):
+                bounded._run_hop(self.root, self.types, monotonic() + 5)

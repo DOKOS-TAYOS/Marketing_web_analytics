@@ -59,7 +59,7 @@ def _operational_config(config: Config) -> Config:
     ceilings = {
         "max_pages": 5000, "max_depth": 100, "max_requests": 15000,
         "max_response_bytes": 4 * 1024**2,
-        "max_total_response_bytes": 256 * 1024**2,
+        "max_total_response_bytes": 8 * 1024**3,
         "max_redirects": 5, "max_duration_seconds": 21600,
         "max_sitemaps": 200, "max_sitemap_depth": 5,
         "max_discovered_urls": 20000, "max_links": 100000,
@@ -73,18 +73,20 @@ def _operational_config(config: Config) -> Config:
 
 def run_crawl(config: Config, cancellation: Event | None = None, *,
               render_report: bool = False, publish_current: bool = False,
-              reuse_previous: bool = True) -> int:
+              reuse_previous: bool = True, recover: bool = False) -> int:
     """Run the existing acquisition pipeline and retain partial snapshots."""
     # Reject unusable output directories before issuing any request.
     config.output_directory.mkdir(parents=True, exist_ok=True)
     from .page_cache import PageCache
     page_cache = PageCache(config, reuse=reuse_previous) if publish_current else None
+    from .recovery import load_recovery
+    recovery = load_recovery(config) if recover else None
     started = perf_counter()
     with CrawlProgress(config.limits.max_pages, config.limits.max_requests,
                        stream=sys.stderr if sys.stderr.isatty() else None) as progress:
         session = SiteSession(config, cancellation=cancellation, on_attempt=progress.request_started)
         result = crawl_pages(session, on_acquisition=progress.acquisition_finished,
-                             on_phase=progress.set_phase, page_cache=page_cache)
+                             on_phase=progress.set_phase, page_cache=page_cache, recovery=recovery)
         acquisition_elapsed = perf_counter() - started
         progress.set_phase("export")
         config.output_directory.mkdir(parents=True, exist_ok=True)
@@ -109,6 +111,12 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
               transport.max_hop_seconds,
               max(0.0, acquisition_elapsed - transport.pacing_seconds - transport.hop_seconds),
               max(0.0, total_elapsed - acquisition_elapsed))
+    from collections import Counter
+    for error, count in sorted(Counter(item.error for item in result.acquisitions if item.error).items()):
+        _LOG.info("Acquisition errors: %s=%d", error, count)
+    if recover:
+        _LOG.info("Recovery retained %d historical page observations; source=%s",
+                  result.retained_pages, result.recovered_from)
     if result.stop_reason == "cancelled":
         return 130
     if publish_current:
@@ -149,7 +157,10 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
             selector = command.add_mutually_exclusive_group()
             selector.add_argument("--all", action="store_true")
             selector.add_argument("--site")
-            command.add_argument("--full", action="store_true", help="Do not reuse previous page extraction")
+            mode = command.add_mutually_exclusive_group()
+            mode.add_argument("--full", action="store_true", help="Do not reuse previous page extraction")
+            mode.add_argument("--recover", action="store_true",
+                              help="Continue the newest incomplete workspace snapshot (not a fresh crawl)")
             command.add_argument("--confirm-authorized", action="store_true",
                                  help="Confirm authorization for every configured host")
     pilot = commands.add_parser("pilot-crawl", help="Experimental restricted authorized HTTPS pilot")
@@ -345,7 +356,7 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
                 from .workspace_runner import run_workspace
                 return run_workspace(load_workspace(args.config, raw), args, main, run_crawl,
                                      _operational_config)
-            if getattr(args, "site", None) or getattr(args, "all", False) or getattr(args, "full", False):
+            if getattr(args, "site", None) or getattr(args, "all", False) or getattr(args, "full", False) or getattr(args, "recover", False):
                 raise ValueError("Site selection requires a workspace config")
         config = load_config(args.config)
         if args.command == "check-config":

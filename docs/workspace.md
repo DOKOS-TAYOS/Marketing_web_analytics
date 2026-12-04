@@ -154,3 +154,34 @@ la colección Google necesita consentimiento cuando faltan días.
 
 Los ejemplos son contratos de CLI; la validación automatizada emplea
 fixtures sintéticos, no datos corporativos ni peticiones de pago.
+
+## Recuperar un rastreo incompleto
+
+Ajusta `max_total_response_bytes = 1073741824` (1 GiB) en el bloque
+`[crawler]` de tu configuración privada. El máximo operativo es 8 GiB,
+no cambia los límites de páginas, peticiones, robots ni del cuerpo individual.
+Los errores se resumen por tipo: tamaño, timeout, DNS, TLS, conexión,
+protocolo HTTP, política de red y otros fallos. Si una representación no
+cabe en el presupuesto restante reducido, el rastreo se detiene con
+`response_byte_budget` en lugar de marcar todas las URL siguientes como fallidas.
+El límite cuenta cuerpos aceptados, no todos los bytes de red.
+
+Para continuar el intento incompleto más reciente de un sitio, sin descargar
+de nuevo las observaciones directas HTTP 200 previamente correctas:
+
+~~~sh
+marketing-web-analytics crawl --site example --recover --confirm-authorized
+~~~
+
+Se leen los robots y sitemaps actuales, se recorre la frontera con enlaces
+previos conservados y se adquieren las URL pendientes o fallidas alcanzables.
+Los redireccionamientos se vuelven a verificar. Se exige el mismo alcance y
+una extracción anterior sin enlaces/URL omitidos. Si no es posible recuperar,
+usa el comando normal. No se reutiliza una página ahora denegada por robots.
+Cada adquisición retenida tiene `retained_from` (ID de su observación anterior);
+`crawl.recovered_from` y `crawl.retained_pages` identifican la recuperación.
+El resultado mezcla observaciones de distintos momentos, no demuestra frescura
+ni que las URL no redescubiertas hayan desaparecido. El rastreo diario normal
+sigue revalidando todas las representaciones que usa. Los presupuestos de
+peticiones y bytes corresponden al nuevo intento, y el límite de páginas
+incluye las observaciones retenidas. El snapshot anterior no se modifica.

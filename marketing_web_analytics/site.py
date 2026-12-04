@@ -51,6 +51,10 @@ class SiteSession:
         policy = self._policies.get(origin)
         return policy is None or policy.allows(url)
 
+    def authorize(self, url: str) -> bool:
+        """Check current scope and robots, loading the origin policy if needed."""
+        return self._authorize(self.transport.policy.validate_url(url))
+
     def _authorize(self, url: str) -> bool:
         self.transport.check_deadline()
         if not self.may_fetch(url):
