@@ -5,7 +5,7 @@ import unittest
 
 from marketing_web_analytics.analytics import store_day
 from marketing_web_analytics.gsc import SearchDay, SearchRow
-from marketing_web_analytics.server.data import aggregate
+from marketing_web_analytics.server.data import aggregate, viewer_dates, viewer_records
 from marketing_web_analytics.server.settings import Dataset
 
 
@@ -75,3 +75,27 @@ class ServerDataTests(unittest.TestCase):
             ds = Dataset("demo", "Demo", root / "graph.json", db, prop)
             with self.assertRaises(ValueError):
                 aggregate(ds, day, day, "query")
+            with self.assertRaises(ValueError):
+                viewer_records(ds, day, day)
+
+
+    def test_read_only_endpoints_reject_unsupported_schema(self) -> None:
+        import sqlite3
+        from contextlib import closing
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "analytics.sqlite"
+            prop = "sc-domain:example.com"
+            day = date(2026, 11, 1)
+            store_day(db, SearchDay(prop, day, (SearchRow("https://example.com/a", "term", 2, 10, 4),),
+                                     1, "visible_exhausted"))
+            ds = Dataset("demo", "Demo", root / "graph.json", db, prop)
+            self.assertEqual(viewer_dates(ds)["start"], day.isoformat())
+            self.assertEqual(viewer_records(ds, day, day)["records"][0][3:5], [2, 10])
+            with closing(sqlite3.connect(db)) as conn, conn:
+                conn.execute("PRAGMA user_version=2")
+            for operation in (lambda: aggregate(ds, day, day, "query"),
+                              lambda: viewer_records(ds, day, day),
+                              lambda: viewer_dates(ds)):
+                with self.assertRaisesRegex(ValueError, "Unsupported analytics schema"):
+                    operation()

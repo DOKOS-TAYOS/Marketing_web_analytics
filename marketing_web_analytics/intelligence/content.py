@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ..config import Config, load_config
+from ..config import Config
 from ..site import SiteSession
 from ..snapshot import load_snapshot
 

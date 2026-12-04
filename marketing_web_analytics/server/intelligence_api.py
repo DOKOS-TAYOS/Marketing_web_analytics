@@ -10,7 +10,8 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from ..intelligence.analysis import report
 from ..intelligence.jobs import JobBusy, JobRunner
 from ..intelligence.review import ReviewStore
-from ..server.data import aggregate
+from .data import aggregate
+from .request_body import read_json_body, require_same_origin
 from ..intelligence.taxonomy import Taxonomy
 from ..intelligence.trends import analyze_terms
 
@@ -64,29 +65,6 @@ class ReviewRequest(BaseModel):
         return self
 
 
-async def _json_body(request: Request, schema):
-    _same_origin(request)
-    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
-        raise HTTPException(415, "JSON required")
-    raw = bytearray()
-    async for chunk in request.stream():
-        if len(raw) + len(chunk) > 32 * 1024:
-            raise HTTPException(413, "Request too large")
-        raw.extend(chunk)
-    try:
-        return schema.model_validate_json(raw)
-    except ValueError:
-        raise HTTPException(400, "Invalid analysis request") from None
-
-
-def _same_origin(request: Request) -> None:
-    origin = request.headers.get("origin")
-    if (request.headers.get("x-mwa-request") != "analysis"
-            or (origin is not None and origin != f"{request.url.scheme}://{request.url.netloc}")
-            or request.headers.get("sec-fetch-site") not in (None, "same-origin", "none")):
-        raise HTTPException(403, "Same-origin analysis request required")
-
-
 def intelligence_router(runner: JobRunner, taxonomy: Taxonomy, authenticate: Callable,
                         dataset: Callable, engines: dict, labels, gate: BoundedSemaphore,
                         reviews: ReviewStore) -> APIRouter:
@@ -100,7 +78,7 @@ def intelligence_router(runner: JobRunner, taxonomy: Taxonomy, authenticate: Cal
 
     @router.post("/analysis/review")
     async def review(request: Request) -> dict:
-        spec = await _json_body(request, ReviewRequest)
+        spec = await read_json_body(request, ReviewRequest, operation="analysis", max_bytes=32 * 1024)
         if spec.revision != taxonomy.revision:
             raise HTTPException(409, "Taxonomy revision changed")
         selected = dataset(spec.site_id)
@@ -127,14 +105,14 @@ def intelligence_router(runner: JobRunner, taxonomy: Taxonomy, authenticate: Cal
 
     @router.post("/jobs/{identifier}/cancel")
     def cancel(identifier: str, request: Request) -> dict:
-        _same_origin(request)
+        require_same_origin(request, "analysis")
         if not runner.store.cancel(identifier):
             raise HTTPException(409, "Job is not active")
         return {"cancel_requested": True}
 
     @router.post("/jobs", status_code=202)
     async def submit(request: Request) -> dict:
-        spec = await _json_body(request, JobRequest)
+        spec = await read_json_body(request, JobRequest, operation="analysis", max_bytes=32 * 1024)
         selected = dataset(spec.site_id)
         if selected.database is None:
             raise HTTPException(400, "Dataset has no Search Console data")

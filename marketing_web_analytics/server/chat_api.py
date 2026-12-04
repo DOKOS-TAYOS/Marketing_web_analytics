@@ -11,6 +11,7 @@ from ..ai.chat import MAX_CHAT_BODY, ChatRequest, answer
 from ..ai.pipeline import InferenceEngine
 from ..ai.providers import ProviderError
 from ..ai.usage import BudgetExceeded
+from .request_body import read_json_body
 from .settings import Dataset
 
 
@@ -52,26 +53,8 @@ def chat_router(engines: dict[str, InferenceEngine], authenticate: Callable,
 
     @router.post("/chat")
     async def chat(request: Request) -> dict:
-        # A custom non-simple header plus JSON disallows classic cross-origin
-        # form submissions. No CORS middleware is enabled. Reject foreign
-        # origins even if a future proxy mistakenly adds permissive CORS.
-        origin = request.headers.get("origin")
-        expected = f"{request.url.scheme}://{request.url.netloc}"
-        if (request.headers.get("x-mwa-request") != "chat"
-                or (origin is not None and origin != expected)
-                or request.headers.get("sec-fetch-site") not in (None, "same-origin", "none")):
-            raise HTTPException(403, "Same-origin chat request required")
-        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
-            raise HTTPException(415, "JSON required")
-        body = bytearray()
-        async for chunk in request.stream():
-            if len(body) + len(chunk) > MAX_CHAT_BODY:
-                raise HTTPException(413, "Request too large")
-            body.extend(chunk)
-        try:
-            parsed = ChatRequest.model_validate_json(body, strict=True)
-        except ValueError:
-            raise HTTPException(400, "Invalid chat request") from None
+        parsed = await read_json_body(request, ChatRequest, operation="chat",
+                                      max_bytes=MAX_CHAT_BODY)
         return await run_in_threadpool(execute, parsed)
 
     return router
