@@ -134,6 +134,16 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual([item.id for item in settings.datasets], ["alpha"])
         self.assertEqual(settings.datasets[0].graph, alias)
 
+    def test_crawl_error_has_local_traceback_without_console_details(self) -> None:
+        config = load_workspace(self.path).sites[0].crawl
+        args = ["crawl", "--config", str(self.path), "--site", "alpha", "--confirm-authorized", "--recover"]
+        with patch("marketing_web_analytics.cli.run_crawl", side_effect=ValueError("private diagnostic")):
+            with self.assertLogs("marketing_web_analytics", level="INFO") as logs:
+                self.assertEqual(main(args), 2)
+        self.assertNotIn("private diagnostic", "\n".join(logs.output))
+        logfile = next(config.output_directory.glob("crawl-*.log"))
+        self.assertIn("ValueError: private diagnostic", logfile.read_text(encoding="utf-8"))
+
     def test_secrets_are_scoped_and_do_not_override_environment(self) -> None:
         path = self.root / ".env"
         path.write_text("MWA_OPERATOR_PASSWORD=" + "a" * 32 + "\nOPENAI_API_KEY=synthetic-key\n")

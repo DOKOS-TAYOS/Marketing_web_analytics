@@ -90,6 +90,9 @@ async function run(width,height){
   await evaluate("$('hide-downloads').click()");
   await check("hideDownloads&&downloadURL('https://example.com/file.PDF?x=1')&&!downloadURL('https://example.com/news')","download toggle and URL classification");
   await evaluate("$('hide-downloads').click();$('fit').click()");
+  await evaluate("$('hide-wp-content').click()");
+  await check("hideWpContent&&wpContentURL('https://example.com/wp-content/a.js')&&!wpContentURL('https://example.com/news')","wp-content toggle");
+  await evaluate("$('hide-wp-content').click()");
   if(width>1100){const old=await evaluate("document.querySelector('.left').getBoundingClientRect().width");await evaluate("$('resize-left').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}))");await check("document.querySelector('.left').getBoundingClientRect().width>"+old,"resizable panel");await evaluate("$('fit').click()");}
 
   const before=await evaluate("$('map').getAttribute('viewBox')");
@@ -135,6 +138,10 @@ async function run(width,height){
   await check("$('sitemap-tree').querySelectorAll('.sitemap-card').length===1","collapse descendants");
   await evaluate("$('sitemap-larger').click()");
   await check("$('sitemap-zoom').textContent==='110%'","visual card size control");
+  await evaluate("$('sitemap-scroll').dispatchEvent(new WheelEvent('wheel',{deltaY:-100,ctrlKey:true,cancelable:true}))");
+  await check("sitemapScale>1.1","Ctrl+wheel zoom");
+  await evaluate("$('sitemap-search').value='products';$('sitemap-find').click()");
+  await check("document.activeElement?.dataset.pageId!==undefined","sitemap search reveals a page");
   await evaluate("(()=>{const root=$('sitemap-tree'),list=text('ul',null,'sitemap-root'),g={label:'Test',parts:[],pages:220,observed:220,errors:0,metricPages:0};root.replaceChildren(list);list.append(sitemapCard(g,'#315ba9',Array.from({length:220},(_,i)=>({label:'Page '+i,leaf:true,pages:1,observed:1,errors:0,metricPages:0})),true));list.querySelector('.sitemap-card').click();})()");
   await check("$('sitemap-tree').querySelectorAll('.sitemap-card').length===11","branch initially bounded to ten children");
   await evaluate("for(let i=0;i<25;i++)$('sitemap-tree').querySelector('.sitemap-more button')?.click()");
@@ -144,6 +151,12 @@ async function run(width,height){
   await check("!$('hierarchy-map').hidden&&$('hierarchy-visual').hidden","return to outline");
   await check("document.querySelectorAll('.context-help').length>=8&&document.querySelector('.help-button').getAttribute('aria-describedby')!==null","contextual accessible help");
   await show("pages");
+  await change("rank-http","2xx");
+  await check("pageRows().length>0&&pageRows().every(r=>r.status>=200&&r.status<300)","HTTP class filter");
+  await change("rank-http","all");
+  await input("rank-query-search","example product");
+  await check("pageRows().length>0&&pageRows().every(r=>analystData.records.some(row=>row[1]===r.url&&row[2].includes('example product')))","page query filter");
+  await input("rank-query-search","");
   await check("!$('analysis-pages').hidden&&$('workspace').hidden","page ranking view");
   await check("$('rank-table').querySelector('tbody tr').textContent.includes('/guide')","ranked by clicks");
   await evaluate("$('rank-table').querySelectorAll('th button')[5].click()");

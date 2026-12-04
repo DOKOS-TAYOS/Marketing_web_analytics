@@ -80,7 +80,7 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
     from .page_cache import PageCache
     page_cache = PageCache(config, reuse=reuse_previous) if publish_current else None
     from .recovery import load_recovery
-    recovery = load_recovery(config) if recover else None
+    recovery = load_recovery(config, page_cache=page_cache) if recover else None
     started = perf_counter()
     with CrawlProgress(config.limits.max_pages, config.limits.max_requests,
                        stream=sys.stderr if sys.stderr.isatty() else None) as progress:

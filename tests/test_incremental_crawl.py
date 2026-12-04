@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from dataclasses import replace
+
 from marketing_web_analytics.config import Config, CrawlLimits
 from marketing_web_analytics.crawl import crawl_pages
 from marketing_web_analytics.discovery import SitemapDiscovery
@@ -11,7 +13,9 @@ from marketing_web_analytics.network import NetworkPolicy
 from marketing_web_analytics.page_cache import PageCache
 from marketing_web_analytics.scope import Scope
 from marketing_web_analytics.transport import Response, ResponseBudgetExceeded, TransportError
-from marketing_web_analytics.recovery import load_recovery
+from marketing_web_analytics.recovery import RecoveryError, load_recovery
+from marketing_web_analytics.graph import write_snapshot
+from marketing_web_analytics.snapshot import load_snapshot
 from marketing_web_analytics.cli import _operational_config
 
 ROOT = "https://example.com/"
@@ -174,6 +178,72 @@ class IncrementalCrawlTests(unittest.TestCase):
             self.assertTrue(result.complete)
             self.assertEqual(result.retained_pages, 1)
             self.assertEqual([c.args[0] for c in second.get.call_args_list], [ROOT+"a", ROOT+"b"])
+
+
+    def test_recovery_preserves_complete_sources_when_links_were_omitted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = Config(ROOT, CrawlLimits(max_links=3), Path(directory))
+            first = session(config)
+            first.get.side_effect = [
+                response("", '<a href="/a">A</a><a href="/b">B</a>', '"root"'),
+                response("a", '<a href="/">Home</a><a href="/new">New</a>', '"a"'),
+                response("b", '<title>B</title>', '"b"'),
+            ]
+            sitemap = SitemapDiscovery((), 0, 0, 0, 0, (), None)
+            path = config.output_directory / "graph.json"
+            expanded = replace(config, limits=replace(config.limits, max_links=10))
+            with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+                partial = crawl_pages(first)
+                self.assertEqual(partial.omitted_links, 1)
+                self.assertEqual(partial.incomplete_link_sources, (ROOT + "a",))
+                partial.export(path, "first")
+                before = path.read_bytes()
+                recovery = load_recovery(expanded)
+                self.assertEqual(set(recovery.pages), {ROOT, ROOT + "b"})
+                second = session(expanded)
+                second.authorize.return_value = True
+                second.get.side_effect = [
+                    response("a", '<a href="/">Home</a><a href="/new">New</a>', '"a"'),
+                    response("new", "", '"new"'),
+                ]
+                result = crawl_pages(second, recovery=recovery)
+                self.assertTrue(result.complete)
+                self.assertEqual(result.retained_pages, 2)
+                self.assertEqual([call.args[0] for call in second.get.call_args_list],
+                                 [ROOT + "a", ROOT + "new"])
+                self.assertEqual(path.read_bytes(), before)
+                # Existing snapshots lack per-source markers. Only the
+                # proven prefix before the old link cap is retained.
+                legacy = load_snapshot(path)
+                del legacy["crawl"]["incomplete_link_sources"]
+                write_snapshot(path, legacy)
+                self.assertEqual(set(load_recovery(expanded).pages), {ROOT})
+
+    def test_legacy_recovery_uses_matching_complete_cache_for_uncertain_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = Config(ROOT, CrawlLimits(max_links=1), Path(directory))
+            first = session(config)
+            first.get.side_effect = [
+                response("", '<a href="/a">A</a><a href="/b">B</a>', '"root"'),
+                response("a", "", '"a"'),
+            ]
+            sitemap = SitemapDiscovery((), 0, 0, 0, 0, (), None)
+            path = config.output_directory / "graph.json"
+            with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+                cache = PageCache(config)
+                partial = crawl_pages(first, page_cache=cache)
+                graph = partial.graph("first")
+                del graph["crawl"]["incomplete_link_sources"]
+                write_snapshot(path, graph)
+                cache.save("first")
+                before = path.read_bytes()
+                with self.assertRaises(RecoveryError):
+                    load_recovery(config)
+                expanded = replace(config, limits=replace(config.limits, max_links=10))
+                recovery = load_recovery(expanded, page_cache=PageCache(expanded))
+                self.assertEqual(set(recovery.pages), {ROOT, ROOT + "a"})
+                self.assertEqual(recovery.get(ROOT).targets, (ROOT + "a", ROOT + "b"))
+                self.assertEqual(path.read_bytes(), before)
 
     def test_recovery_checks_current_robots_and_scope(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
