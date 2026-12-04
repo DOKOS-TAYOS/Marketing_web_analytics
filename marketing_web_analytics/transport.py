@@ -77,6 +77,10 @@ class RequestDenied(TransportError):
     """The caller's URL authorization check refused the request."""
 
 
+class RobotsUnavailable(RequestDenied):
+    """Authorization failed closed because an origin policy could not be loaded."""
+
+
 @dataclass(frozen=True)
 class Redirect:
     source: str

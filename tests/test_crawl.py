@@ -10,7 +10,7 @@ from marketing_web_analytics.discovery import SitemapDiscovery
 from marketing_web_analytics.network import NetworkPolicy
 from marketing_web_analytics.robots import parse_robots
 from marketing_web_analytics.scope import Scope
-from marketing_web_analytics.transport import CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, Response, TransportError
+from marketing_web_analytics.transport import CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, Response, RobotsUnavailable, TransportError
 
 
 ROOT = "https://example.com/"
@@ -79,6 +79,8 @@ class CrawlTests(unittest.TestCase):
         result = self.crawl(session)
         self.assertEqual(result.stop_reason, "page_budget")
         self.assertEqual(result.omitted_links, 1)
+        self.assertIn("omitted_links", result.incomplete_reasons)
+        self.assertFalse(result.complete)
         self.assertEqual(result.pending_urls, 1)
         session.get.assert_called_once()
 
@@ -125,6 +127,25 @@ class CrawlTests(unittest.TestCase):
         self.assertEqual(result.links, ())
         session.get.assert_called_once()
 
+    def test_non_seed_policy_denial_does_not_make_exhausted_crawl_incomplete(self) -> None:
+        session = self.session()
+        session.get.side_effect = [html("", '<a href="/denied">D</a>'), RequestDenied("test")]
+        result = self.crawl(session)
+        self.assertTrue(result.complete)
+        self.assertEqual(result.robots_denied_acquisitions, 1)
+        self.assertEqual(result.technical_failed_acquisitions, 0)
+        self.assertEqual(result.graph("fixture")["crawl"]["failed_acquisitions"], 1)
+        self.assertEqual(result.incomplete_reasons, ())
+
+    def test_unavailable_policy_remains_technical_failure(self) -> None:
+        session = self.session()
+        session.get.side_effect = [html("", '<a href="/denied">D</a>'), RobotsUnavailable("test")]
+        result = self.crawl(session)
+        self.assertFalse(result.complete)
+        self.assertEqual(result.acquisitions[-1].error, "robots_unavailable")
+        self.assertEqual(result.technical_failed_acquisitions, 1)
+        self.assertIn("technical_failed_acquisitions", result.incomplete_reasons)
+
     def test_partial_redirect_survives_denial(self) -> None:
         session = self.session()
 
@@ -139,6 +160,8 @@ class CrawlTests(unittest.TestCase):
         self.assertEqual(result.acquisitions[0].redirects[0].target, ROOT + "private")
         graph = result.graph("fixture")
         self.assertEqual(graph["crawl"]["failed_acquisitions"], 1)
+        self.assertFalse(result.complete)
+        self.assertIn("seed_denied", result.incomplete_reasons)
         self.assertEqual(graph["crawl"]["http_observed_urls"], 1)
         self.assertEqual(graph["edges"], [])
 

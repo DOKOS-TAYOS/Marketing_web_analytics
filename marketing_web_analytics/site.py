@@ -6,7 +6,9 @@ from urllib.parse import urlsplit
 
 from .config import Config
 from .robots import RobotsError, RobotsPolicy, load_robots
-from .transport import HttpTransport, Redirect, Response, RequestDenied, ServerThrottled
+from .transport import (
+    HttpTransport, Redirect, RequestDenied, Response, RobotsUnavailable, ServerThrottled,
+)
 
 
 def _origin(url: str) -> str:
@@ -57,17 +59,21 @@ class SiteSession:
 
     def _authorize(self, url: str) -> bool:
         self.transport.check_deadline()
-        if not self.may_fetch(url):
+        if not self.in_scope(url):
             return False
         origin = _origin(url)
+        if origin in self._unavailable:
+            raise RobotsUnavailable("Origin robots policy unavailable")
+        if not self.may_fetch(url):
+            return False
         if origin not in self._policies:
             try:
                 policy = load_robots(self.transport, url)
-            except RobotsError:
+            except RobotsError as exc:
                 self._unavailable.add(origin)
                 if self.transport.server_throttled:
-                    raise ServerThrottled("Robots acquisition was throttled")
-                return False
+                    raise ServerThrottled("Robots acquisition was throttled") from exc
+                raise RobotsUnavailable("Origin robots policy unavailable") from exc
             self._policies[origin] = policy
             if policy.crawl_delay is not None:
                 # The shared pacing can only grow, including across origins.

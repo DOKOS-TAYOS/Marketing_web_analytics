@@ -16,7 +16,7 @@ from .recovery import Recovery
 from .scope import Scope
 from .transport import (
     CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, ResponseBudgetExceeded, SessionDeadlineExceeded,
-    AcquisitionFailure, AttemptDeadlineExceeded, Response, ResponseTooLarge, ServerThrottled, TransportError,
+    AcquisitionFailure, AttemptDeadlineExceeded, Response, ResponseTooLarge, RobotsUnavailable, ServerThrottled, TransportError,
 )
 
 
@@ -67,11 +67,38 @@ class CrawlResult:
     incomplete_link_sources: tuple[str, ...] = ()
 
     @property
+    def robots_denied_acquisitions(self) -> int:
+        return sum(item.error == "robots_denied" for item in self.acquisitions)
+
+    @property
+    def technical_failed_acquisitions(self) -> int:
+        return sum(item.error is not None and item.error != "robots_denied"
+                   for item in self.acquisitions)
+
+    @property
+    def incomplete_reasons(self) -> tuple[str, ...]:
+        reasons: list[str] = []
+        if self.stop_reason != "frontier_exhausted":
+            reasons.append(self.stop_reason)
+        for name, count in (
+            ("omitted_links", self.omitted_links),
+            ("omitted_urls", self.omitted_urls),
+            ("depth_limited_urls", self.depth_limited_urls),
+            ("sitemap_omitted", self.sitemap.omitted),
+            ("sitemap_errors", len(self.sitemap.errors)),
+            ("technical_failed_acquisitions", self.technical_failed_acquisitions),
+        ):
+            if count:
+                reasons.append(name)
+        # A crawl whose seed itself is denied does not establish a usable baseline.
+        if any(item.requested == self.seed and item.error == "robots_denied"
+               for item in self.acquisitions):
+            reasons.append("seed_denied")
+        return tuple(reasons)
+
+    @property
     def complete(self) -> bool:
-        incomplete = (self.omitted_links or self.omitted_urls or self.depth_limited_urls
-                      or self.sitemap.omitted or self.sitemap.errors
-                      or any(item.error for item in self.acquisitions))
-        return self.stop_reason == "frontier_exhausted" and not incomplete
+        return not self.incomplete_reasons
 
     def graph(self, crawl_id: str) -> dict:
         graph = build_graph(self.seed, crawl_id, self.pages, self.links,
@@ -95,6 +122,7 @@ class CrawlResult:
         graph["crawl"] = {
             "stop_reason": self.stop_reason,
             "complete": self.complete,
+            "incomplete_reasons": list(self.incomplete_reasons),
             "limits": asdict(self.limits) if self.limits is not None else None,
             "scope": asdict(self.scope) if self.scope is not None else None,
             "requests": self.requests,
@@ -113,6 +141,8 @@ class CrawlResult:
             "depth_limited_urls": self.depth_limited_urls,
             "http_observed_urls": sum(page.status is not None for page in self.pages),
             "failed_acquisitions": sum(item.error is not None for item in self.acquisitions),
+            "robots_denied_acquisitions": self.robots_denied_acquisitions,
+            "technical_failed_acquisitions": self.technical_failed_acquisitions,
             "sitemap": asdict(self.sitemap),
             "acquisitions": [asdict(item) for item in self.acquisitions],
         }
@@ -248,6 +278,7 @@ def crawl_pages(session: SiteSession, *,
                 error = stop
             else:
                 error = (
+                    "robots_unavailable" if isinstance(exc, RobotsUnavailable) else
                     "robots_denied" if isinstance(exc, RequestDenied) else
                     "network_policy_denied" if isinstance(exc, NetworkPolicyError) else
                     "response_too_large" if isinstance(exc, ResponseTooLarge) else

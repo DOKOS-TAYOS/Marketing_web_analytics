@@ -62,7 +62,7 @@ def _operational_config(config: Config) -> Config:
         "max_total_response_bytes": 8 * 1024**3,
         "max_redirects": 5, "max_duration_seconds": 21600,
         "max_sitemaps": 200, "max_sitemap_depth": 5,
-        "max_discovered_urls": 20000, "max_links": 100000,
+        "max_discovered_urls": 20000, "max_links": 500000,
         "timeout_seconds": 20,
     }
     bounded = replace(limits, **{name: min(getattr(limits, name), ceiling)
@@ -114,6 +114,15 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
     from collections import Counter
     for error, count in sorted(Counter(item.error for item in result.acquisitions if item.error).items()):
         _LOG.info("Acquisition errors: %s=%d", error, count)
+    _LOG.info("Crawl coverage: link occurrences=%d/%d; omitted_links=%d; omitted_urls=%d; "
+              "pending_urls=%d; blocked_urls=%d; depth_limited_urls=%d; "
+              "sitemap_omitted=%d; sitemap_errors=%d; robots_denied=%d; technical_failures=%d; "
+              "complete=%s; incomplete_reasons=%s",
+              len(result.links), config.limits.max_links, result.omitted_links, result.omitted_urls,
+              result.pending_urls, result.blocked_urls, result.depth_limited_urls,
+              result.sitemap.omitted, len(result.sitemap.errors), result.robots_denied_acquisitions,
+              result.technical_failed_acquisitions, result.complete,
+              ",".join(result.incomplete_reasons) or "none")
     if recover:
         _LOG.info("Recovery retained %d historical page observations; source=%s",
                   result.retained_pages, result.recovered_from)

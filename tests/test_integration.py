@@ -91,6 +91,28 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(result.acquisitions[0].error, "robots_denied")
         self.assertEqual(result.acquisitions[0].redirects[0].target, BLOG + "/secret")
 
+    def test_secondary_robots_unavailable_does_not_count_as_policy_exclusion(self) -> None:
+        seen: list[str] = []
+
+        def hop(_transport: HttpTransport, url: str, _types: frozenset[str],
+                _deadline: float) -> tuple:
+            seen.append(url)
+            return {
+                ROOT + "/robots.txt": (404, None, None, None, None),
+                ROOT + "/": (200, "text/html", "utf-8",
+                    b'<a href="https://blog.example.com/post">Blog</a>', None),
+                BLOG + "/robots.txt": (500, None, None, None, None),
+            }[url]
+
+        with patch.object(HttpTransport, "_run_hop", hop), patch(
+            "marketing_web_analytics.transport.sleep"
+        ):
+            result = crawl_pages(SiteSession(self.config(Path("data"))))
+        self.assertEqual(seen, [ROOT + "/robots.txt", ROOT + "/", BLOG + "/robots.txt"])
+        self.assertEqual(result.acquisitions[-1].error, "robots_unavailable")
+        self.assertFalse(result.complete)
+        self.assertEqual(result.technical_failed_acquisitions, 1)
+
     def test_cli_check_and_missing_authorization_do_not_fetch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.toml"
@@ -119,7 +141,7 @@ class IntegrationTests(unittest.TestCase):
             seen.append(url)
             self.assertEqual(transport.limits.max_pages, 5000)
             self.assertEqual(transport.limits.max_requests, 15000)
-            self.assertEqual(transport.limits.max_links, 100000)
+            self.assertEqual(transport.limits.max_links, 500000)
             self.assertEqual(transport.limits.max_discovered_urls, 20000)
             self.assertGreaterEqual(transport._delay, 1)
             if url == ROOT + "/robots.txt":

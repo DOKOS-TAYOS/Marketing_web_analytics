@@ -260,6 +260,8 @@ class IncrementalCrawlTests(unittest.TestCase):
                 result = crawl_pages(second, recovery=load_recovery(config))
             self.assertEqual(result.retained_pages, 0)
             self.assertEqual(result.acquisitions[0].error, "robots_denied")
+            self.assertFalse(result.complete)
+            self.assertIn("seed_denied", result.incomplete_reasons)
             second.get.assert_not_called()
             with self.assertRaises(ValueError):
                 load_recovery(Config(ROOT, config.limits, config.output_directory,
