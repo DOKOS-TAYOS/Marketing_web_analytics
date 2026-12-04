@@ -73,6 +73,25 @@ class AgentTests(unittest.TestCase):
         self.assertAlmostEqual(dict(regression["rows"])["r_squared"],1)
         self.assertEqual(dict(regression["rows"])["n"],3)
 
+    def test_graph_tools(self) -> None:
+        from marketing_web_analytics.ai.agent import Graph, Route, SearchPages, Tools
+        from marketing_web_analytics.ai.chat import ChatRequest
+        from marketing_web_analytics.ai.read_sql import ScopedSQL
+        req=ChatRequest(provider="llama_cpp",site_id="demo",start=self.start,end=self.end,
+                        question="Graph",advanced=True)
+        with ScopedSQL(self.dataset,self.start,self.end) as db:
+            tools=Tools(self.dataset,req,db)
+            pages=tools.run(SearchPages(tool="search_pages",term="products",limit=10))
+            self.assertEqual(pages["rows"][0][0],"https://example.com/products")
+            route=tools.run(Route(tool="route",start_url="https://example.com/",
+                                  end_url="https://example.com/guide"))
+            self.assertEqual(route["distance"],2)
+            self.assertEqual(route["rows"][-1],[2,"https://example.com/guide"])
+            neighborhood=tools.run(Graph(tool="graph",operation="neighborhood",
+                                         url="https://example.com/products",limit=10))
+            self.assertEqual(neighborhood["kind"],"diagram")
+            self.assertIn("https://example.com/guide",neighborhood["nodes"])
+
     def test_agent_tool_chain_and_consent(self) -> None:
         from fastapi.testclient import TestClient
         from marketing_web_analytics.ai.agent import AgentStep

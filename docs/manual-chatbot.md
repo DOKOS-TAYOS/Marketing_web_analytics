@@ -53,6 +53,8 @@ El orquestador solicita una decisión JSON validada por paso, compatible con los
 | calculate | Aritmética, potencias, raíz, logaritmo, exponencial y valor absoluto mediante AST restringido |
 | statistics | Descriptiva, Pearson, regresión lineal, media móvil y histograma |
 | graph | Resumen, ranking de grados, vecindario dirigido del último snapshot |
+| search_pages | Búsqueda literal de URL o título en el grafo |
+| route | Camino dirigido mínimo entre dos URL del último grafo, mediante BFS |
 | chart | Líneas, barras y dispersión con hasta cuatro series, derivadas de tablas reales |
 | finish | Bloques ordenados de Markdown y referencias a tablas, gráficas o diagramas |
 

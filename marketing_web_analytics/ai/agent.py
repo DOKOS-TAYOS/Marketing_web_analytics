@@ -1,6 +1,7 @@
 """Bounded provider-neutral tool loop, with deterministic results and typed UI blocks."""
 
 import ast
+from collections import deque
 import json
 import math
 import operator
@@ -71,6 +72,18 @@ class Graph(Args):
     limit: int
 
 
+class SearchPages(Args):
+    tool: Literal["search_pages"]
+    term: str
+    limit: int
+
+
+class Route(Args):
+    tool: Literal["route"]
+    start_url: str
+    end_url: str
+
+
 class Chart(Args):
     tool: Literal["chart"]
     source: str
@@ -96,7 +109,7 @@ class Finish(Args):
 
 
 class AgentStep(Args):
-    step: Metrics | SQL | Schema | Calculate | Statistics | Graph | Chart | Finish
+    step: Metrics | SQL | Schema | Calculate | Statistics | Graph | SearchPages | Route | Chart | Finish
 
 
 _INSTRUCTIONS = """You are an analytics assistant. Each response is one structured tool step.
@@ -114,7 +127,9 @@ regression (linear), moving_average (window 2..100), histogram (window bins 2..3
 statistics operates only on returned rows, not unseen rows; state that limitation.
 graph overview, degrees (highest combined in/out degree), neighborhood (real
 directed links around exact URL; limit 1..40). Graph is the latest snapshot,
-not historical Search Console. chart uses a previous table ref, columns x/y,
+not historical Search Console. search_pages finds URLs and titles by substring.
+route finds a shortest directed path between two exact URLs in the graph.
+chart uses a previous table ref, columns x/y,
 1..4 numeric y series, line/bar/scatter. Do not mix units on one axis. Sort data
 before plotting. Use finish with ordered Markdown and result references;
 references are r1, r2 etc. Use result blocks to show tables/charts/diagrams.
@@ -194,7 +209,11 @@ def _stats(step: Statistics, table: dict) -> dict:
     a = [float(v) for v in x if _numeric(v)]
     if not a:
         raise ValueError("No numeric observations")
-    meta = {"source": step.source, "input_rows": len(x), "source_truncated": table.get("has_next", False)}
+    meta = {"source": step.source, "input_rows": len(x),
+            "source_truncated": table.get("has_next", False) or table.get("source_truncated", False)}
+    for key in ("coverage", "requested_days"):
+        if key in table:
+            meta[key] = table[key]
     if step.operation == "describe":
         values = [len(a), len(x)-len(a), min(a), max(a), statistics.fmean(a),
                   statistics.median(a), statistics.stdev(a) if len(a)>1 else None]
@@ -283,12 +302,48 @@ class Tools:
                 raise ValueError("Chart has no finite observations")
             return {"kind":"chart","chart_type":step.kind,"title":step.title,"x_label":step.x,
                     "x":x,"series":[{"label":k,"values":v} for k,v in zip(step.y,ys)],
-                    "source":step.source,"has_next":source.get("has_next",False)}
+                    "source":step.source,"has_next":source.get("has_next",False) or source.get("source_truncated",False),
+                    **{k:source[k] for k in ("coverage","requested_days") if k in source}}
+        if isinstance(step, (SearchPages, Route, Graph)) and self.graph is None:
+            self.graph = graph_data(self.dataset)
+        if isinstance(step, SearchPages):
+            if not 1<=step.limit<=50 or not 1<=len(step.term.strip())<=200:
+                raise ValueError("Invalid page search")
+            assert self.graph is not None
+            term=step.term.casefold()
+            rows=[[n["url"],n.get("title"),n.get("status"),n.get("depth")]
+                  for n in self.graph["nodes"] if term in n["url"].casefold()
+                  or term in (n.get("title") or "").casefold()]
+            return _table(["page","title","status","depth"],rows[:step.limit],has_next=len(rows)>step.limit)
+        if isinstance(step, Route):
+            assert self.graph is not None
+            urls={n["url"]:n["id"] for n in self.graph["nodes"]}
+            if step.start_url not in urls or step.end_url not in urls:
+                raise ValueError("Unknown route URL")
+            start,end=urls[step.start_url],urls[step.end_url]
+            outgoing: dict[str,list[str]]={}
+            for e in self.graph["edges"]:
+                outgoing.setdefault(e["source"],[]).append(e["target"])
+            queue=deque([start]);parents: dict[str,str | None]={start:None}
+            while queue and end not in parents:
+                node=queue.popleft()
+                for target in outgoing.get(node,[]):
+                    if target not in parents:
+                        parents[target]=node;queue.append(target)
+            if end not in parents:
+                return _table(["status"],[["no directed path"]])
+            path=[end]
+            while parents[path[-1]] is not None:
+                path.append(parents[path[-1]])
+            path.reverse()
+            if len(path)>500:
+                raise ValueError("Route exceeds display limit")
+            by_id={v:k for k,v in urls.items()}
+            return _table(["step","page"],[[i,by_id[key]] for i,key in enumerate(path)],distance=len(path)-1)
         if isinstance(step, Graph):
             if not 1 <= step.limit <= 40:
                 raise ValueError("Invalid graph limit")
-            if self.graph is None:
-                self.graph = graph_data(self.dataset)
+            assert self.graph is not None
             nodes, edges = self.graph["nodes"], self.graph["edges"]
             if step.operation=="overview":
                 return _table(["statistic","value"],[["pages",len(nodes)],["links",len(edges)],
