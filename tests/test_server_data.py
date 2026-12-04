@@ -14,7 +14,7 @@ class ServerDataTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             db = Path(directory) / "analytics.sqlite"
             prop = "sc-domain:example.com"
-            first, second, third = (date(2026, 11, day) for day in (1, 2, 3))
+            first, third = (date(2026, 11, day) for day in (1, 3))
             page = "https://example.com/a"
             store_day(db, SearchDay(prop, first, (SearchRow(page, "term", 2, 10, 4),),
                                      1, "visible_exhausted"))
@@ -40,7 +40,6 @@ class ServerDataTests(unittest.TestCase):
                 aggregate(ds, third, first, "page")
             with self.assertRaises(ValueError):
                 aggregate(ds, first, third, "page; DROP TABLE observation")
-            self.assertNotEqual(second, third)
 
 
     def test_total_and_ordering(self):

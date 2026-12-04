@@ -67,7 +67,7 @@ def load_settings(path: Path) -> Settings:
     password = os.environ.get("MWA_OPERATOR_PASSWORD", "")
     if (not isinstance(username, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username)
             or password == "REPLACE_WITH_A_RANDOM_PASSWORD"
-            or not 24 <= len(password) <= 256 or not password.isascii()
+            or not 24 <= len(password) <= 256
             or any(ord(char) < 33 or ord(char) > 126 for char in password)):
         raise ValueError("Configure an operator name and a strong MWA_OPERATOR_PASSWORD")
     entries = config["datasets"]
@@ -90,9 +90,9 @@ def load_settings(path: Path) -> Settings:
         database = _path(root, entry["database"]) if "database" in entry else None
         prop = validate_property(entry["property"]) if database else None
         datasets.append(Dataset(identifier, label, graph, database, prop))
+    sources = {item.graph for item in datasets} | {item.database for item in datasets}
     ai = load_ai_config(config['ai'], path.resolve().parent) if 'ai' in config else None
     if ai is not None:
-        sources = {item.graph for item in datasets} | {item.database for item in datasets}
         for name in ('ai-usage.sqlite', 'ai-cache.sqlite', 'documents.sqlite', 'query-labels.sqlite', 'telemetry.sqlite'):
             if (ai.state_directory / name).resolve() in sources:
                 raise ValueError('AI state must not overwrite source datasets')
@@ -108,7 +108,6 @@ def load_settings(path: Path) -> Settings:
         analysis_state = (path.resolve().parent / section["state_directory"]).resolve(strict=True)
         if not taxonomy.is_file() or not analysis_state.is_dir():
             raise ValueError("Taxonomy and private intelligence state directory must exist")
-        sources = {item.graph for item in datasets} | {item.database for item in datasets}
         if any((analysis_state / name).resolve() in sources
                for name in ("analysis-jobs.sqlite", "manual-labels.sqlite", "telemetry.sqlite")):
             raise ValueError("Analysis state must not overwrite source datasets")
@@ -122,7 +121,6 @@ def load_settings(path: Path) -> Settings:
         telemetry_state = (path.resolve().parent / section["state_directory"]).resolve(strict=True)
         if not telemetry_state.is_dir():
             raise ValueError("Observability state directory must exist")
-        sources = {item.graph for item in datasets} | {item.database for item in datasets}
         if (telemetry_state / "telemetry.sqlite").resolve() in sources:
             raise ValueError("Telemetry state must not overwrite source datasets")
     return Settings(tuple(datasets), tuple(hosts), username, password, ai, taxonomy,

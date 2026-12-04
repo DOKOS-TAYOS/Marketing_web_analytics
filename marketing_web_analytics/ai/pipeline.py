@@ -82,11 +82,11 @@ class InferenceEngine:
                 error = "permission_or_configuration"
                 raise ValueError("Cloud inference requires explicit permission and budget configuration")
             route, encoded = self.provider.encode(self.model, request)
-            key = hashlib.sha256(json.dumps([
-                self.provider.kind, self.provider.base_url, self.revision, scope, route,
-                hashlib.sha256(encoded).hexdigest(),
-            ], ensure_ascii=False).encode("utf-8")).hexdigest()
             if self.cache is not None:
+                key = hashlib.sha256(json.dumps([
+                    self.provider.kind, self.provider.base_url, self.revision, scope, route,
+                    hashlib.sha256(encoded).hexdigest(),
+                ], ensure_ascii=False).encode("utf-8")).hexdigest()
                 cached = self.cache.get(key)
                 if cached is not None:
                     try:

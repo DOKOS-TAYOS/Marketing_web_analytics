@@ -5,6 +5,7 @@ import json
 from datetime import date
 from pathlib import Path
 
+from ..ai.config import private_database
 from ..server.settings import load_settings
 from .analysis import report
 from .taxonomy import load_taxonomy
@@ -28,14 +29,12 @@ def main() -> None:
     taxonomy = load_taxonomy(args.taxonomy)
     manual_loader = semantic_loader = None
     if settings.analysis_state is not None:
-        from ..ai.config import private_database
         from .review import ReviewStore
         reviews = ReviewStore(private_database(settings.analysis_state, "manual-labels.sqlite"))
         manual_loader = lambda terms: reviews.get(dataset.id, taxonomy, terms)
     if args.provider:
         if settings.ai is None:
             parser.error("AI configuration required to select stored labels")
-        from ..ai.config import private_database
         from ..ai.runtime import build_engines
         from .semantic import LabelStore, label_scope
         engine = build_engines(settings.ai).get(args.provider)

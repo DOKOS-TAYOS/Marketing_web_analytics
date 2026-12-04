@@ -22,19 +22,6 @@ def chat_router(engines: dict[str, InferenceEngine], authenticate: Callable,
     router = APIRouter(prefix="/api/v1", dependencies=[Depends(authenticate)])
     gate = gate if gate is not None else BoundedSemaphore(1)
 
-    @router.get("/ai/providers")
-    def providers() -> list[dict]:
-        return [{"provider": key, "model": engine.model} for key, engine in engines.items()]
-
-    @router.get("/ai/usage")
-    def usage() -> dict:
-        engine = engines.get("openai")
-        if engine is None or engine.ledger is None:
-            return {"openai": None}
-        return {"openai": {**engine.ledger.summary(),
-                           "monthly_limit_nanos": engine.monthly_limit,
-                           "per_call_limit_nanos": engine.per_call_limit}}
-
     def execute(chat: ChatRequest) -> dict:
         engine = engines.get(chat.provider)
         if engine is None:
