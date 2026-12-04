@@ -88,6 +88,8 @@ class CrawlProgress:
                  traceback: TracebackType | None) -> None:
         self._done.set()
         self._thread.join()
-        self.set_phase("interrupted" if isinstance(exc, KeyboardInterrupt) else
-                       "failed" if exc is not None else "finished")
+        if exc is not None:
+            self.set_phase("interrupted" if isinstance(exc, KeyboardInterrupt) else "failed")
+        elif self._phase != "cancelled":
+            self.set_phase("finished")
         self._emit(final=True)
