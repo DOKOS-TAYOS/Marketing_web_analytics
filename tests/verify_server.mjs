@@ -25,6 +25,15 @@ try{
  await send("Page.navigate",{url});
  await wait("typeof serverCurrent!=='undefined'&&serverCurrent!==null&&!serverBusy&&analytics!==null","server data not loaded");
  await check("$('nodes').querySelectorAll('circle').length===6","graph");
+ await check("activeAiProvider==='openai'&&$('chat-provider').value==='openai'&&!$('ai-provider-toggle').disabled","cloud preferred regardless of catalog ordering");
+ await evaluate("document.querySelector('[data-view=chat]').click();$('chat-question').value='Test';$('chat-question').dispatchEvent(new Event('input'))");
+ await check("$('chat-send').disabled&&!$('chat-cloud-label').hidden","cloud requires consent");
+ await evaluate("$('chat-cloud').checked=true;$('chat-cloud').dispatchEvent(new Event('change'));$('ai-provider-toggle').click()");
+ await check("activeAiProvider==='llama_cpp'&&$('chat-provider').value==='llama_cpp'&&$('intel-provider').value==='llama_cpp'&&!$('chat-cloud').checked&&$('chat-cloud-label').hidden","local selection resets consent");
+ await evaluate("$('ai-provider-toggle').click()");
+ await check("$('chat-send').disabled&&!$('chat-cloud').checked","switching back never grants cloud consent");
+ await evaluate("$('ai-provider-toggle').click()");
+
  await evaluate("document.querySelector('[data-view=terms]').click()");
  await check("$('term-table').textContent.includes('example product')","query ranking");
  await evaluate("$('term-table').querySelectorAll('th button')[1].click()");
@@ -71,6 +80,12 @@ try{
  await check("$('diag-events').querySelector('table')!==null&&!$('diagnostics-export').disabled","event table and export");
  await evaluate("$('diagnostics-toggle').click()");
  await check("$('diagnostics-panel').hidden","close diagnostics");
+ await evaluate("serverProfiles=[{provider:'llama_cpp',model:'synthetic-model'}];chooseAiProvider('llama_cpp')");
+ await check("$('ai-provider-toggle').disabled&&$('chat-provider').value==='llama_cpp'","single local");
+ await evaluate("serverProfiles=[{provider:'openai',model:'synthetic-cloud'}];chooseAiProvider('openai')");
+ await check("$('ai-provider-toggle').disabled&&$('chat-provider').value==='openai'","single cloud");
+ await evaluate("serverProfiles=[];chooseAiProvider('')");
+ await check("$('ai-provider-toggle').disabled&&!$('chat-provider').value&&$('chat-send').disabled","no configured AI");
  if(errors.length)throw Error(errors.join("; "));
  console.log("Server browser smoke passed");
 }finally{ws?.close();chrome.kill();}

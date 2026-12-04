@@ -7,7 +7,8 @@ param(
     [ValidateRange(1, 32)]
     [int]$Jobs = 4,
     [ValidatePattern('^[A-Za-z0-9._/-]+$')]
-    [string]$Ref = "c3e91d61a262592ee475a3f8fd4c48253a0e4432"
+    [string]$Ref = "c3e91d61a262592ee475a3f8fd4c48253a0e4432",
+    [switch]$NoNvidiaRepository
 )
 $ErrorActionPreference = "Stop"
 if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
@@ -21,7 +22,8 @@ $scriptPath = Join-Path $PSScriptRoot "install_llama_wsl.sh"
 $linuxPath = (& wsl.exe @wslArgs --exec wslpath -a -u $scriptPath)
 if ($LASTEXITCODE -ne 0 -or -not $linuxPath) { throw "Cannot resolve installer in WSL." }
 $linuxPath = ($linuxPath -join "").Trim()
-# Remove CR from a Windows checkout without writing into the Linux installation.
-& wsl.exe @wslArgs --exec bash -c 'set -e; script=$(mktemp); trap "rm -f -- \"$script\"" EXIT; tr -d "\r" < "$1" > "$script"; shift; bash "$script" "$@"' bash $linuxPath $Architecture "$Jobs" $Ref
+# Shell sources are checked out with LF by .gitattributes.
+$addRepo = if ($NoNvidiaRepository) { "no" } else { "yes" }
+& wsl.exe @wslArgs --exec bash $linuxPath $Architecture "$Jobs" $Ref $addRepo
 if ($LASTEXITCODE -ne 0) { throw "llama.cpp setup failed. Review the WSL output above." }
 Write-Host "Setup finished. Configure [ai.llama_cpp.launch] and start the application normally."

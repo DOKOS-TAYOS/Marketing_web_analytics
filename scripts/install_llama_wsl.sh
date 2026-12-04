@@ -5,6 +5,7 @@ set -euo pipefail
 arch="${1:-auto}"
 jobs="${2:-4}"
 ref="${3:-c3e91d61a262592ee475a3f8fd4c48253a0e4432}"
+add_repo="${4:-yes}"
 root="$HOME/.local/share/mwa"
 source_dir="$root/llama.cpp"
 build_dir="$source_dir/build-mwa"
@@ -32,7 +33,7 @@ case "$arch" in 89|120|'89;120') ;; *) die "Cannot detect an RTX 40/50 architect
 printf 'CUDA architectures: %s\n' "$arch"
 
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends git build-essential cmake python3 ca-certificates libssl-dev libcurl4-openssl-dev
+sudo apt-get install -y --no-install-recommends git build-essential cmake python3 ca-certificates curl libssl-dev libcurl4-openssl-dev
 
 find_nvcc() {
     local candidate
@@ -59,28 +60,60 @@ find_nvcc() {
     return 1
 }
 
-nvcc="$(find_nvcc || true)"
-if [[ -z "$nvcc" ]]; then
-    # Prefer an already configured NVIDIA Toolkit-only APT repository.
-    # Never install cuda, cuda-drivers, or Linux display-driver metapackages.
+choose_toolkit() {
+    local packages candidate version major minor driver_cuda
+    driver_cuda="$("$smi" | sed -nE 's/.*CUDA Version: ([0-9]+\.[0-9]+).*/\1/p' | head -n1)"
     packages="$(apt-cache pkgnames | grep -E '^cuda-toolkit-[0-9]+-[0-9]+$' | sort -Vr || true)"
-    package=""
     while IFS= read -r candidate; do
         [[ -n "$candidate" ]] || continue
         version="${candidate#cuda-toolkit-}"
         major="${version%-*}"; minor="${version#*-}"
-        if [[ "$arch" == *120* ]] && ((major < 12 || (major == 12 && minor < 8))); then continue; fi
-        if apt-cache policy "$candidate" | grep -Eq 'Candidate: [^ (]'; then package="$candidate"; break; fi
+        # Prefer modern compiler and do not select a toolkit newer than the
+        # version advertised by the Windows driver, when available.
+        if ((major < 12 || (major == 12 && minor < 8))); then continue; fi
+        if [[ -n "$driver_cuda" ]] && ! dpkg --compare-versions "$major.$minor" le "$driver_cuda"; then continue; fi
+        if apt-cache policy "$candidate" | grep -Eq 'Candidate: [^ (]'; then printf '%s\n' "$candidate"; return 0; fi
     done <<< "$packages"
-    if [[ -z "$package" && "$arch" != *120* ]]; then
-        package=nvidia-cuda-toolkit
+    return 1
+}
+install_toolkit() {
+    local package="$1" plan
+    plan="$(apt-get -s install --no-install-recommends "$package")" || die "Cannot resolve Toolkit dependencies."
+    if grep -Eq '^Inst (cuda-drivers|nvidia-driver|nvidia-dkms|linux-modules-nvidia|nvidia-kernel)' <<< "$plan"; then
+        die "APT proposes Linux GPU drivers. Use NVIDIA's WSL Toolkit-only installation instructions."
     fi
-    if [[ -n "$package" ]]; then
-        plan="$(apt-get -s install --no-install-recommends "$package")" || die "Cannot resolve Toolkit dependencies."
-        if grep -Eq '^Inst (cuda-drivers|nvidia-driver|nvidia-dkms|linux-modules-nvidia|nvidia-kernel)' <<< "$plan"; then
-            die "APT proposes Linux GPU drivers. Use NVIDIA's WSL Toolkit-only installation instructions."
+    sudo apt-get install -y --no-install-recommends "$package"
+}
+nvcc="$(find_nvcc || true)"
+if [[ -z "$nvcc" ]]; then
+    package="$(choose_toolkit || true)"
+    if [[ -z "$package" && "$add_repo" == yes ]]; then
+        # Explicit invocation of this installer permits adding the official
+        # Toolkit repository. No third-party source or Linux driver is added.
+        . /etc/os-release
+        case "$ID:$VERSION_ID:$(dpkg --print-architecture)" in
+            ubuntu:22.04:amd64) distro=ubuntu2204 ;;
+            ubuntu:24.04:amd64) distro=ubuntu2404 ;;
+            ubuntu:26.04:amd64) distro=ubuntu2604 ;;
+            debian:12:amd64) distro=debian12 ;;
+            debian:13:amd64) distro=debian13 ;;
+            *) distro="" ;;
+        esac
+        if [[ -n "$distro" ]]; then
+            printf 'Adding official NVIDIA Toolkit repository for %s.\n' "$distro"
+            keydir="$(mktemp -d)"
+            trap 'rm -rf -- "$keydir"' EXIT
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+                "https://developer.download.nvidia.com/compute/cuda/repos/$distro/x86_64/cuda-keyring_1.1-1_all.deb" \
+                -o "$keydir/cuda-keyring.deb"
+            sudo dpkg -i "$keydir/cuda-keyring.deb"
+            sudo apt-get update
+            package="$(choose_toolkit || true)"
         fi
-        sudo apt-get install -y --no-install-recommends "$package"
+    fi
+    if [[ -z "$package" && "$arch" != *120* ]]; then package=nvidia-cuda-toolkit; fi
+    if [[ -n "$package" ]]; then
+        install_toolkit "$package"
         nvcc="$(find_nvcc || true)"
     fi
 fi
