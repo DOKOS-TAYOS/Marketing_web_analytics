@@ -43,7 +43,7 @@ function setServerBusy(value){
 }
 function invalidateChat(){
  if(typeof syncIntelligence==="function"){ $("intel-cloud").checked=false; syncIntelligence(); }
- $("chat-cloud").checked=false;syncChat();
+ syncChat();
 }
 function ingestServerRecords(payload){
  const {property,start,end,days,coverage,records}=payload;
