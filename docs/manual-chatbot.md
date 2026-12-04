@@ -64,7 +64,7 @@ Las estadísticas trabajan sobre filas devueltas por la herramienta, no sobre fi
 
 SQL generado nunca se ejecuta en la fuente original. Al primer uso se copian exclusivamente las filas del ámbito autorizado a SQLite en memoria (hasta 100.000 filas y 16 MiB de texto), y se reutiliza esa copia en el mismo turno. Se rechazan ámbitos mayores, no se muestrean silenciosamente. El motor aplica query_only, autorizador de operaciones/columnas/funciones, límites de SQLite, plazo y progreso; no admite escrituras, ATTACH, PRAGMA, extensiones ni acceso a tablas internas. Se permiten SELECT y CTE no recursivas. La salida requiere alias únicos y hasta 500 filas/64 KiB. Para grandes intervalos usa metrics, que agrega en origen sin copiar filas. No existe aislamiento de proceso independiente para esta primera versión; el servicio sigue siendo de operador privado.
 
-Hasta siete inferencias por turno, con presupuesto acumulado limitado al presupuesto configurado por llamada, y plazo de admisión de 120 segundos entre pasos; cada llamada tiene timeout de hasta 30 segundos. Cada resultado para el modelo está limitado a 24 kB y el contexto de herramientas a 48 kB; la respuesta visual a 96 kB. Los resultados se mantienen en memoria y no se guardan en la caché de inferencia del servidor. Se conserva la contabilidad duradera. El historial del navegador sigue limitado a diez mensajes; los resultados intermedios no se reenvían en turnos posteriores. El modelo puede equivocarse al interpretar datos; consulta las tablas y los avisos. El filtro de identificadores cloud es conservador, no una garantía de anonimización.
+Hasta siete inferencias por turno, con presupuesto acumulado limitado al presupuesto configurado por llamada, y plazo cooperativo de 120 segundos (no cancelación estricta); cada llamada tiene timeout de hasta 30 segundos o el tiempo restante. Cada resultado para el modelo está limitado a 24 kB y el contexto total de datos a 48 kB; la respuesta visual a 96 kB. Los resultados se mantienen en memoria y no se guardan en la caché de inferencia del servidor. Se conserva la contabilidad duradera. El historial del navegador sigue limitado a diez mensajes; los resultados intermedios no se reenvían en turnos posteriores. El modelo puede equivocarse al interpretar datos; consulta las tablas y los avisos. El filtro de identificadores cloud es conservador, no una garantía de anonimización.
 
 ## Petición HTTP
 
@@ -92,7 +92,7 @@ GET /api/v1/sites/{site_id}/metrics directamente.
 
 El campo opcional `history` admite hasta cuatro objetos `{"question":"…","plan":null}` o un plan completo con el mismo esquema devuelto por la API. Se valida cada pregunta y filtro, se aplica el consentimiento de nube a todo el contexto y no se aceptan resultados anteriores arbitrarios. Los clientes existentes pueden omitirlo.
 
-Para el modo avanzado añade `"advanced":true` y, exclusivamente con consentimiento de transferencia de resultados a OpenAI, `"allow_cloud_results":true`. La respuesta avanzada incluye `blocks` (Markdown y resultados tipados), `tools` (traza sin argumentos) y consumo acumulado; no contiene un plan básico. Los clientes anteriores conservan el comportamiento actual.
+Para el modo avanzado añade `"advanced":true` y, exclusivamente con consentimiento de transferencia de resultados a OpenAI, `"allow_cloud_results":true`. La respuesta avanzada incluye `blocks` (Markdown y resultados tipados), `tools` (traza sin argumentos, con estado, duración, código de error e ID del agente), `agent_id`, `prompt_revision`, `termination` y consumo acumulado; no contiene un plan básico. Los clientes anteriores conservan el comportamiento actual.
 
 La respuesta básica incluye el plan validado, datos, advertencias, proveedor,
 modelo, estado de caché, tokens reportados y coste estimado. El campo data
@@ -108,7 +108,7 @@ con cero filas visibles no demuestra que nadie la haya buscado.
 
 GET /api/v1/ai/usage devuelve el presupuesto y consumo contabilizado de
 OpenAI. Un 429 puede indicar presupuesto agotado o una inferencia en curso;
-un 502 indica fallo del proveedor o respuesta inválida. No se repiten llamadas
+un 502 indica fallo del proveedor o respuesta inválida. No se repiten llamadas de transporte ni de rechazo
 automáticamente. Un 400 indica una petición o plan no admitido. Los errores
 del proveedor no se exponen al cliente.
 
@@ -117,3 +117,7 @@ del proveedor no se exponen al cliente.
 La API se ha comprobado con respuestas simuladas. La precisión lingüística,
 latencia, consumo y compatibilidad real de ambos proveedores se evaluarán
 con casos representativos y autorización explícita para las llamadas pagadas.
+
+### Diagnóstico y resultados parciales
+
+El modo avanzado rechaza llamadas idénticas repetidas y exige referencias a resultados existentes. Las respuestas sin ninguna evidencia se sustituyen por un mensaje determinista. Con llama.cpp se permiten hasta dos reparaciones de JSON, truncación o cierre inválido dentro de las siete llamadas totales. No se repiten llamadas de transporte ni se cambia de proveedor. Si se agotan límites o falla el proveedor local tras obtener datos, se muestran los resultados verificados parciales. `termination` distingue `completed`, `no_evidence`, `step_limit`, `context_limit`, `deadline`, `repair_limit` y `provider_error` cuando se devuelve una respuesta. `completed` acredita el formato y referencias, no la exactitud de todas las afirmaciones del Markdown. Consulta la traza de herramientas y filtra el ID del agente en [Diagnóstico](observabilidad.md). La evaluación del modelo real se describe en [evaluación de IA](evaluacion-ia.md).
