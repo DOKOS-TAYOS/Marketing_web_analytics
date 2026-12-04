@@ -20,8 +20,37 @@ let graph=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Ma
 let analystData=null;
 let visible=[],coords=new Map(),nodeElements=new Map(),edgeElements=[],focusId=null,view=[0,0,1000,800],homeView=[0,0,1000,800],drag=null,hovering=false,manualPositions=new Map(),suppressClick=null;
 function status(message,error=false){$("status").hidden=!message;$("status").textContent=message;$("status").dataset.error=String(error);}
-function info(){status("");const coverage=$("coverage-brief");coverage.hidden=!analytics;coverage.textContent=analytics?analytics.coverage.length+"/"+analytics.days+" días · "+analytics.capped+" limitados":"";coverage.title=analytics?analytics.unmatched+" URL sin correspondencia en el grafo":"";$("site").title=[graphName,dbName,graph?.crawl?.stop_reason,analytics?analytics.coverage.length+"/"+analytics.days+" días recogidos · "+analytics.capped+" limitados · "+analytics.unmatched+" URL sin correspondencia":""].filter(Boolean).join(" · ");}
+function info(){status("");const coverage=$("coverage-brief");coverage.hidden=!analytics;coverage.textContent=analytics?analytics.coverage.length+"/"+analytics.days+" d":"";coverage.title=analytics?analytics.coverage.length+"/"+analytics.days+" días recogidos · "+analytics.capped+" limitados · "+analytics.unmatched+" URL sin correspondencia en el grafo":"";coverage.classList.toggle("partial",!!analytics&&(analytics.capped>0||analytics.coverage.length<analytics.days));$("site").title=[graphName,dbName,graph?.crawl?.stop_reason,analytics?analytics.coverage.length+"/"+analytics.days+" días recogidos · "+analytics.capped+" limitados · "+analytics.unmatched+" URL sin correspondencia":""].filter(Boolean).join(" · ");}
 function validateURL(value){if(typeof value!=="string"||value.length>8192||!/^[\x21-\x7e]+$/.test(value)||value.includes("\\")||value.includes("#"))throw Error("URL inválida.");let u;try{u=new URL(value);}catch{throw Error("URL inválida.");}if(!["http:","https:"].includes(u.protocol)||u.username||u.password||u.port)throw Error("URL no admitida.");return u;}
+function safeWebURL(value){try{return validateURL(value).href;}catch{return null;}}
+function externalPageLink(url,caption=url){
+ const href=safeWebURL(url);if(!href)return text("span",caption??"—");
+ const a=text("a",caption,"external-page");a.href=href;a.target="_blank";a.rel="noopener noreferrer";a.referrerPolicy="no-referrer";a.title="Abrir en navegador: "+url;return a;
+}
+let redirectIndex=new Map();
+function buildRedirectIndex(g){
+ const index=new Map(),acquisitions=g.crawl?.acquisitions;
+ if(!Array.isArray(acquisitions)||acquisitions.length>100000)return index;
+ for(const acquisition of acquisitions){
+  if(!Array.isArray(acquisition?.redirects)||acquisition.redirects.length>20)continue;
+  for(const hop of acquisition.redirects){
+   if(!safeWebURL(hop?.source)||![301,302,303,307,308].includes(hop.status))continue;
+   const target=safeWebURL(hop.target)?hop.target:null;
+   if(!index.has(hop.source))index.set(hop.source,new Map());
+   index.get(hop.source).set(JSON.stringify([hop.status,target]),{status:hop.status,target});
+  }
+ }
+ return index;
+}
+function redirectHops(url){return [...(redirectIndex.get(url)?.values()||[])];}
+function redirectTargets(url){return [...new Set(redirectHops(url).map(h=>h.target).filter(Boolean))];}
+function redirectDetails(url){
+ const root=text("div",null,"redirect-details"),hops=redirectHops(url);
+ if(!hops.length)return root;
+ for(const hop of hops.slice(0,10)){const line=text("div",null,"redirect-line");line.append(text("span",hop.status+" → "),hop.target?externalPageLink(hop.target):text("span","Destino no disponible"));root.append(line);}
+ if(hops.length>10)root.append(text("small","+"+(hops.length-10)+" destinos registrados","muted"));
+ return root;
+}
 function validateGraph(g){
  if(!g||g.schema_version!==1||!Array.isArray(g.nodes)||!Array.isArray(g.edges)||!g.nodes.length||g.nodes.length>MAX_NODES||g.edges.length>MAX_EDGES)throw Error("Versión o tamaño del grafo no admitidos.");
  const seedHost=validateURL(g.site).hostname,hosts=g.allowed_hosts??[seedHost];
@@ -58,11 +87,11 @@ function filtered(){
  });
 }
 function action(caption,id){const b=text("button",caption,"neighbor");b.type="button";b.addEventListener("click",()=>choose(id,true));return b;}
-function facts(entries){const dl=text("dl",null,"facts");for(const [key,value] of entries){const d=text("div",null,"fact");d.append(text("dt",key),text("dd",value==null?"—":String(value)));dl.append(d);}return dl;}
+function facts(entries){const dl=text("dl",null,"facts");for(const [key,value] of entries){const d=text("div",null,"fact");const dd=text("dd");dd.append(value instanceof Node?value:document.createTextNode(value==null?"—":String(value)));d.append(text("dt",key),dd);dl.append(d);}return dl;}
 function metricGrid(items){const e=text("div",null,"metric-grid");for(const [k,v] of items){const d=text("div",null,"metric");d.append(text("span",k),text("strong",v));e.append(d);}return e;}
 function renderList(items=filtered()){
  offset=Math.min(offset,Math.max(0,Math.floor((items.length-1)/PAGE_SIZE)*PAGE_SIZE));const target=$("pages");target.replaceChildren();
- for(const n of items.slice(offset,offset+PAGE_SIZE)){const b=text("button",null,"page-item");b.type="button";b.dataset.id=n.id;b.title=n.url;b.setAttribute("aria-current",String(n.id===selected));b.append(text("strong",short(n)),text("span",n.status??"—","tag"+(bad(n)?" error":"")));if(n.title)b.append(text("small",n.title));const m=metrics.get(n.id);if(m)b.append(text("small",fmt(m.clicks)+" clics · "+fmt(m.impressions)+" impr."));b.addEventListener("click",()=>choose(n.id,false));b.addEventListener("pointerenter",()=>highlight(n.id));b.addEventListener("pointerleave",()=>highlight(selected));target.append(b);}
+ for(const n of items.slice(offset,offset+PAGE_SIZE)){const b=text("button",null,"page-item");b.type="button";b.dataset.id=n.id;b.title=n.url;b.setAttribute("aria-current",String(n.id===selected));b.append(text("strong",short(n)),text("span",n.status??"—","tag"+(bad(n)?" error":"")));if(n.title)b.append(text("small",n.title));const m=metrics.get(n.id);if(m)b.append(text("small",fmt(m.clicks)+" clics · "+fmt(m.impressions)+" impr."));b.addEventListener("click",()=>choose(n.id,false));b.addEventListener("pointerenter",()=>highlight(n.id));b.addEventListener("pointerleave",()=>highlight(selected));const item=text("div",null,"page-list-entry");const link=externalPageLink(n.url,"↗");link.classList.add("open-page-icon");link.setAttribute("aria-label","Abrir en navegador: "+n.url);item.append(b,link);target.append(item);}
  if(!items.length)target.append(text("p","No hay páginas coincidentes.","empty"));
  $("page-count").textContent=(items.length?offset+1:0)+"–"+Math.min(offset+PAGE_SIZE,items.length)+" de "+items.length;
  $("prev").disabled=offset===0;$("next").disabled=offset+PAGE_SIZE>=items.length;
@@ -77,13 +106,14 @@ function choose(id,reveal){
 function renderInspector(){
  const n=byId.get(selected),head=$("selected"),target=$("inspector");head.replaceChildren();target.replaceChildren();
  if(!n){head.append(text("p","Selecciona una página.","muted"));return;}
- head.append(text("div",label(n),"selection-title"),text("p",n.url,"selection-url"));
+ const urlLine=text("p",null,"selection-url");urlLine.append(externalPageLink(n.url));head.append(text("div",label(n),"selection-title"),urlLine);urlLine.append(historyPageButton(n.url));
  for(const b of document.querySelectorAll("[data-tab]"))b.setAttribute("aria-pressed",String(b.dataset.tab===tab));
  const m=metrics.get(n.id);
  if(tab==="detail"){
   target.append(metricGrid([["HTTP",n.status??"—"],["Profundidad",n.depth??"—"],["Entrantes",count(n)],["Salientes",outgoing.get(n.id).length]]));
   if(analytics)target.append(metricGrid([["Clics",fmt(m?.clicks)],["Impresiones",fmt(m?.impressions)],["CTR",ctr(m?.ctr)],["Posición",fmt(m?.position)]]));
-  target.append(facts([["Observación",n.observed?"Observada":"Solo descubierta"],["Título",n.title],["Descripción",n.description],["H1",n.h1?.join("\n")],["Canonical",n.canonical],["Robots",n.robots],["Error de adquisición",n.error]]));
+  target.append(facts([["Observación",n.observed?"Observada":"Solo descubierta"],["Título",n.title],["Descripción",n.description],["H1",n.h1?.join("\n")],["Canonical",n.canonical?externalPageLink(n.canonical):null],["Robots",n.robots],["Error de adquisición",n.error]]));
+  if(redirectHops(n.url).length||[301,302,303,307,308].includes(n.status)){target.append(text("h3","Redirecciones observadas"));if(redirectHops(n.url).length)target.append(redirectDetails(n.url));else target.append(text("p","El snapshot no contiene el destino de esta redirección.","muted"));}
  }else if(tab==="neighbors"){
   for(const [heading,edges,key] of [["Entrantes",incoming.get(n.id),"source"],["Salientes",outgoing.get(n.id),"target"]]){target.append(text("h3",heading+" · "+edges.length));for(const e of edges.slice(0,100))target.append(action(short(byId.get(e[key]))+" · "+e.count+" enlaces",e[key]));if(edges.length>100)target.append(text("p","Se muestran 100 de "+edges.length,"muted"));}
  }else if(tab==="analytics"){
@@ -150,7 +180,9 @@ function edgeGeometry(e){
  const x1=a.x+(cx-a.x)*a.r/da,y1=a.y+(cy-a.y)*a.r/da,x2=b.x+(cx-b.x)*(b.r+6*mapUnit)/db,y2=b.y+(cy-b.y)*(b.r+6*mapUnit)/db;
  return "M"+x1+" "+y1+" Q"+cx+" "+cy+" "+x2+" "+y2;
 }
-function updateMapCount(){const drawn=edgeElements.filter(([el])=>!!el.getAttribute("d")).length;$("graph-count").textContent=mapCountPrefix+drawn+"/"+mapCountTotal+" enlaces internos al mapa"+mapCountSuffix;}
+$("graph-count-help").addEventListener("click",()=>{const tip=$("graph-count-tip");tip.hidden=!tip.hidden;$("graph-count-help").setAttribute("aria-expanded",String(!tip.hidden));});
+$("graph-count-help").addEventListener("keydown",e=>{if(e.key==="Escape"){$("graph-count-tip").hidden=true;$("graph-count-help").setAttribute("aria-expanded","false");}});
+function updateMapCount(){const drawn=edgeElements.filter(([el])=>!!el.getAttribute("d")).length;const message=mapCountPrefix+drawn+"/"+mapCountTotal+" enlaces internos al mapa"+mapCountSuffix;$("graph-count").textContent=message;$("graph-count-help").title=message;$("graph-count-tip").textContent=message;}
 let mapCountPrefix="",mapCountTotal=0,mapCountSuffix="";
 function updateNodePosition(id,x,y){
  const p=coords.get(id);if(!p||!Number.isFinite(x)||!Number.isFinite(y))return;
@@ -293,7 +325,7 @@ function propertyDates(){const option=$("property").selectedOptions[0];if(!optio
 function controls(){const enabled=!!db&&!!graph;$("date-controls").hidden=!enabled;$("clear-db").disabled=!db;}
 async function loadGraph(file){
  const bytes=await fileBytes(file),g=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes)),checked=validateGraph(g);
- graph=g;byId=checked.ids;byURL=new Map(g.nodes.map(n=>[n.url,n.id]));incoming=checked.ins;outgoing=checked.outs;selected=checked.seed.id;graphName=file.name;offset=0;tab="detail";resetAnalytics();$("search").value="";$("state").value="all";$("site").textContent=g.site;$("n-observed").textContent=g.coverage.observed;$("n-nodes").textContent=g.nodes.length;$("n-edges").textContent=g.edges.length;$("n-errors").textContent=g.nodes.filter(bad).length;$("workspace").hidden=false;$("toolbar").hidden=false;$("welcome").hidden=true;controls();setDownloadFilter(false);setWpContentFilter(false);manualPositions=new Map();coords=new Map();nodeElements=new Map();edgeElements=[];geometryScale=0;view=[0,0,1000,800];setView();refresh();resetAnalysisGraph();info();if(db)apply();
+ graph=g;redirectIndex=buildRedirectIndex(g);byId=checked.ids;byURL=new Map(g.nodes.map(n=>[n.url,n.id]));incoming=checked.ins;outgoing=checked.outs;selected=checked.seed.id;graphName=file.name;offset=0;tab="detail";resetAnalytics();$("search").value="";$("state").value="all";$("site").replaceChildren(externalPageLink(g.site));$("n-observed").textContent=g.coverage.observed;$("n-nodes").textContent=g.nodes.length;$("n-edges").textContent=g.edges.length;$("n-errors").textContent=g.nodes.filter(bad).length;$("workspace").hidden=false;$("toolbar").hidden=false;$("welcome").hidden=true;controls();setDownloadFilter(false);setWpContentFilter(false);manualPositions=new Map();coords=new Map();nodeElements=new Map();edgeElements=[];geometryScale=0;view=[0,0,1000,800];setView();refresh();resetAnalysisGraph();info();if(db)apply();
 }
 async function loadDB(file){
  const bytes=await fileBytes(file,MAX_DB_FILE);if(new TextDecoder().decode(bytes.slice(0,16))!=="SQLite format 3\u0000")throw Error("No es un archivo SQLite.");
