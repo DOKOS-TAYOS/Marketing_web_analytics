@@ -44,6 +44,10 @@ async function run(width,height){
   await check("$('hover').hidden","hover dismissed");
   await evaluate(product+".dispatchEvent(new MouseEvent('click'))");
   await check("$('selected').textContent.includes('Products')","graph selection");
+  await check("$('selected').querySelector('a.external-page').href==='https://example.com/products'&&$('selected').querySelector('a.inspector-open').target==='_blank'","inspector external URL and action");
+  await check("!$('theme-toggle').closest('.file-actions')","theme independent of file controls");
+  await evaluate("$('theme-toggle').click()");await check("document.documentElement.dataset.theme==='dark'&&$('theme-toggle').getAttribute('aria-pressed')==='true'","dark theme");
+  await evaluate("$('theme-toggle').click()");await check("document.documentElement.dataset.theme==='light'","light theme");
   // Real pointer input through CDP, including coordinate conversion and capture.
   await evaluate("$('map').scrollIntoView({block:'center'});");
   const nodeScreen=await evaluate("(()=>{const n="+product+",r=n.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
@@ -61,9 +65,9 @@ async function run(width,height){
   const movedX=await evaluate(product+".getAttribute('cx')");
   await evaluate("$('size').value='uniform';$('size').dispatchEvent(new Event('change'))");
   await check(product+".getAttribute('cx')==="+JSON.stringify(movedX),"manual position survives size change");
-  await evaluate("$('node-color').value='status';$('node-color').dispatchEvent(new Event('change'))");
+  await evaluate("$('node-color-toggle').click()");
   await check("$('section-legend').hidden","status color mode");
-  await evaluate("$('node-color').value='section';$('node-color').dispatchEvent(new Event('change'))");
+  await evaluate("$('node-color-toggle').click()");
   await check("!$('section-legend').hidden&&"+product+".classList.contains('section-colored')","section color mode");
   await evaluate(product+".dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true}))");
   await check(product+".getAttribute('cx')!=="+JSON.stringify(movedX),"keyboard node movement");
@@ -86,7 +90,8 @@ async function run(width,height){
   await evaluate("$('zoom-slider').value=200;$('zoom-slider').dispatchEvent(new Event('input'))");
   await check("Math.abs(view[2]-homeView[2]/2)<.01","slider controls zoom");
   await evaluate("$('layout-mode').value='force';$('layout-mode').dispatchEvent(new Event('change'));$('layout-mode').value='clusters';$('layout-mode').dispatchEvent(new Event('change'))");
-  await check("$('graph-count').textContent.includes('comunidades')","community layout");
+  await check("$('graph-count').textContent.includes('comunidades de ruta')&&$('clusters').children.length===new Set(visible.map(sectionKey)).size","hierarchical layout groups");
+  await check("JSON.stringify([...clusterSeeds(visible).seeds])===JSON.stringify([...clusterSeeds([...visible].reverse()).seeds])","URL layout deterministic regardless of node ordering");
   await evaluate("$('hide-downloads').click()");
   await check("hideDownloads&&downloadURL('https://example.com/file.PDF?x=1')&&!downloadURL('https://example.com/news')","download toggle and URL classification");
   await evaluate("$('hide-downloads').click();$('fit').click()");
@@ -280,7 +285,7 @@ async function run(width,height){
   await check("csvText(['x'],[['=1+1']]).includes(\"'=1+1\")","formula text safe");
   if(width===1440){
    await evaluate("buildPrintReport()");
-   await check("$('print-report').querySelectorAll('svg').length>=4&&$('print-report').textContent.includes('Páginas con más clics')","visual report contents");
+   await check("$('print-report').querySelectorAll('svg').length>=4&&$('print-report').textContent.includes('Páginas con más clics')&&$('print-report').textContent.includes('Secciones principales')&&$('print-report').textContent.includes('Consultas compartidas')","expanded visual report contents");
    const pdf=await send("Page.printToPDF",{printBackground:true,preferCSSPageSize:true});
    const bytes=Buffer.from(pdf.data,"base64");if(bytes.subarray(0,5).toString()!=="%PDF-"||bytes.length<10000)throw Error("PDF export");
    await writeFile(join(screenshots,"analyst-report.pdf"),bytes);
