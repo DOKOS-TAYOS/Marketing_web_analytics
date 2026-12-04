@@ -159,6 +159,7 @@ function syncChat(){
  if(key!==chatScopeKey){chatEpoch++;chatScopeKey=key;chatPending=null;chatTurns=chatStoredTurns(key?chatMemory[key]?.turns:null);$("chat-cloud").checked=false;$("chat-question").value="";chatNotice("");drawChat();}
  $("chat-scope").textContent=chatAdapter.label();const cloud=$("chat-provider").value==="openai";
  $("chat-cloud-label").hidden=!cloud;$("chat-advanced-label").hidden=!chatIsServer;
+ $("chat-use-page").hidden=!chatIsServer;$("chat-use-page").disabled=chatBusy||!byId.get(selected);$("chat-character-count").textContent=$("chat-question").value.length+" / 1500";
  $("chat-cloud-text").textContent=$("chat-advanced").checked?"Autorizar pregunta, historial y resultados acotados a OpenAI":"Autorizar pregunta e historial a OpenAI";
  $("chat-send").disabled=chatBusy||!scope||!chatAdapter.ready()||!$("chat-provider").value||!chatQuestionOK($("chat-question").value)||(cloud&&!$("chat-cloud").checked);
  chatHistoryStatus();
@@ -179,10 +180,11 @@ function offlineChat(question,history){
 }
 let chatAdapter={scope:()=>graph?["offline",graph.site,graph.crawl_id,analytics?.property??null,analytics?.start??null,analytics?.end??null]:null,label:()=>graph?graph.site+" · "+(analytics?analytics.start+" / "+analytics.end:"Solo estructura"):"Carga un grafo.",ready:()=>!!graph,request:async(q,h)=>offlineChat(q,h),after:async()=>{}};
 if(!chatIsServer){const opt=text("option","Local · sin IA");opt.value="offline";$("chat-provider").replaceChildren(opt);$("chat-budget").textContent="Sin llamadas a modelos";$("chat-mode-note").textContent="Modo autónomo: consultas locales predefinidas, sin modelo de IA.";}
-const chatPrompts=["¿Cuáles son las consultas con más clics?","¿Qué páginas tienen más impresiones?","Muestra la evolución diaria","Resume la estructura del grafo"];
+const chatPrompts=["¿Cuáles son las consultas con más clics?","¿Qué páginas tienen más impresiones?","Muestra la evolución diaria","Resume la estructura del grafo",...(chatIsServer?["Compara el rendimiento con el periodo anterior"]:["Muestra una gráfica de la evolución diaria"])];
 for(const id of ["chat-starters","chat-more-starters"]){for(const prompt of chatPrompts){const b=text("button",prompt);b.type="button";b.addEventListener("click",()=>{$("chat-question").value=prompt;$("chat-question").focus();syncChat();});$(id).append(b);}}
 $("chat-advanced").addEventListener("change",()=>{$("chat-cloud").checked=false;syncChat();});
 $("chat-provider").addEventListener("change",()=>{$("chat-cloud").checked=false;syncChat();});$("chat-cloud").addEventListener("change",syncChat);$("chat-question").addEventListener("input",syncChat);
+$("chat-use-page").addEventListener("click",()=>{const t=$("chat-question"),url=byId.get(selected)?.url;if(!url)return;const insertion=(t.selectionStart>0&&!/\s/.test(t.value[t.selectionStart-1])?" ":"")+url;if(t.value.length-(t.selectionEnd-t.selectionStart)+insertion.length>t.maxLength){chatNotice("La URL no cabe en la pregunta. Acorta el texto e inténtalo de nuevo.");return;}t.setRangeText(insertion,t.selectionStart,t.selectionEnd,"end");chatNotice("");t.focus();syncChat();});
 $("chat-clear").addEventListener("click",()=>{chatEpoch++;chatTurns=[];chatPending=null;$("chat-question").value="";$("chat-cloud").checked=false;chatNotice("");persistChat();drawChat();syncChat();});
 $("chat-clear-all").addEventListener("click",()=>{$("chat-clear").click();chatMemory={};try{localStorage.removeItem(CHAT_STORE);}catch{}chatNotice("Historiales locales eliminados.");});
 $("chat-remember").addEventListener("change",()=>{chatRemember=$("chat-remember").checked;try{localStorage.setItem(CHAT_PREF,String(chatRemember));if(!chatRemember)localStorage.removeItem(CHAT_STORE);}catch{chatStorageOK=false;}persistChat();syncChat();});

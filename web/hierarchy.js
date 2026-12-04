@@ -5,7 +5,7 @@ function resetHierarchy(){hierarchyPrefix=[];hierarchyOffset=0;}
 function hierarchyParts(url){const u=new URL(url);return [u.host,...u.pathname.split("/").filter(Boolean)];}
 function hierarchyGroups(prefix){
  const groups=new Map(),assignment=new Map();let pages=0,internal=0;
- for(const n of graph.nodes){
+ for(const n of filtered()){
   const parts=hierarchyParts(n.url);
   if(prefix.some((part,i)=>parts[i]!==part))continue;
   const leaf=parts.length===prefix.length,next=leaf?n.url:parts[prefix.length],key=JSON.stringify([leaf,next]);
@@ -24,7 +24,7 @@ function hierarchyGroups(prefix){
  return {groups:[...groups.values()].sort((a,b)=>b.pages-a.pages||a.label.localeCompare(b.label)),links:[...links.values()],pages,internal};
 }
 function openHierarchyGroup(g){
- if(g.leaf){showAnalysis("explore");choose(g.id,true);return;}
+ if(g.leaf){selectVisualPage(g.id,true);return;}
  hierarchyPrefix=g.parts;hierarchyOffset=0;renderHierarchy();
 }
 function treeChildren(groups){
@@ -34,7 +34,7 @@ function treeChildren(groups){
   more.remove();
   for(const g of groups.slice(offset,offset+50)){
    const li=text("li");
-   if(g.leaf){li.append(pageLink(g.label));}
+   if(g.leaf){const page=rowButton(g.label,()=>selectVisualPage(g.id,true));page.title=g.label;page.dataset.pageId=g.id;page.setAttribute("aria-current",String(g.id===selected));li.append(page);}
    else{
     const branch=text("details"),caption=text("summary");caption.append(document.createTextNode(g.label+" "),text("small",fmt(g.pages)+" URL","muted"));branch.append(caption);
     branch.addEventListener("toggle",()=>{if(branch.open&&branch.children.length===1)branch.append(treeChildren(hierarchyGroups(g.parts).groups));});
@@ -62,7 +62,7 @@ function renderHierarchy(){
  const start=Math.min(hierarchyOffset,Math.max(0,Math.floor((groups.length-1)/HIERARCHY_PAGE)*HIERARCHY_PAGE));hierarchyOffset=start;
  $("hierarchy-count").textContent=(groups.length?start+1:0)+"–"+Math.min(start+HIERARCHY_PAGE,groups.length)+" de "+fmt(groups.length);
  $("hierarchy-prev").disabled=start===0;$("hierarchy-next").disabled=start+HIERARCHY_PAGE>=groups.length;
- table("hierarchy-table",["Grupo o página","URL","Observadas","Errores","Enlaces internos","Entrantes","Salientes"],groups.slice(start,start+HIERARCHY_PAGE).map(g=>[g.leaf?pageLink(g.label):rowButton(g.label,()=>openHierarchyGroup(g)),g.pages,g.observed,g.errors,g.internal,g.incoming,g.outgoing]));
+ table("hierarchy-table",["Grupo o página","URL","Observadas","Errores","Enlaces internos","Entrantes","Salientes"],groups.slice(start,start+HIERARCHY_PAGE).map(g=>[rowButton(g.label,()=>openHierarchyGroup(g)),g.pages,g.observed,g.errors,g.internal,g.incoming,g.outgoing]));
 }
 $("hierarchy-root").addEventListener("click",()=>{resetHierarchy();renderHierarchy();});
 $("hierarchy-up").addEventListener("click",()=>{hierarchyPrefix.pop();hierarchyOffset=0;renderHierarchy();});
@@ -88,16 +88,16 @@ function sitemapDetails(g){
 let sitemapTarget=null;
 function sitemapCard(g,color,initialGroups=null,rootCard=false){
  const node=text("li",null,"sitemap-node"),button=text("button",null,"sitemap-card");
- button.type="button";button.style.setProperty("--card-color",color);button.dataset.kind=g.leaf?"page":"branch";if(g.leaf&&g.id)button.dataset.pageId=g.id;
+ button.type="button";button.style.setProperty("--card-color",color);button.dataset.kind=g.leaf?"page":"branch";if(g.leaf&&g.id){button.dataset.pageId=g.id;button.setAttribute("aria-current",String(g.id===selected));}
  const label=text("strong",g.leaf?(byId.get(g.id)?.title||g.label):g.label,"sitemap-label");
  const metrics=g.metricPages?" · "+fmt(g.clicks)+" clics":"";
  const meta=text("small",fmt(g.pages)+" URL"+metrics,"sitemap-meta");
  button.append(label,meta);node.append(button);
  const detail=sitemapDetails(g);
- button.title=detail;button.setAttribute("aria-label",detail+(g.leaf?". Doble clic o Enter para abrir en Explorar.":". Expandir o contraer."));
+ button.title=detail;button.setAttribute("aria-label",detail+(g.leaf?". Seleccionar página.":". Expandir o contraer."));
  const show=()=>{$("sitemap-info").textContent=detail;};
  button.addEventListener("pointerenter",show);button.addEventListener("focus",show);
- if(g.leaf){button.addEventListener("click",show);button.addEventListener("dblclick",()=>openHierarchyGroup(g));button.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();openHierarchyGroup(g);}});return node;}
+ if(g.leaf){button.addEventListener("click",()=>{show();selectVisualPage(g.id,true,false);});return node;}
  button.setAttribute("aria-expanded","false");const sign=text("span","+","sitemap-sign");sign.setAttribute("aria-hidden","true");button.append(sign);
  function expand(){
   if(button.getAttribute("aria-expanded")==="true"){
@@ -118,7 +118,7 @@ function sitemapCard(g,color,initialGroups=null,rootCard=false){
   next.addEventListener("click",appendBatch);
   node.append(children);button.setAttribute("aria-expanded","true");sign.textContent="−";appendBatch();
  }
- button.addEventListener("click",()=>{show();expand();});button.addEventListener("dblclick",()=>{const exact=graph.nodes.filter(n=>{const parts=hierarchyParts(n.url);return !new URL(n.url).search&&parts.length===g.parts.length&&g.parts.every((part,i)=>part===parts[i]);});if(exact.length===1){showAnalysis("explore");choose(exact[0].id,true);}});
+ button.addEventListener("click",()=>{show();expand();});button.addEventListener("dblclick",()=>{const exact=filtered().filter(n=>{const parts=hierarchyParts(n.url);return !new URL(n.url).search&&parts.length===g.parts.length&&g.parts.every((part,i)=>part===parts[i]);});if(exact.length===1)selectVisualPage(exact[0].id,true);});
  if(sitemapTarget){const parts=hierarchyParts(sitemapTarget.url);if(g.parts.every((part,i)=>part===parts[i]))node.dataset.targetBranch="true";}
  return node;
 }
@@ -131,7 +131,7 @@ function renderVisualSitemap(data){
  list.append(sitemapCard(g,SITEMAP_COLORS[0],single?null:groups,true));root.append(list);
  root.querySelector(".sitemap-card").click();sitemapCount();
 }
-for(const [id,mode] of [["hierarchy-list-mode","list"],["hierarchy-visual-mode","visual"]])$(id).addEventListener("click",()=>{hierarchyMode=mode;renderHierarchy();});
+for(const [id,mode] of [["hierarchy-list-mode","list"],["hierarchy-visual-mode","visual"]])$(id).addEventListener("click",()=>setViewerMode(mode));
 $("sitemap-collapse").addEventListener("click",()=>{const root=$("sitemap-tree").querySelector(".sitemap-card");if(root?.getAttribute("aria-expanded")==="true")root.click();});
 function setSitemapScale(value){sitemapScale=Math.max(.45,Math.min(2.5,value));$("sitemap-tree").style.setProperty("--sitemap-scale",String(sitemapScale));$("sitemap-zoom").textContent=Math.round(100*sitemapScale)+"%";}
 $("sitemap-smaller").addEventListener("click",()=>setSitemapScale(sitemapScale-.1));
@@ -140,10 +140,10 @@ $("sitemap-reset-size").addEventListener("click",()=>setSitemapScale(1));
 function sitemapMatches(){
  const q=$("sitemap-search").value.trim().toLowerCase();if(!q||!graph)return [];
  const exact=byId.get(byURL.get($("sitemap-search").value.trim())),matches=[];if(exact&&hierarchyPrefix.every((part,i)=>hierarchyParts(exact.url)[i]===part))matches.push(exact);
- for(const n of graph.nodes){if(n!==exact&&(n.url+" "+(n.title||"")).toLowerCase().includes(q)&&hierarchyPrefix.every((part,i)=>hierarchyParts(n.url)[i]===part))matches.push(n);if(matches.length>=12)break;}return matches;
+ const allowed=filtered();if(exact&&!allowed.includes(exact))matches.length=0;for(const n of allowed){if(n!==exact&&(n.url+" "+(n.title||"")).toLowerCase().includes(q)&&hierarchyPrefix.every((part,i)=>hierarchyParts(n.url)[i]===part))matches.push(n);if(matches.length>=12)break;}return matches;
 }
 function locateSitemap(n){
- sitemapTarget=n;try{
+ choose(n.id,true);sitemapTarget=n;try{
   renderVisualSitemap(hierarchyGroups(hierarchyPrefix));
   let branch=$("sitemap-tree").querySelector(".sitemap-root > li");
   while(branch){
