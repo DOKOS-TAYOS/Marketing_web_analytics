@@ -24,6 +24,8 @@ El comando no necesita un proveedor de IA habilitado.
 
 ## Interpretación
 
+Las tablas de términos y oportunidades del servidor permiten ordenar las filas del informe por Longitud (número de palabras separadas por espacios en blanco). No altera la puntuación ni amplía la cobertura del informe.
+
 Se lee el intervalo y el inmediatamente anterior de igual duración en una
 misma transacción. Máximo 250 días por intervalo, 500.000 observaciones entre
 ambos y 50.000 términos distintos por periodo. Si se alcanza un límite se
