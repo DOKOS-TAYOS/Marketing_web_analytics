@@ -213,3 +213,15 @@ header #diagnostics-panel{order:10;flex:1 1 100%;min-width:0}
 @media(max-width:1250px){header:has(.server-site) .toolbar{flex:1 1 100%;justify-content:flex-start;flex-wrap:wrap}}
 @media(max-width:760px){header:has(.server-site) .toolbar{gap:6px}header:has(.server-site) #date-controls{flex-wrap:wrap;white-space:normal;max-width:100%}}
 header #diagnostics-panel{max-height:min(65dvh,700px);overflow:auto;overscroll-behavior:contain}
+
+/* Keep composition controls distinct from the explicit Cloud consent. */
+.chat-scroll:has(.chat-empty:not([hidden])){height:clamp(220px,32dvh,360px)}
+.chat-input-shell{border-radius:12px;padding:10px 12px}
+.chat-compose-actions{gap:6px;align-items:center}
+#chat-use-page{font-size:.76rem;min-height:28px;padding:4px 8px}
+#chat-character-count{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chat-compose-actions #chat-send{margin-left:2px;flex:none}
+.chat-consent{border-top:1px solid var(--line);margin-top:8px;padding:8px 2px 0;align-items:flex-start;line-height:1.4}
+.chat-consent input{margin-top:2px;flex:none}
+.chat-starters{max-width:780px}
+@media(max-width:760px){.chat-scroll:has(.chat-empty:not([hidden])){height:clamp(200px,28dvh,300px)}#chat-character-count{margin-left:0}.chat-compose-actions #chat-send{margin-left:auto}}

@@ -297,7 +297,7 @@ async function run(width,height){
   await check("selectedAudit([{kind:'http',url:'https://example.com/download/1'},{kind:'http',url:'https://example.com/wp-content/a.js'},{kind:'http',url:'https://example.com/gone'}]).length===1&&!hideDownloads&&!hideWpContent","audit content exclusions independent");
   await evaluate("$('audit-hide-downloads').click();$('audit-hide-wp-content').click()");
   for(const k of ["unreachable","no-incoming","deep","title","description","h1","ctr","all"])await change("audit-kind",k);
-  await show("chat");await check("!$('analysis-chat').hidden&&$('chat-provider').value==='offline'","offline chat view");
+  await show("chat");await check("!$('analysis-chat').hidden&&$('chat-provider').value==='offline'&&$('chat-use-page').hidden","offline chat view");
   await evaluate("$('chat-question').value='Consultas por clics';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
   await check("chatTurns.length===1&&$('chat-results').textContent.includes('example guide')","offline deterministic chat");
   await evaluate("$('chat-clear').click()");await check("!$('chat-empty').hidden&&chatTurns.length===0","offline new conversation");

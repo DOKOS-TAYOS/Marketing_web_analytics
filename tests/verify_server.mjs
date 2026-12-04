@@ -34,6 +34,8 @@ try{
  await evaluate("$('diagnostics-toggle').click()");
  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
  await check("activeAiProvider==='openai'&&$('chat-provider').value==='openai'&&!$('ai-provider-toggle').disabled","cloud preferred regardless of catalog ordering");
+ await evaluate("document.querySelector('[data-view=chat]').click();$('chat-question').value='Página: ';$('chat-question').setSelectionRange(8,8);$('chat-use-page').click()");
+ await check("$('chat-question').value==='Página: '+graph.site&&$('chat-character-count').textContent===$('chat-question').value.length+' / 1500'&&!$('chat-cloud').checked&&$('chat-send').disabled","insert selected page preserves cloud consent");
  await evaluate("document.querySelector('[data-view=chat]').click();$('chat-question').value='Test';$('chat-question').dispatchEvent(new Event('input'))");
  await check("$('chat-send').disabled&&!$('chat-cloud-label').hidden","cloud requires consent");
  await evaluate("$('chat-cloud').checked=true;$('chat-cloud').dispatchEvent(new Event('change'));$('ai-provider-toggle').click()");
