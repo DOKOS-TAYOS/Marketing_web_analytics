@@ -2,13 +2,16 @@
 
 import hashlib
 import json
+from time import monotonic
+from uuid import uuid4
 from dataclasses import dataclass
 from collections.abc import Callable
 
 from pydantic import BaseModel
 
+from ..telemetry import Telemetry
 from .cache import InferenceCache
-from .providers import StructuredProvider, StructuredRequest, Usage
+from .providers import ProviderError, StructuredProvider, StructuredRequest, Usage
 from .usage import BudgetExceeded, MAX_NANOS, Rates, UsageLedger
 
 
@@ -53,69 +56,106 @@ class InferenceEngine:
     rates: Rates | None = None
     monthly_limit: int = 0
     per_call_limit: int = 0
+    telemetry: Telemetry | None = None
 
     def run(self, request: StructuredRequest, *, scope: str,
             cloud_allowed: bool = False,
             validate: Callable[[BaseModel], None] | None = None,
             run_budget: RunBudget | None = None) -> InferenceResult:
-        cloud = self.provider.kind == "openai"
-        if cloud and (not cloud_allowed or self.ledger is None or self.rates is None):
-            raise ValueError("Cloud inference requires explicit permission and budget configuration")
-        # Use the exact serialized payload and explicit model revision. Scope
-        # must include any task-dependent data/taxonomy revision when applicable.
-        route, encoded = self.provider.encode(self.model, request)
-        key = hashlib.sha256(json.dumps([
-            self.provider.kind, self.provider.base_url, self.revision, scope, route,
-            hashlib.sha256(encoded).hexdigest(),
-        ], ensure_ascii=False).encode("utf-8")).hexdigest()
-        if self.cache is not None:
-            cached = self.cache.get(key)
-            if cached is not None:
-                try:
-                    value = request.schema.model_validate_json(cached, strict=True)
-                    if validate is not None:
-                        validate(value)
-                except ValueError:
-                    pass  # Never trust a stale or damaged cached response.
-                else:
-                    return InferenceResult(value, Usage(0, 0, 0), True, 0)
+        started = monotonic()
+        attempt = uuid4().hex
+        task = request.name if request.name in {"chat_plan", "query_labels", "label_batch", "query_label_batch"} else "other"
+        common = {"attempt_id": attempt, "provider": self.provider.kind,
+                  "model": self.model, "revision": self.revision, "task": task}
         reservation = None
         estimate = 0
-        if cloud:
-            assert self.ledger is not None and self.rates is not None
-            # Deliberately conservative approximation: one token per serialized
-            # UTF-8 byte plus protocol overhead, and the maximum output budget.
-            # Provider accounting may differ; settle actual counts when known.
-            estimate = self.rates.cost(len(encoded) + 2048, self.provider.max_output_tokens)
-            assert estimate is not None
-            estimate = max(1, estimate)
-            if run_budget is not None:
-                run_budget.check(estimate)
-            reservation = self.ledger.reserve(estimate, monthly_limit=self.monthly_limit,
-                                              per_call_limit=self.per_call_limit)
-            if run_budget is not None:
-                run_budget.hold(estimate)
+        called = False
+        usage = Usage(None, None)
+        cost = None
+        outcome = "error"
+        error = "internal"
+        http_status = None
+        cloud = self.provider.kind == "openai"
         try:
-            value, usage = self.provider.generate(self.model, request)
-            value = request.schema.model_validate(value.model_dump(), strict=True)
-        except Exception:
-            if reservation is not None:
-                assert self.ledger is not None
-                self.ledger.settle(reservation, None)
-            raise
-        cost = 0
-        if reservation is not None:
-            assert self.ledger is not None and self.rates is not None
+            if cloud and (not cloud_allowed or self.ledger is None or self.rates is None):
+                error = "permission_or_configuration"
+                raise ValueError("Cloud inference requires explicit permission and budget configuration")
+            route, encoded = self.provider.encode(self.model, request)
+            key = hashlib.sha256(json.dumps([
+                self.provider.kind, self.provider.base_url, self.revision, scope, route,
+                hashlib.sha256(encoded).hexdigest(),
+            ], ensure_ascii=False).encode("utf-8")).hexdigest()
+            if self.cache is not None:
+                cached = self.cache.get(key)
+                if cached is not None:
+                    try:
+                        value = request.schema.model_validate_json(cached, strict=True)
+                        if validate is not None:
+                            validate(value)
+                    except ValueError:
+                        pass
+                    else:
+                        outcome, error, usage, cost = "cache_hit", None, Usage(0, 0, 0), 0
+                        return InferenceResult(value, usage, True, cost)
+            if cloud:
+                assert self.ledger is not None and self.rates is not None
+                estimate = self.rates.cost(len(encoded) + 2048, self.provider.max_output_tokens)
+                assert estimate is not None
+                estimate = max(1, estimate)
+                if run_budget is not None:
+                    run_budget.check(estimate)
+                reservation = self.ledger.reserve(estimate, monthly_limit=self.monthly_limit,
+                                                  per_call_limit=self.per_call_limit)
+                if run_budget is not None:
+                    run_budget.hold(estimate)
+            if self.telemetry is not None:
+                self.telemetry.emit("ai_started", **common, reservation_id=reservation,
+                                    reserved_nanos=estimate, request_bytes=len(encoded),
+                                    input_rate=self.rates.input if self.rates else None,
+                                    output_rate=self.rates.output if self.rates else None,
+                                    cached_input_rate=self.rates.cached_input if self.rates else None)
+            called = True
             try:
-                cost = self.rates.cost(usage.input_tokens, usage.output_tokens,
-                                       usage.cached_input_tokens)
-            except ValueError:
-                cost = None
-            self.ledger.settle(reservation, cost)
-            if run_budget is not None:
-                run_budget.settle(estimate, cost)
-        if validate is not None:
-            validate(value)
-        if self.cache is not None:
-            self.cache.put(key, value.model_dump_json())
-        return InferenceResult(value, usage, False, cost)
+                value, usage = self.provider.generate(self.model, request)
+                value = request.schema.model_validate(value.model_dump(), strict=True)
+            except Exception:
+                if reservation is not None:
+                    assert self.ledger is not None
+                    self.ledger.settle(reservation, None)
+                raise
+            cost = 0
+            if reservation is not None:
+                assert self.ledger is not None and self.rates is not None
+                try:
+                    cost = self.rates.cost(usage.input_tokens, usage.output_tokens,
+                                           usage.cached_input_tokens)
+                except ValueError:
+                    cost = None
+                self.ledger.settle(reservation, cost)
+                if run_budget is not None:
+                    run_budget.settle(estimate, cost)
+            if validate is not None:
+                validate(value)
+            if self.cache is not None:
+                self.cache.put(key, value.model_dump_json())
+            outcome, error = "success", None
+            return InferenceResult(value, usage, False, cost)
+        except BudgetExceeded:
+            outcome, error = "budget_denied", "budget"
+            raise
+        except ProviderError as exc:
+            outcome, error, http_status = "provider_error", exc.code, exc.status
+            raise
+        except ValueError:
+            outcome = "validation_error"
+            if error == "internal":
+                error = "validation"
+            raise
+        finally:
+            if self.telemetry is not None:
+                self.telemetry.emit("ai_finished", **common, reservation_id=reservation,
+                                    reserved_nanos=estimate, provider_called=called,
+                                    outcome=outcome, error=error, http_status=http_status,
+                                    elapsed_ms=round((monotonic() - started) * 1000, 2),
+                                    input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
+                                    cached_input_tokens=usage.cached_input_tokens, cost_nanos=cost)

@@ -1,0 +1,156 @@
+"""Bounded, local operational events. Never store prompts or response bodies."""
+
+import json
+import logging
+import sqlite3
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
+from datetime import datetime, timezone
+from pathlib import Path
+from threading import Lock
+from typing import Iterator
+from uuid import uuid4
+
+MAX_EVENTS = 20_000
+REQUEST_ID: ContextVar[str | None] = ContextVar("mwa_request_id", default=None)
+JOB_ID: ContextVar[str | None] = ContextVar("mwa_job_id", default=None)
+_LOG = logging.getLogger("uvicorn.error")
+_FIELDS = {
+    "http": {"method", "route", "status", "elapsed_ms"},
+    "service": {"outcome"},
+    "job": {"outcome", "task", "elapsed_ms", "error", "done", "total"},
+    "ai_started": {"attempt_id", "provider", "model", "revision", "task", "reservation_id",
+                   "reserved_nanos", "input_rate", "output_rate", "cached_input_rate", "request_bytes"},
+    "ai_finished": {"attempt_id", "provider", "model", "revision", "task", "reservation_id",
+                    "outcome", "error", "elapsed_ms", "input_tokens", "output_tokens",
+                    "cached_input_tokens", "cost_nanos", "reserved_nanos", "provider_called",
+                    "http_status"},
+}
+
+
+@contextmanager
+def correlation(*, request_id: str | None = None,
+                job_id: str | None = None) -> Iterator[None]:
+    request_token = REQUEST_ID.set(request_id)
+    job_token = JOB_ID.set(job_id)
+    try:
+        yield
+    finally:
+        JOB_ID.reset(job_token)
+        REQUEST_ID.reset(request_token)
+
+
+class Telemetry:
+    def __init__(self, path: Path | None = None, *, max_events: int = MAX_EVENTS) -> None:
+        if not 1 <= max_events <= MAX_EVENTS:
+            raise ValueError("Invalid telemetry retention")
+        self.path = path
+        self.max_events = max_events
+        self.instance = uuid4().hex
+        self.lock = Lock()
+        self.failures = 0
+        self.memory: list[dict] = []
+        if path is not None:
+            with closing(self.connect()) as db, db:
+                db.execute("CREATE TABLE IF NOT EXISTS operational_event ("
+                           "seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)")
+
+    def connect(self) -> sqlite3.Connection:
+        if self.path is None:
+            raise ValueError("Persistent telemetry disabled")
+        db = sqlite3.connect(self.path, timeout=0.25)
+        db.execute("PRAGMA trusted_schema=OFF")
+        return db
+
+    def emit(self, kind: str, **fields: object) -> None:
+        """Best effort; telemetry must not affect the budget or operation."""
+        try:
+            if kind not in _FIELDS or not fields.keys() <= _FIELDS[kind]:
+                raise ValueError("Unsupported telemetry fields")
+            # Only explicit metadata supplied by trusted internal call sites.
+            if any(not isinstance(value, (str, int, float, bool, type(None)))
+                   or (isinstance(value, str) and len(value) > 256)
+                   for value in fields.values()):
+                raise ValueError("Invalid telemetry value")
+            event = {"timestamp": datetime.now(timezone.utc).isoformat(),
+                     "instance": self.instance, "event": kind,
+                     "request_id": REQUEST_ID.get(), "job_id": JOB_ID.get(), **fields}
+            raw = json.dumps(event, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+            _LOG.info("mwa_event %s", raw)
+            if self.path is None:
+                with self.lock:
+                    self.memory.append(event)
+                    if len(self.memory) > min(self.max_events, 1000):
+                        del self.memory[0]
+                return
+            with closing(self.connect()) as db, db:
+                cursor = db.execute("INSERT INTO operational_event(payload) VALUES(?)", (raw,))
+                db.execute("DELETE FROM operational_event WHERE seq<=?",
+                           (cursor.lastrowid - self.max_events,))
+        except (OSError, sqlite3.Error, ValueError, TypeError):
+            with self.lock:
+                self.failures += 1
+            _LOG.warning("mwa_telemetry_write_failed")
+
+    def recent(self, limit: int = 100) -> list[dict]:
+        if not 1 <= limit <= self.max_events:
+            raise ValueError("Invalid event limit")
+        if self.path is None:
+            with self.lock:
+                return list(reversed(self.memory[-limit:]))
+        with closing(self.connect()) as db:
+            rows = db.execute("SELECT payload FROM operational_event ORDER BY seq DESC LIMIT ?",
+                              (limit,)).fetchall()
+        return [json.loads(row[0]) for row in rows]
+
+    def summary(self) -> dict:
+        events = self.recent(self.max_events)
+        groups: dict[tuple, dict] = {}
+        started = set()
+        finished = set()
+        for event in events:
+            if event["event"] == "ai_started":
+                started.add(event["attempt_id"])
+            if event["event"] != "ai_finished":
+                continue
+            finished.add(event["attempt_id"])
+            key = (event["provider"], event["model"], event["revision"], event["task"])
+            if key not in groups and len(groups) >= 100:
+                key = ("other", "other", "other", "other")
+            row = groups.setdefault(key, {
+                "provider": key[0], "model": key[1], "revision": key[2], "task": key[3],
+                "requests": 0, "provider_calls": 0, "cache_hits": 0, "failures": 0,
+                "budget_denied": 0, "unknown_cost_calls": 0, "unknown_usage_calls": 0,
+                "input_tokens": 0, "output_tokens": 0, "cached_input_tokens": 0,
+                "known_cost_nanos": 0, "elapsed_ms": 0.0, "provider_elapsed_ms": 0.0,
+            })
+            row["requests"] += 1
+            called = bool(event.get("provider_called"))
+            row["provider_calls"] += int(called)
+            outcome = event["outcome"]
+            row["cache_hits"] += int(outcome == "cache_hit")
+            row["budget_denied"] += int(outcome == "budget_denied")
+            row["failures"] += int(outcome not in {"success", "cache_hit", "budget_denied"})
+            row["unknown_cost_calls"] += int(called and event.get("cost_nanos") is None)
+            row["unknown_usage_calls"] += int(called and
+                (event.get("input_tokens") is None or event.get("output_tokens") is None))
+            for field in ("input_tokens", "output_tokens", "cached_input_tokens"):
+                row[field] += event.get(field) or 0
+            row["known_cost_nanos"] += event.get("cost_nanos") or 0
+            row["elapsed_ms"] += event.get("elapsed_ms", 0)
+            if called:
+                row["provider_elapsed_ms"] += event.get("elapsed_ms", 0)
+        for row in groups.values():
+            row["mean_ms"] = round(row.pop("elapsed_ms") / row["requests"], 2)
+            elapsed = row.pop("provider_elapsed_ms")
+            row["mean_provider_operation_ms"] = (round(elapsed / row["provider_calls"], 2)
+                                                 if row["provider_calls"] else None)
+        with self.lock:
+            failures = self.failures
+        return {"persistent": self.path is not None, "retained_events": len(events),
+                "event_limit": self.max_events if self.path else min(self.max_events, 1000),
+                "oldest_timestamp": events[-1]["timestamp"] if events else None,
+                "newest_timestamp": events[0]["timestamp"] if events else None,
+                "write_failures_current_process": failures,
+                "unmatched_ai_starts_in_retained_window": len(started - finished),
+                "ai": list(groups.values()), "scope": "retained_events"}

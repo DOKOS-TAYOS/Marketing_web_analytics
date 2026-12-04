@@ -41,6 +41,11 @@ class Provider(Protocol):
 class ProviderError(RuntimeError):
     """Sanitized failure; do not log provider response bodies."""
 
+    def __init__(self, message: str, *, code: str = "provider", status: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
 
 def _tokens(value: object) -> int | None:
     return value if type(value) is int and value >= 0 else None
@@ -133,17 +138,17 @@ class StructuredProvider:
                     for chunk in response.iter_bytes():
                         raw.extend(chunk)
                         if len(raw) > MAX_RESPONSE_BYTES:
-                            raise ProviderError("Provider response exceeds size limit")
+                            raise ProviderError("Provider response exceeds size limit", code="response_limit")
             payload = json.loads(raw)
             usage = payload.get("usage") or {}
             if self.kind == "openai":
                 if payload.get("status") != "completed":
-                    raise ProviderError("Incomplete model response")
+                    raise ProviderError("Incomplete model response", code="incomplete")
                 parts = [part for item in payload.get("output", [])
                          if item.get("type") == "message"
                          for part in item.get("content", [])]
                 if not parts or any(part.get("type") != "output_text" for part in parts):
-                    raise ProviderError("Refused or unexpected model output")
+                    raise ProviderError("Refused or unexpected model output", code="refusal_or_format")
                 text = "".join(part["text"] for part in parts)
                 counts = Usage(_tokens(usage.get("input_tokens")),
                                _tokens(usage.get("output_tokens")),
@@ -151,12 +156,19 @@ class StructuredProvider:
             else:
                 choice = payload["choices"][0]
                 if choice.get("finish_reason") != "stop" or choice["message"].get("refusal"):
-                    raise ProviderError("Incomplete or refused model response")
+                    raise ProviderError("Incomplete or refused model response", code="incomplete_or_refused")
                 text = choice["message"]["content"]
                 counts = Usage(_tokens(usage.get("prompt_tokens")),
                                _tokens(usage.get("completion_tokens")))
             return request.schema.model_validate_json(text, strict=True), counts
         except ProviderError:
             raise
-        except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError, AttributeError):
-            raise ProviderError("Provider request or response validation failed") from None
+        except httpx.TimeoutException:
+            raise ProviderError("Provider timed out", code="timeout") from None
+        except httpx.HTTPStatusError as exc:
+            raise ProviderError("Provider HTTP error", code="http_status",
+                                status=exc.response.status_code) from None
+        except httpx.HTTPError:
+            raise ProviderError("Provider transport failed", code="transport") from None
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+            raise ProviderError("Provider response validation failed", code="invalid_response") from None
