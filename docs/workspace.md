@@ -141,7 +141,15 @@ Por cada sitio:
 - analytics.sqlite (o el nombre configurado), logs de GSC y crawler.
 
 El campo crawl.complete describe la finalización según contrato, no un
-censo del sitio; crawl.baseline_crawl_id y crawl.revalidated_pages
+censo del sitio. El agotamiento de la frontera con exclusiones legítimas
+por robots o alcance (excepto una semilla denegada) puede ser completo.
+No se permiten peticiones adicionales a URL denegadas. Si no se puede
+obtener o interpretar una política robots, el rastreo sigue fallando de
+forma segura y se considera incompleto. `failed_acquisitions` conserva
+el recuento de todas las adquisiciones con error; `robots_denied_acquisitions`
+y `technical_failed_acquisitions` lo desglosan. `incomplete_reasons` y el
+registro `Crawl coverage` explican las causas de incompletitud.
+Además, crawl.baseline_crawl_id y crawl.revalidated_pages
 identifican la reutilización. El ID real del snapshot se mantiene en el
 contenido aunque el alias se llame graph.json. Conserva los snapshots
 para comparar con compare-graphs. No interpretes ausencia en un rastreo
@@ -160,6 +168,13 @@ fixtures sintéticos, no datos corporativos ni peticiones de pago.
 Ajusta `max_total_response_bytes = 1073741824` (1 GiB) en el bloque
 `[crawler]` de tu configuración privada. El máximo operativo es 8 GiB,
 no cambia los límites de páginas, peticiones, robots ni del cuerpo individual.
+Si `omitted_links` es positivo por el presupuesto de enlaces, eleva
+`max_links = 500000` en `[crawler]` (o en `[sites.crawler]` si existe una
+configuración específica del sitio). El nuevo máximo operativo es 500.000;
+el piloto conserva su límite de 5.000. El presupuesto cuenta apariciones
+individuales, mientras que el JSON agrega los pares origen-destino y guarda
+la multiplicidad en `edges[].count`. El límite independiente de importación
+de 64 MiB del snapshot permanece vigente.
 Los errores se resumen por tipo: tamaño, timeout, DNS, TLS, conexión,
 protocolo HTTP, política de red y otros fallos. Si una representación no
 cabe en el presupuesto restante reducido, el rastreo se detiene con
