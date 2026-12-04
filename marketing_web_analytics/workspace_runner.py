@@ -9,6 +9,7 @@ from threading import Event
 from uuid import uuid4
 
 from .config import Config
+from .recovery import RecoveryError
 from .workspace import Workspace
 from .transport import CrawlCancelled, TransportError
 
@@ -86,17 +87,28 @@ def run_workspace(workspace: Workspace, args: argparse.Namespace,
                     codes.append(crawl(config, Event(), publish_current=True,
                                        reuse_previous=not args.full,
                                        recover=getattr(args, "recover", False)))
-                except (OSError, ValueError, sqlite3.Error, TransportError):
-                    # Keep diagnostics in the local per-attempt log, not in remote telemetry.
-                    _LOG.exception("Crawl failed; see traceback for the failing phase")
+                except CrawlCancelled:
+                    raise
+                except (OSError, ValueError, sqlite3.Error, TransportError) as exc:
+                    # Exceptions may contain private URL or path details. Send
+                    # the traceback only to the per-attempt file handler.
+                    record = _LOG.makeRecord(
+                        _LOG.name, logging.ERROR, __file__, 0,
+                        "Crawl failed; traceback follows", (),
+                        (type(exc), exc, exc.__traceback__),
+                    )
+                    handler.handle(record)
                     raise
                 finally:
                     logger.removeHandler(handler)
                     handler.close()
             except CrawlCancelled:
                 return 130
+            except RecoveryError as exc:
+                _LOG.error("Site %s recovery failed: %s", site.id, exc)
+                codes.append(2)
             except (OSError, ValueError, sqlite3.Error, TransportError) as exc:
-                _LOG.error("Site %s crawl failed (%s)", site.id, type(exc).__name__)
+                _LOG.error("Site %s crawl failed (%s); see latest local crawl log", site.id, type(exc).__name__)
                 codes.append(2)
         if 130 in codes:
             return 130

@@ -175,9 +175,16 @@ marketing-web-analytics crawl --site example --recover --confirm-authorized
 
 Se leen los robots y sitemaps actuales, se recorre la frontera con enlaces
 previos conservados y se adquieren las URL pendientes o fallidas alcanzables.
-Los redireccionamientos se vuelven a verificar. Se exige el mismo alcance y
-una extracción anterior sin enlaces/URL omitidos. Si no es posible recuperar,
-usa el comando normal. No se reutiliza una página ahora denegada por robots.
+Los redireccionamientos se vuelven a verificar. Se exige el mismo alcance.
+Si hubo enlaces omitidos, solo se conservan las extracciones completas por
+origen, identificadas por `crawl.incomplete_link_sources`. En snapshots
+anteriores sin esa información, se conserva únicamente el prefijo verificable
+antes del límite de enlaces o las extracciones completas del caché asociado.
+Las páginas con enlaces inciertos se vuelven a adquirir; si ninguna extracción
+completa se puede demostrar, se informa del bloqueo sin modificar el snapshot.
+No se reutiliza una página ahora denegada por robots. Los errores de recuperación
+indican la condición de bloqueo; el traceback completo queda en el último
+`crawl-*.log` local (puede contener rutas o URL privadas).
 Cada adquisición retenida tiene `retained_from` (ID de su observación anterior);
 `crawl.recovered_from` y `crawl.retained_pages` identifican la recuperación.
 El resultado mezcla observaciones de distintos momentos, no demuestra frescura

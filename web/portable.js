@@ -20,7 +20,7 @@ let graph=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Ma
 let analystData=null;
 let visible=[],coords=new Map(),nodeElements=new Map(),edgeElements=[],focusId=null,view=[0,0,1000,800],homeView=[0,0,1000,800],drag=null,hovering=false,manualPositions=new Map(),suppressClick=null;
 function status(message,error=false){$("status").hidden=!message;$("status").textContent=message;$("status").dataset.error=String(error);}
-function info(){status("");$("site").title=[graphName,dbName,graph?.crawl?.stop_reason,analytics?analytics.coverage.length+"/"+analytics.days+" días recogidos · "+analytics.capped+" limitados · "+analytics.unmatched+" URL sin correspondencia":""].filter(Boolean).join(" · ");}
+function info(){status("");const coverage=$("coverage-brief");coverage.hidden=!analytics;coverage.textContent=analytics?analytics.coverage.length+"/"+analytics.days+" días · "+analytics.capped+" limitados":"";coverage.title=analytics?analytics.unmatched+" URL sin correspondencia en el grafo":"";$("site").title=[graphName,dbName,graph?.crawl?.stop_reason,analytics?analytics.coverage.length+"/"+analytics.days+" días recogidos · "+analytics.capped+" limitados · "+analytics.unmatched+" URL sin correspondencia":""].filter(Boolean).join(" · ");}
 function validateURL(value){if(typeof value!=="string"||value.length>8192||!/^[\x21-\x7e]+$/.test(value)||value.includes("\\")||value.includes("#"))throw Error("URL inválida.");let u;try{u=new URL(value);}catch{throw Error("URL inválida.");}if(!["http:","https:"].includes(u.protocol)||u.username||u.password||u.port)throw Error("URL no admitida.");return u;}
 function validateGraph(g){
  if(!g||g.schema_version!==1||!Array.isArray(g.nodes)||!Array.isArray(g.edges)||!g.nodes.length||g.nodes.length>MAX_NODES||g.edges.length>MAX_EDGES)throw Error("Versión o tamaño del grafo no admitidos.");
@@ -232,7 +232,7 @@ function fitBounds(){
 function highlight(id){
  syncMapGeometry();focusId=id;const adjacent=new Set([id]);if(id&&incoming.has(id)){for(const e of incoming.get(id))adjacent.add(e.source);for(const e of outgoing.get(id))adjacent.add(e.target);}
  const active=coords.has(id);for(const [key,el] of nodeElements){el.classList.toggle("selected",key===selected);el.classList.toggle("neighbor",active&&key!==id&&adjacent.has(key));el.classList.toggle("dim",!routeMap&&active&&!adjacent.has(key));el.classList.toggle("hover-dim",hovering&&active&&!adjacent.has(key));}
- for(const [el,e] of edgeElements){const on=routeMap!==null||active&&(e.source===id||e.target===id);el.classList.toggle("dense",!routeMap&&visible.length>70);el.classList.toggle("active",on);el.classList.toggle("dim",active&&!on);el.classList.toggle("hover-dim",hovering&&active&&!on);el.setAttribute("marker-end",on?(visible.length>70&&!hovering&&!routeMap?"none":"url(#arrow-active)"):(visible.length>70?"none":"url(#arrow)"));}
+ for(const [el,e] of edgeElements){const on=routeMap!==null||active&&(e.source===id||e.target===id);el.classList.toggle("dense",!routeMap&&visible.length>70);el.classList.toggle("hover-active",hovering&&on);el.classList.toggle("active",on);el.classList.toggle("dim",active&&!on);el.classList.toggle("hover-dim",hovering&&active&&!on);el.setAttribute("marker-end",on?(visible.length>70&&!hovering&&!routeMap?"none":"url(#arrow-active)"):(visible.length>70?"none":"url(#arrow)"));}
  $("labels").replaceChildren();const names=[id,...visible.filter(n=>n.id!==id&&(routeMap||visible.length<=18||adjacent.has(n.id))).sort((a,b)=>count(b)-count(a)).slice(0,visible.length<=18?18:9).map(n=>n.id)];
  const scale=mapScale()||1,font=Math.min(22,12/scale),boxes=[];
  for(const key of names){const p=coords.get(key);if(!p)continue;const name=label(byId.get(key)).slice(0,38),w=name.length*font*.57+4/scale,gap=5/scale;
@@ -288,7 +288,7 @@ function calculate(database,property,start,end){
  return {metrics:m,queries:q,analystData:{records,allPages,terms,termPages},analytics:{property,start,end,days,coverage,capped:coverage.filter(r=>r[1]==="row_cap").length,unmatched:unmatched.size}};
 }
 function apply(){if(!db||!graph)return;try{const a=calculate(db,$("property").value,$("start").value,$("end").value);({metrics,queries,analytics,analystData}=a);refresh();renderAnalysis();info();}catch(e){if(analytics){$("start").value=analytics.start;$("end").value=analytics.end;}status(e.message,true);}}
-function resetAnalytics(){metrics=new Map();queries=new Map();analytics=null;analystData=null;activeTerm=null;clearSeriesSelections();}
+function resetAnalytics(){$("coverage-brief").hidden=true;metrics=new Map();queries=new Map();analytics=null;analystData=null;activeTerm=null;clearSeriesSelections();}
 function propertyDates(){const option=$("property").selectedOptions[0];if(!option)return;$("end").value=option.dataset.end;const d=new Date(option.dataset.end+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-30);$("start").value=[option.dataset.start,d.toISOString().slice(0,10)].sort().pop();apply();}
 function controls(){const enabled=!!db&&!!graph;$("date-controls").hidden=!enabled;$("clear-db").disabled=!db;}
 async function loadGraph(file){
@@ -318,7 +318,9 @@ $("map").addEventListener("pointerdown",e=>{
  if(e.button!==0||drag)return;suppressClick=null;
  const node=e.target.closest("circle[data-id]"),p=mapPoint(e);
  if(!p)return;
- if(node){const id=node.dataset.id,c=coords.get(id);drag={id,pointer:e.pointerId,x:e.clientX,y:e.clientY,dx:c.x-p.x,dy:c.y-p.y,moved:false};}
+ let id=node?.dataset.id;
+ if(!id){let nearest=Infinity;for(const [key,c] of coords){const d=Math.hypot(c.x-p.x,c.y-p.y);if(d<=Math.max(c.r+3*mapUnit,12*mapUnit)&&d<nearest){nearest=d;id=key;}}}
+ if(id){const c=coords.get(id);drag={id,pointer:e.pointerId,x:e.clientX,y:e.clientY,dx:c.x-p.x,dy:c.y-p.y,moved:false};}
  else{const rect=$("map").getBoundingClientRect(),scale=Math.min(rect.width/view[2],rect.height/view[3]);if(!scale)return;drag={pointer:e.pointerId,x:e.clientX,y:e.clientY,v:[...view],scale,moved:false};}
  $("map").setPointerCapture(e.pointerId);
  e.preventDefault();

@@ -63,7 +63,7 @@ function pageRows(){
  const rows=graph.nodes.map(n=>({url:n.url,id:n.id,title:n.title,observed:n.observed,status:n.status,depth:n.depth,incoming:count(n),outgoing:outgoing.get(n.id).length,error:bad(n),...finalize(analystData?.allPages.get(n.url))}));
  if(analystData)for(const [url,m] of analystData.allPages)if(!byURL.has(url))rows.push({url,id:null,title:null,observed:null,status:null,depth:null,incoming:null,outgoing:null,error:false,...finalize(m)});
  const q=$("rank-search").value.toLowerCase(),state=$("rank-state").value,order=$("rank-sort").value,http=$("rank-http").value,term=$("rank-query-search").value.trim().toLowerCase();
- const termMatches=term?new Set((analystData?.records||[]).filter(r=>r[2].toLowerCase().includes(term)).map(r=>r[1])):null;
+ const termMatches=term?new Set():null;if(termMatches)for(const r of analystData?.records||[])if(r[2].toLowerCase().includes(term))termMatches.add(r[1]);
  return rows.filter(r=>(!termMatches||termMatches.has(r.url))&&(http==="all"||http==="none"&&r.status==null||r.status!=null&&http===Math.floor(r.status/100)+"xx"||http===String(r.status))&&(r.url+" "+(r.title||"")).toLowerCase().includes(q)&&(state==="all"||state==="matched"&&r.id||state==="unmatched"&&!r.id||state==="error"&&r.error)).sort((a,b)=>compareMetric(a,b,order,rankDirection??defaultAscending(order))||a.url.localeCompare(b.url));
 }
 function paginate(rows,offset,key){

@@ -64,6 +64,7 @@ class CrawlResult:
     baseline_crawl_id: str | None = None
     recovered_from: str | None = None
     retained_pages: int = 0
+    incomplete_link_sources: tuple[str, ...] = ()
 
     @property
     def complete(self) -> bool:
@@ -106,6 +107,7 @@ class CrawlResult:
             "rejected_links": self.rejected_links,
             "omitted_links": self.omitted_links,
             "omitted_urls": self.omitted_urls,
+            "incomplete_link_sources": list(self.incomplete_link_sources),
             "pending_urls": self.pending_urls,
             "blocked_urls": self.blocked_urls,
             "depth_limited_urls": self.depth_limited_urls,
@@ -156,6 +158,7 @@ def crawl_pages(session: SiteSession, *,
     rejected_links = omitted_links = omitted_urls = revalidated = retained_pages = 0
     blocked: set[str] = set()
     depth_limited: set[str] = set()
+    incomplete_link_sources: set[str] = set()
 
     def discover(url: str, depth: int) -> bool:
         nonlocal omitted_urls
@@ -314,6 +317,7 @@ def crawl_pages(session: SiteSession, *,
                 except (CrawlCancelled, SessionDeadlineExceeded) as exc:
                     stop = "cancelled" if isinstance(exc, CrawlCancelled) else "session_duration"
                     omitted_links += len(targets) - index
+                    incomplete_link_sources.add(final)
                     break
                 try:
                     target = policy.validate_url(target)
@@ -326,11 +330,13 @@ def crawl_pages(session: SiteSession, *,
                 # Preserve actual in-scope links even when robots blocks traversal.
                 if len(links) >= limits.max_links:
                     omitted_links += 1
+                    incomplete_link_sources.add(final)
                     continue
                 if discover(target, depth + 1):
                     links.append((final, target))
                 else:
                     omitted_links += 1
+                    incomplete_link_sources.add(final)
         if session.stopped and stop is None:
             stop = "server_throttling"
         refresh_sitemaps()
@@ -344,4 +350,5 @@ def crawl_pages(session: SiteSession, *,
                        len(blocked - pages.keys()), len(depth_limited - pages.keys()),
                        tuple(sorted(policy.allowed_hosts)), limits, session.scope, transport.body_bytes,
                        revalidated, page_cache.baseline if page_cache is not None else None,
-                       recovery.crawl_id if recovery is not None else None, retained_pages)
+                       recovery.crawl_id if recovery is not None else None, retained_pages,
+                       tuple(sorted(incomplete_link_sources)))

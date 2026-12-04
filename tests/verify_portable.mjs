@@ -151,6 +151,12 @@ async function run(width,height){
   await check("!$('hierarchy-map').hidden&&$('hierarchy-visual').hidden","return to outline");
   await check("document.querySelectorAll('.context-help').length>=8&&document.querySelector('.help-button').getAttribute('aria-describedby')!==null","contextual accessible help");
   await show("pages");
+  await change("rank-http","2xx");
+  await check("pageRows().length>0&&pageRows().every(r=>r.status>=200&&r.status<300)","HTTP class filter");
+  await change("rank-http","all");
+  await input("rank-query-search","example product");
+  await check("pageRows().length>0&&pageRows().every(r=>analystData.records.some(row=>row[1]===r.url&&row[2].includes('example product')))","page query filter");
+  await input("rank-query-search","");
   await check("!$('analysis-pages').hidden&&$('workspace').hidden","page ranking view");
   await check("$('rank-table').querySelector('tbody tr').textContent.includes('/guide')","ranked by clicks");
   await evaluate("$('rank-table').querySelectorAll('th button')[5].click()");

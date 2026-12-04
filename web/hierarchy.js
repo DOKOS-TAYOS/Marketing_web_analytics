@@ -104,11 +104,11 @@ function sitemapCard(g,color,initialGroups=null,rootCard=false){
    node.querySelector(":scope > .sitemap-children")?.remove();button.setAttribute("aria-expanded","false");sign.textContent="+";sitemapCount();return;
   }
   let groups=initialGroups||hierarchyGroups(g.parts).groups;const children=text("ul",null,"sitemap-children");
-  if(sitemapTarget){const parts=hierarchyParts(sitemapTarget.url),index=groups.findIndex(child=>child.leaf?child.id===sitemapTarget.id:child.parts.every((part,i)=>part===parts[i]));if(index>0)groups=[groups[index],...groups.slice(0,index),...groups.slice(index+1)];}
+  let targetBranch=false;if(sitemapTarget){const parts=hierarchyParts(sitemapTarget.url),index=groups.findIndex(child=>child.leaf?child.id===sitemapTarget.id:child.parts.every((part,i)=>part===parts[i]));targetBranch=index>=0;if(index>0)groups=[groups[index],...groups.slice(0,index),...groups.slice(index+1)];}
   let offset=0;const more=text("li",null,"sitemap-more"),next=text("button");next.type="button";more.append(next);
   function appendBatch(){
    more.remove();
-   const remaining=SITEMAP_LIMIT-sitemapCount(),count=Math.min(SITEMAP_BATCH,Math.max(0,remaining),groups.length-offset);
+   const remaining=SITEMAP_LIMIT-sitemapCount(),count=Math.min(sitemapTarget&&targetBranch?1:SITEMAP_BATCH,Math.max(0,remaining),groups.length-offset);
    for(const [i,child] of groups.slice(offset,offset+count).entries())children.append(sitemapCard(child,rootCard?SITEMAP_COLORS[(offset+i+1)%SITEMAP_COLORS.length]:color));
    offset+=count;
    if(offset<groups.length){next.textContent="Mostrar "+Math.min(SITEMAP_BATCH,groups.length-offset)+" más · "+fmt(groups.length-offset)+" pendientes";next.title="Si se alcanza el límite de tarjetas, contrae otras ramas o entra en una sección desde la tabla.";children.append(more);}
@@ -118,7 +118,7 @@ function sitemapCard(g,color,initialGroups=null,rootCard=false){
   next.addEventListener("click",appendBatch);
   node.append(children);button.setAttribute("aria-expanded","true");sign.textContent="−";appendBatch();
  }
- button.addEventListener("click",()=>{show();expand();});button.addEventListener("dblclick",()=>{const exact=graph.nodes.find(n=>{const parts=hierarchyParts(n.url);return parts.length===g.parts.length&&g.parts.every((part,i)=>part===parts[i]);});if(exact){showAnalysis("explore");choose(exact.id,true);}});
+ button.addEventListener("click",()=>{show();expand();});button.addEventListener("dblclick",()=>{const exact=graph.nodes.filter(n=>{const parts=hierarchyParts(n.url);return !new URL(n.url).search&&parts.length===g.parts.length&&g.parts.every((part,i)=>part===parts[i]);});if(exact.length===1){showAnalysis("explore");choose(exact[0].id,true);}});
  if(sitemapTarget){const parts=hierarchyParts(sitemapTarget.url);if(g.parts.every((part,i)=>part===parts[i]))node.dataset.targetBranch="true";}
  return node;
 }
@@ -139,7 +139,8 @@ $("sitemap-larger").addEventListener("click",()=>setSitemapScale(sitemapScale+.1
 $("sitemap-reset-size").addEventListener("click",()=>setSitemapScale(1));
 function sitemapMatches(){
  const q=$("sitemap-search").value.trim().toLowerCase();if(!q||!graph)return [];
- return graph.nodes.filter(n=>hierarchyPrefix.every((part,i)=>hierarchyParts(n.url)[i]===part)&&(n.url+" "+(n.title||"")).toLowerCase().includes(q)).slice(0,12);
+ const exact=byId.get(byURL.get($("sitemap-search").value.trim())),matches=[];if(exact&&hierarchyPrefix.every((part,i)=>hierarchyParts(exact.url)[i]===part))matches.push(exact);
+ for(const n of graph.nodes){if(n!==exact&&(n.url+" "+(n.title||"")).toLowerCase().includes(q)&&hierarchyPrefix.every((part,i)=>hierarchyParts(n.url)[i]===part))matches.push(n);if(matches.length>=12)break;}return matches;
 }
 function locateSitemap(n){
  sitemapTarget=n;try{
