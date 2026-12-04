@@ -35,7 +35,8 @@ function table(target,headers,rows,empty="No hay resultados para esta selección
  const body=text("tbody");for(const row of ordered){const line=text("tr");for(const value of row){const cell=text("td");cell.append(value instanceof Node?value:document.createTextNode(String(value??"—")));line.append(cell);}body.append(line);}t.append(body);root.append(t);
 }
 function rowButton(value,fn){const b=text("button",value,"table-link");b.type="button";b.addEventListener("click",fn);return b;}
-function pageLink(url){const id=byURL.get(url);return id?rowButton(url,()=>{showAnalysis("explore");choose(id,true);}):url;}
+function pageLink(url){const root=text("span",null,"page-links"),id=byURL.get(url);root.append(externalPageLink(url));if(id){const b=rowButton("◎",()=>{showAnalysis("explore");choose(id,true);});b.classList.add("inspect-page-icon");b.title="Localizar en el mapa";b.setAttribute("aria-label","Localizar en el mapa: "+url);root.append(b);}return root;}
+function rankedPageLink(url){const root=text("div",null,"ranked-page-url");root.append(pageLink(url));if(redirectHops(url).length)root.append(redirectDetails(url));else if([301,302,303,307,308].includes(byId.get(byURL.get(url))?.status))root.append(text("small","Destino no registrado","muted"));return root;}
 function showAnalysis(name){
  if(!graph)return;analystView=name;$("workspace").hidden=name!=="explore";$("analysis").hidden=name==="explore";
  for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===name));
@@ -76,7 +77,7 @@ function renderPages(){
  const http=$("rank-http"),current=http.value;for(const option of [...http.options].filter(o=>o.dataset.code))option.remove();for(const code of [...new Set(graph.nodes.map(n=>n.status).filter(n=>n!=null))].sort((a,b)=>a-b)){const option=text("option",String(code));option.value=String(code);option.dataset.code="1";http.append(option);}http.value=[...http.options].some(o=>o.value===current)?current:"all";
  const rows=pageRows(),[start,slice]=paginate(rows,rankOffset,"rank");rankOffset=start;
  summary("rank-summary",[["URL del filtro",fmt(rows.length)],["Con filas Google",fmt(rows.filter(r=>r.clicks!=null).length)],["Fuera del grafo",fmt(rows.filter(r=>!r.id).length)]]);
- table("rank-table",["URL","HTTP","Prof.","Entrantes","Salientes","Clics","Impr.","CTR","Posición"],slice.map(r=>[pageLink(r.url),r.status,r.depth,r.incoming,r.outgoing,...metricCells(r)]));
+ table("rank-table",["URL","HTTP","Prof.","Entrantes","Salientes","Clics","Impr.","CTR","Posición"],slice.map(r=>[rankedPageLink(r.url),r.status,r.depth,r.incoming,r.outgoing,...metricCells(r)]));
 }
 function scopedRecords(){return analystData?(termScope.size?analystData.records.filter(r=>termScope.has(r[1])):analystData.records):[];}
 function scopedTerms(){
@@ -291,7 +292,7 @@ function csvText(headers,rows){return [headers,...rows].map(row=>row.map(csvCell
 function download(name,content,type){const blob=new Blob([content],{type});if(blob.size>64*1024*1024){status("La exportación supera 64 MiB.",true);return;}const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function tableExportData(kind){const context=[graph.site,graph.crawl_id,analytics?.property??null,analytics?.start??null,analytics?.end??null,analytics?.coverage.length??null,analytics?.days??null,analytics?.capped??null];
  let headers,rows;
- if(kind==="pages"){headers=["url","observed","http","depth","incoming","outgoing","clicks","impressions","ctr","position"];rows=pageRows().map(r=>[r.url,r.observed,r.status,r.depth,r.incoming,r.outgoing,...metricRaw(r)]);}
+ if(kind==="pages"){headers=["url","observed","http","depth","incoming","outgoing","clicks","impressions","ctr","position","observed_redirect_targets"];rows=pageRows().map(r=>[r.url,r.observed,r.status,r.depth,r.incoming,r.outgoing,...metricRaw(r),redirectTargets(r.url).join(" | ")||null]);}
  else if(kind==="terms"){headers=["query","query_word_count","selected_url_scope","pages_with_impressions","clicks","impressions","ctr","position"];rows=termRows().map(r=>[r.term,r.length,termScope.size?JSON.stringify([...termScope]):"all",r.pages,...metricRaw(r)]);}
  else if(kind==="history"){headers=["series","day","coverage","clicks","impressions","ctr","position"];rows=selectedHistory().flatMap(s=>s.rows.map(r=>[s.label,r.day,r.coverage,...metricRaw(r.metrics)]));}
  else{headers=["signal","url","evidence"];rows=selectedAudit().map(r=>[r.kind,r.url,r.evidence]);}

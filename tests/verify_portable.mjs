@@ -160,6 +160,10 @@ async function run(width,height){
   await check("pageRows().length>0&&pageRows().every(r=>analystData.records.some(row=>row[1]===r.url&&row[2].includes('example product')))","page query filter");
   await input("rank-query-search","");
   await check("!$('analysis-pages').hidden&&$('workspace').hidden","page ranking view");
+  await check("$('rank-table').querySelector('a.external-page').target==='_blank'&&$('rank-table').querySelector('a.external-page').rel.includes('noopener')&&externalPageLink('javascript:alert(1)').tagName==='SPAN'","safe external page links");
+  await evaluate("redirectIndex=buildRedirectIndex({crawl:{acquisitions:[{redirects:[{source:'https://example.com/products',target:'https://example.com/guide',status:301},{source:'https://example.com/guide',target:'javascript:alert(1)',status:302}]}]}});renderPages()");
+  await check("$('rank-table').textContent.includes('301 →')&&$('rank-table').querySelector('.redirect-line a').href==='https://example.com/guide'&&redirectTargets('https://example.com/guide').length===0&&tableExportData('pages').rows.some(r=>r.at(-1)==='https://example.com/guide')","observed redirect targets and export");
+  await evaluate("redirectIndex=buildRedirectIndex(graph);renderPages()");
   await check("$('rank-table').querySelector('tbody tr').textContent.includes('/guide')","ranked by clicks");
   await evaluate("$('rank-table').querySelectorAll('th button')[5].click()");
   await check("$('rank-table').querySelectorAll('th')[5].getAttribute('aria-sort')==='ascending'","rank header ascending");
