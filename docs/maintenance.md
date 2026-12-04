@@ -93,3 +93,16 @@ for strong-ETag revalidation tied to the published graph ID and scope. See the
 The advanced chat implementation is in `marketing_web_analytics/ai/agent.py` (bounded structured tool loop) and `ai/read_sql.py` (isolated SQL). `web/chat.js` renders typed results in both viewers. Run `python -m unittest discover -s tests -p test_agent.py -v` after installing the server and AI extras; synthetic API, SQL-denial and numerical contracts are covered, and `tests/verify_server.py` exercises the browser with mocked providers. See [chat manual](manual-chatbot.md#análisis-avanzado) for limits and privacy. No schema migration is required.
 
 Temporary compatibility constraint: FastAPI 0.165.1 failed the HTTP tests with opentelemetry-api 1.46.0 (logger signature mismatch); the previous green main used 1.45.3. The server extra constrains OpenTelemetry until the upstream compatibility issue is resolved. Re-evaluate the bound with the complete HTTP/browser matrix when upgrading dependencies.
+
+## Agent observability and local acceptance
+
+The advanced agent uses the existing telemetry store with request, agent and
+step correlation; the diagnostic panel renders model/prompt and tool
+aggregates. SQL errors are classified without exposing raw SQLite messages.
+The local JSON repair loop, duplicate guard and evidence checks are in
+`ai/agent.py`; the provider deadline is cooperative, not hard cancellation.
+Run `python -m unittest discover -s tests -p test_agent.py -v` and
+`python -m unittest discover -s tests -p test_telemetry.py -v` with the server
+and AI extras. See [advanced model evaluation](evaluacion-ia.md) for the
+explicit local-model acceptance suite and [diagnostics](observabilidad.md)
+for the correlation procedure. No new dependency or source-data migration.
