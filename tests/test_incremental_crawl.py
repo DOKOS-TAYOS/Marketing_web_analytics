@@ -137,8 +137,9 @@ class IncrementalCrawlTests(unittest.TestCase):
             self.assertEqual(result.retained_pages, 2)
             self.assertEqual([call.args[0] for call in second.get.call_args_list],
                              [ROOT + "failed", ROOT + "new"])
-            self.assertEqual([item.retained_from for item in result.acquisitions],
-                             ["first", "first", None, None])
+            self.assertEqual({item.requested: item.retained_from for item in result.acquisitions},
+                             {ROOT: "first", ROOT+"stable": "first",
+                              ROOT+"failed": None, ROOT+"new": None})
             graph = result.graph("second")
             self.assertEqual(graph["crawl"]["recovered_from"], "first")
             self.assertEqual(sorted(edge["count"] for edge in graph["edges"]), [1, 1, 1, 2])
