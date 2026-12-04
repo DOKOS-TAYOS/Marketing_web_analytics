@@ -165,6 +165,14 @@ async function run(width,height){
   await input("rank-search","");await change("rank-sort","clicks");
   await show("terms");await check("$('term-table').querySelectorAll('tbody tr').length===3","query ranking");
   const termWidths=await evaluate("Array.from($('term-table').querySelectorAll('th'),n=>n.getBoundingClientRect().width)");
+  await check("queryWordCount('')===0&&queryWordCount('  visión   artificial  ')===2&&queryWordCount('C++')===1","word count semantics");
+  await check("Array.from($('term-table').querySelectorAll('tbody tr')).every(tr=>Number(tr.cells[1].textContent)===queryWordCount(tr.cells[0].textContent))","query length column");
+  await evaluate("$('term-table').querySelectorAll('th button')[1].click()");
+  await check("$('term-table').querySelectorAll('th')[1].getAttribute('aria-sort')==='descending'&&termRows().every((r,i,rows)=>i===0||rows[i-1].length>=r.length)","query length descending");
+  await evaluate("$('term-table').querySelectorAll('th button')[1].click()");
+  await check("$('term-table').querySelectorAll('th')[1].getAttribute('aria-sort')==='ascending'&&termRows().every((r,i,rows)=>i===0||rows[i-1].length<=r.length)","query length ascending");
+  await check("tableExportData('terms').headers[1]==='query_word_count'&&tableExportData('terms').rows.every(r=>r[1]===queryWordCount(r[0]))","numeric query length export");
+  await change("term-sort","impressions");
   await input("term-page-input","products");
   await check("!$('top-page-scope').hidden&&$('page-suggestions').textContent.includes('/products')","top page suggestions");
   await evaluate("$('page-suggestions').querySelector('button').click()");

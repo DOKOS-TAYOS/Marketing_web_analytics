@@ -8,6 +8,13 @@ const safeText=x=>x==null||typeof x==="string";
 const dateOK=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+"T00:00:00Z"))&&new Date(x+"T00:00:00Z").toISOString().slice(0,10)===x;
 const fmt=x=>x==null?"—":Number(x).toLocaleString("es-ES",{maximumFractionDigits:2});
 const ctr=x=>x==null?"—":(x*100).toLocaleString("es-ES",{maximumFractionDigits:2})+"%";
+// Count whitespace-separated words without altering the original query.
+function queryWordCount(query){return query.match(/\S+/gu)?.length??0;}
+function queryLengthHeader(th,ascending,onSort){
+ th.scope="col";th.setAttribute("aria-sort",ascending===null?"none":ascending?"ascending":"descending");
+ const button=text("button","Longitud"+(ascending===null?"":ascending?" ↑":" ↓"),"sort-header");
+ button.type="button";button.title="Número de palabras de la consulta";button.addEventListener("click",()=>onSort(ascending===null?false:!ascending));th.replaceChildren(button);
+}
 const MAX_FILE=64*1024*1024,MAX_DB_FILE=256*1024*1024,MAX_NODES=100000,MAX_EDGES=500000,MAX_ROWS=500000,MAX_ROW_TEXT=64*1024*1024,MAP_LIMIT=220,MAP_EDGES=2500,PAGE_SIZE=60;
 let graph=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Map(),selected=null,offset=0,tab="detail",metrics=new Map(),queries=new Map(),analytics=null,db=null,SQL=null,graphName="",dbName="",loading=false;
 let analystData=null;
@@ -83,8 +90,16 @@ function renderInspector(){
   if(!m){target.append(text("p","Sin filas devueltas para esta URL. No equivale a cero.","empty"));return;}
   target.append(metricGrid([["Clics",fmt(m.clicks)],["Impresiones",fmt(m.impressions)],["CTR",ctr(m.ctr)],["Posición",fmt(m.position)]]));
   target.append(text("h3","Consultas de la página"));
-  const table=text("table",null,"small-table"),headRow=text("tr");for(const h of ["Consulta","Clics","Impr."])headRow.append(text("th",h));const th=text("thead");th.append(headRow);table.append(th);const body=text("tbody");const rows=[...(queries.get(n.id)||new Map())].sort((a,b)=>b[1].impressions-a[1].impressions);
-  for(const [q,v] of rows.slice(0,50)){const tr=text("tr");for(const cell of [q,fmt(v.clicks),fmt(v.impressions)])tr.append(text("td",cell));body.append(tr);}table.append(body);target.append(table,text("p",Math.min(rows.length,50)+"/"+rows.length+" consultas visibles","muted"));
+  const table=text("table",null,"small-table"),headRow=text("tr"),lengthHead=text("th");
+  headRow.append(text("th","Consulta"),lengthHead,text("th","Clics"),text("th","Impr."));
+  const head=text("thead"),body=text("tbody");head.append(headRow);table.append(head,body);
+  const rows=[...(queries.get(n.id)||new Map())].map(([q,v])=>({q,v,length:queryWordCount(q)})).sort((a,b)=>b.v.impressions-a.v.impressions);
+  function renderPageQueries(ascending=null){
+   queryLengthHeader(lengthHead,ascending,renderPageQueries);
+   const ordered=ascending===null?rows:[...rows].sort((a,b)=>(ascending?1:-1)*(a.length-b.length));
+   body.replaceChildren(...ordered.slice(0,50).map(({q,v,length})=>{const tr=text("tr");for(const cell of [q,length,fmt(v.clicks),fmt(v.impressions)])tr.append(text("td",cell));return tr;}));
+  }
+  renderPageQueries();target.append(table,text("p",Math.min(rows.length,50)+"/"+rows.length+" consultas visibles","muted"));
  }else{
   target.append(text("p","Indicios para revisar, no diagnósticos. Los datos ausentes y la cobertura parcial no prueban problemas.","notice"));
   const signals=[];for(const p of graph.nodes){const x=metrics.get(p.id);if(p.status>=400&&count(p))signals.push([p,"HTTP "+p.status]);else if(p.observed&&p.status===200&&p.depth==null)signals.push([p,"No alcanzada por enlaces observados"]);else if(p.observed&&p.status===200&&p.depth>=4)signals.push([p,"Profundidad "+p.depth]);if(analytics&&analytics.coverage.length===analytics.days&&!analytics.capped&&p.observed&&p.status===200&&!p.error&&x?.impressions>=100&&x.ctr<=.02&&x.position>=4&&x.position<=20)signals.push([p,"Revisar CTR "+ctr(x.ctr)]);}

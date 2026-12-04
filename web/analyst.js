@@ -9,26 +9,30 @@ function metricCells(m){return ["clicks","impressions","ctr","position"].map(k=>
 function metricRaw(m){return ["clicks","impressions","ctr","position"].map(k=>m?.[k]??null);}
 function coverageText(){return analytics?analytics.property+" · "+analytics.start+" / "+analytics.end+" · "+analytics.coverage.length+"/"+analytics.days+" días recogidos · "+analytics.capped+" limitados":"Sin datos de Google aplicados.";}
 function summary(target,items){$(target).replaceChildren(...items.map(([k,v])=>{const d=text("div",null,"summary-item");d.append(text("span",k),text("strong",v));return d;}));}
-function table(target,headers,rows,empty="No hay resultados para esta selección."){
+function table(target,headers,rows,empty="No hay resultados para esta selección.",lengthAscending=null){
  const root=$(target);root.replaceChildren();if(!rows.length){root.append(text("p",empty,"empty"));return;}
  const t=text("table",null,"data-table"),head=text("thead"),tr=text("tr");
  // Fixed CSS pixel widths per column role; row height remains content-driven.
- const widths={"URL":320,"Consulta":260,"Serie":340,"Fecha":112,"Cobertura":174,"Indicio":190,"Evidencia":360,"Grupo o página":320,"URL con impr.":125,"HTTP":78,"Prof.":78,"Entrantes":108,"Salientes":108,"Clics":96,"Impr.":112,"CTR":90,"Posición":104,"Observadas":112,"Errores":96,"Enlaces internos":144};
+ const widths={"URL":320,"Consulta":260,"Longitud":100,"Serie":340,"Fecha":112,"Cobertura":174,"Indicio":190,"Evidencia":360,"Grupo o página":320,"URL con impr.":125,"HTTP":78,"Prof.":78,"Entrantes":108,"Salientes":108,"Clics":96,"Impr.":112,"CTR":90,"Posición":104,"Observadas":112,"Errores":96,"Enlaces internos":144};
+ const lengthIndex=headers.indexOf("Longitud");
  const columns=text("colgroup"),sizes=headers.map(h=>target==="hierarchy-table"&&h==="URL"?96:widths[h]??112);
  for(const size of sizes){const col=text("col");col.style.width=size+"px";columns.append(col);}
  t.style.width=sizes.reduce((a,b)=>a+b,0)+"px";t.append(columns);
  for(const [i,value] of headers.entries()){
  const th=text("th");th.scope="col";
- const keys=target==="rank-table"?["url","http","depth","incoming","outgoing","clicks","impressions","ctr","position"]:target==="term-table"?["term","pages","clicks","impressions","ctr","position"]:null;
+ const keys=target==="rank-table"?["url","http","depth","incoming","outgoing","clicks","impressions","ctr","position"]:target==="term-table"?["term","length","pages","clicks","impressions","ctr","position"]:null;
  if(keys){const isRank=target==="rank-table",key=keys[i],select=$(isRank?"rank-sort":"term-sort"),direction=isRank?rankDirection:termDirection,active=select.value===key,asc=direction??defaultAscending(key);
   th.setAttribute("aria-sort",active?(asc?"ascending":"descending"):"none");
   const button=text("button",value+(active?(asc?" ↑":" ↓"):""),"sort-header");
   button.addEventListener("click",()=>{const next=active?!asc:defaultAscending(key);select.value=key;if(isRank){rankDirection=next;rankOffset=0;renderPages();}else{termDirection=next;termOffset=0;renderTerms();}});
+  if(key==="length")button.title="Número de palabras de la consulta";
   th.append(button);
- }else th.textContent=value;
+ }else if(i===lengthIndex){queryLengthHeader(th,lengthAscending,next=>table(target,headers,rows,empty,next));}
+ else th.textContent=value;
  tr.append(th);
  }head.append(tr);t.append(head);
- const body=text("tbody");for(const row of rows){const line=text("tr");for(const value of row){const cell=text("td");cell.append(value instanceof Node?value:document.createTextNode(String(value??"—")));line.append(cell);}body.append(line);}t.append(body);root.append(t);
+ const ordered=lengthIndex>=0&&lengthAscending!==null?[...rows].sort((a,b)=>(lengthAscending?1:-1)*(a[lengthIndex]-b[lengthIndex])):rows;
+ const body=text("tbody");for(const row of ordered){const line=text("tr");for(const value of row){const cell=text("td");cell.append(value instanceof Node?value:document.createTextNode(String(value??"—")));line.append(cell);}body.append(line);}t.append(body);root.append(t);
 }
 function rowButton(value,fn){const b=text("button",value,"table-link");b.type="button";b.addEventListener("click",fn);return b;}
 function pageLink(url){const id=byURL.get(url);return id?rowButton(url,()=>{showAnalysis("explore");choose(id,true);}):url;}
@@ -83,7 +87,7 @@ function scopeDescription(){return termScope.size?termScope.size+" URL seleccion
 function termRows(){
  if(!analystData)return [];
  const q=$("term-search").value.toLowerCase(),shared=$("term-overlap").value==="shared",order=$("term-sort").value,{terms,pages}=scopedTerms();
- return [...terms].map(([term,m])=>({term,pages:pages.get(term)?.size||0,...finalize(m)})).filter(r=>r.term.toLowerCase().includes(q)&&(!shared||r.pages>1)).sort((a,b)=>compareMetric(a,b,order,termDirection??defaultAscending(order))||a.term.localeCompare(b.term));
+ return [...terms].map(([term,m])=>({term,length:queryWordCount(term),pages:pages.get(term)?.size||0,...finalize(m)})).filter(r=>r.term.toLowerCase().includes(q)&&(!shared||r.pages>1)).sort((a,b)=>compareMetric(a,b,order,termDirection??defaultAscending(order))||a.term.localeCompare(b.term));
 }
 function clearSeriesSelections(){termScope.clear();comparisonSeries=[];breakdownPage="";breakdownTerms.clear();breakdownSearch="";$("breakdown-page").value="";renderScopeChips();}
 function availablePage(url){return byURL.has(url)||!!analystData?.allPages.has(url);}
@@ -126,7 +130,7 @@ function addSeries(kind,value,page=null){
 }
 function renderTerms(){
  const rows=termRows(),[start,slice]=paginate(rows,termOffset,"term");termOffset=start;
- table("term-table",["Consulta","URL con impr.","Clics","Impr.","CTR","Posición"],slice.map(r=>[rowButton(r.term||"(consulta vacía)",()=>{activeTerm=r.term;renderTerms();}),r.pages,...metricCells(r)]),analytics?"No hay consultas coincidentes.":"Carga el SQLite para analizar consultas.");
+ table("term-table",["Consulta","Longitud","URL con impr.","Clics","Impr.","CTR","Posición"],slice.map(r=>[rowButton(r.term||"(consulta vacía)",()=>{activeTerm=r.term;renderTerms();}),r.length,r.pages,...metricCells(r)]),analytics?"No hay consultas coincidentes.":"Carga el SQLite para analizar consultas.");
  const detail=$("term-detail"),{terms}=scopedTerms();detail.replaceChildren();if(activeTerm==null||!terms.has(activeTerm)){detail.append(text("h3","Detalle de consulta"),text("p","Selecciona un término para ver las URL y sus métricas.","muted"));return;}
  detail.append(text("h3",activeTerm||"(consulta vacía)"),text("p","Varias URL para una consulta son indicios de revisión, no prueba de canibalización.","notice"));
  const m=new Map();for(const [,page,term,c,i,p] of scopedRecords())if(term===activeTerm)add(m,page,c,i,p);
@@ -256,7 +260,7 @@ function download(name,content,type){const blob=new Blob([content],{type});if(bl
 function tableExportData(kind){const context=[graph.site,graph.crawl_id,analytics?.property??null,analytics?.start??null,analytics?.end??null,analytics?.coverage.length??null,analytics?.days??null,analytics?.capped??null];
  let headers,rows;
  if(kind==="pages"){headers=["url","observed","http","depth","incoming","outgoing","clicks","impressions","ctr","position"];rows=pageRows().map(r=>[r.url,r.observed,r.status,r.depth,r.incoming,r.outgoing,...metricRaw(r)]);}
- else if(kind==="terms"){headers=["query","selected_url_scope","pages_with_impressions","clicks","impressions","ctr","position"];rows=termRows().map(r=>[r.term,termScope.size?JSON.stringify([...termScope]):"all",r.pages,...metricRaw(r)]);}
+ else if(kind==="terms"){headers=["query","query_word_count","selected_url_scope","pages_with_impressions","clicks","impressions","ctr","position"];rows=termRows().map(r=>[r.term,r.length,termScope.size?JSON.stringify([...termScope]):"all",r.pages,...metricRaw(r)]);}
  else if(kind==="history"){headers=["series","day","coverage","clicks","impressions","ctr","position"];rows=selectedHistory().flatMap(s=>s.rows.map(r=>[s.label,r.day,r.coverage,...metricRaw(r.metrics)]));}
  else{headers=["signal","url","evidence"];rows=selectedAudit().map(r=>[r.kind,r.url,r.evidence]);}
  return {headers,rows,contextHeaders:["site","crawl_id","property","start","end","collected_days","requested_days","capped_days"],context};
@@ -311,7 +315,7 @@ function buildPrintReport(){
   const topPages=[...analystData.allPages].sort((a,b)=>b[1].clicks-a[1].clicks||a[0].localeCompare(b[0])).slice(0,12);
   printSection(root,"03 · Páginas con más clics","Primeras 12 URL con filas visibles, propiedad completa.").append(reportTable(["URL","Clics","Impr.","CTR","Pos."],topPages.map(([url,m])=>[url,...metricCells(finalize(m))])));
   const {terms}=scopedTerms(),topTerms=[...terms].sort((a,b)=>b[1].impressions-a[1].impressions||a[0].localeCompare(b[0])).slice(0,12);
-  printSection(root,"04 · Consultas con más impresiones",scopeDescription()+". Primeras 12 consultas por impresiones.").append(reportTable(["Consulta","Clics","Impr.","CTR","Pos."],topTerms.map(([term,m])=>[term,...metricCells(finalize(m))])));
+  printSection(root,"04 · Consultas con más impresiones",scopeDescription()+". Primeras 12 consultas por impresiones.").append(reportTable(["Consulta","Longitud","Clics","Impr.","CTR","Pos."],topTerms.map(([term,m])=>[term,queryWordCount(term),...metricCells(finalize(m))])));
   if(termScope.size)root.append(text("p","URL seleccionadas: "+[...termScope].join(" · "),"muted"));
  }
  const audit=printSection(root,"05 · Auditoría y próximos pasos","Señales automáticas para revisar, no diagnósticos concluyentes.");

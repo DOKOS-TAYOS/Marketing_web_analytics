@@ -27,6 +27,8 @@ try{
  await check("$('nodes').querySelectorAll('circle').length===6","graph");
  await evaluate("document.querySelector('[data-view=terms]').click()");
  await check("$('term-table').textContent.includes('example product')","query ranking");
+ await evaluate("$('term-table').querySelectorAll('th button')[1].click()");
+ await check("$('term-table').querySelectorAll('th')[1].getAttribute('aria-sort')==='descending'&&termRows().every((r,i,rows)=>i===0||rows[i-1].length>=r.length)","server query length descending");
  await evaluate("document.querySelector('[data-view=hierarchy]').click()");
  await check("!$('analysis-hierarchy').hidden","hierarchy");
  await evaluate("$('start').value='2026-11-02';$('apply').click()");
@@ -36,6 +38,7 @@ try{
  await evaluate("$('chat-send').click()");
  await wait("!chatBusy&&$('chat-results').querySelector('table')!==null","chat result");
  await check("$('chat-results').textContent.includes('example guide')","deterministic results");
+ await check("$('chat-results').querySelector('th:nth-child(2) button').textContent.includes('Longitud')","chat query length");
  await evaluate("document.querySelector('[data-view=pages]').click()");
  await check("$('analysis-chat').hidden&&!$('analysis-pages').hidden","navigation");
  await evaluate("document.querySelector('[data-view=intelligence]').click()");
@@ -44,6 +47,9 @@ try{
  await wait("intelJob?.state==='completed'","commercial report complete");
  await check("!$('analysis-intelligence').hidden&&$('intel-categories').querySelector('table')!==null","categories rendered");
  await check("!$('intel-download').disabled","result export");
+ await check("$('intel-terms').querySelector('th:nth-child(2) button').textContent.includes('Longitud')","intelligence query length");
+ await evaluate("$('intel-terms').querySelector('th:nth-child(2) button').click()");
+ await check("$('intel-terms').querySelector('th:nth-child(2)').getAttribute('aria-sort')==='descending'","intelligence query length sort");
  await evaluate("document.querySelector('[data-view=pages]').click()");
  await check("$('analysis-intelligence').hidden&&!$('analysis-pages').hidden","commercial navigation");
  await evaluate("$('diagnostics-toggle').click()");

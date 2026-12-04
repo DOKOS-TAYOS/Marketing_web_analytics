@@ -98,7 +98,8 @@ function renderChat(question,result){
  const data=result.data;
  if(data?.items){
   const id="chat-table-"+(++chatCounter),target=text("div",null,"analysis-table");target.id=id;root.append(target);$("chat-results").append(root);
-  table(id,["Grupo o página","Clics","Impr.","CTR","Posición"],data.items.map(row=>[row.key,...metricCells(row)]));
+  const isQuery=data.group==="query";
+  table(id,[...(isQuery?["Consulta","Longitud"]:["Grupo o página"]),"Clics","Impr.","CTR","Posición"],data.items.map(row=>[row.key,...(isQuery?[queryWordCount(row.key)]:[]),...metricCells(row)]));
   root.append(text("p",data.property+" · "+data.start+" / "+data.end+" · "+data.coverage.length+"/"+data.requested_days+" días recogidos"+(data.has_next?" · Resultados limitados":""),"muted"));
  }else if(data?.current&&data?.previous){
   const id="chat-table-"+(++chatCounter),target=text("div",null,"analysis-table");target.id=id;root.append(target);$("chat-results").append(root);
