@@ -86,6 +86,10 @@ def run_workspace(workspace: Workspace, args: argparse.Namespace,
                     codes.append(crawl(config, Event(), publish_current=True,
                                        reuse_previous=not args.full,
                                        recover=getattr(args, "recover", False)))
+                except (OSError, ValueError, sqlite3.Error, TransportError):
+                    # Keep diagnostics in the local per-attempt log, not in remote telemetry.
+                    _LOG.exception("Crawl failed; see traceback for the failing phase")
+                    raise
                 finally:
                     logger.removeHandler(handler)
                     handler.close()

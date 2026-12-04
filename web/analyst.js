@@ -39,7 +39,7 @@ function pageLink(url){const id=byURL.get(url);return id?rowButton(url,()=>{show
 function showAnalysis(name){
  if(!graph)return;analystView=name;$("workspace").hidden=name!=="explore";$("analysis").hidden=name==="explore";
  for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===name));
- $("top-page-scope").hidden=!["terms","history","reports"].includes(name);$("page-suggestions").hidden=true;
+ const scopePicker=$("top-page-scope"),scopeTarget=name==="reports"?$("analysis-reports").querySelector(".report-secondary"):$("analysis-"+name)?.querySelector(".analysis-controls");if(["terms","history","reports"].includes(name)&&scopeTarget){scopeTarget.append(scopePicker);scopePicker.hidden=false;}else scopePicker.hidden=true;$("page-suggestions").hidden=true;
  for(const key of ["hierarchy","pages","terms","history","routes","audit","reports"])$("analysis-"+key).hidden=key!==name;
  if(name==="explore"){refresh();}else{hideHover();renderAnalysis();}
 }
@@ -62,8 +62,9 @@ function compareMetric(a,b,key,ascending=defaultAscending(key)){
 function pageRows(){
  const rows=graph.nodes.map(n=>({url:n.url,id:n.id,title:n.title,observed:n.observed,status:n.status,depth:n.depth,incoming:count(n),outgoing:outgoing.get(n.id).length,error:bad(n),...finalize(analystData?.allPages.get(n.url))}));
  if(analystData)for(const [url,m] of analystData.allPages)if(!byURL.has(url))rows.push({url,id:null,title:null,observed:null,status:null,depth:null,incoming:null,outgoing:null,error:false,...finalize(m)});
- const q=$("rank-search").value.toLowerCase(),state=$("rank-state").value,order=$("rank-sort").value;
- return rows.filter(r=>(r.url+" "+(r.title||"")).toLowerCase().includes(q)&&(state==="all"||state==="matched"&&r.id||state==="unmatched"&&!r.id||state==="error"&&r.error)).sort((a,b)=>compareMetric(a,b,order,rankDirection??defaultAscending(order))||a.url.localeCompare(b.url));
+ const q=$("rank-search").value.toLowerCase(),state=$("rank-state").value,order=$("rank-sort").value,http=$("rank-http").value,term=$("rank-query-search").value.trim().toLowerCase();
+ const termMatches=term?new Set((analystData?.records||[]).filter(r=>r[2].toLowerCase().includes(term)).map(r=>r[1])):null;
+ return rows.filter(r=>(!termMatches||termMatches.has(r.url))&&(http==="all"||http==="none"&&r.status==null||r.status!=null&&http===Math.floor(r.status/100)+"xx"||http===String(r.status))&&(r.url+" "+(r.title||"")).toLowerCase().includes(q)&&(state==="all"||state==="matched"&&r.id||state==="unmatched"&&!r.id||state==="error"&&r.error)).sort((a,b)=>compareMetric(a,b,order,rankDirection??defaultAscending(order))||a.url.localeCompare(b.url));
 }
 function paginate(rows,offset,key){
  const start=Math.min(offset,Math.max(0,Math.floor((rows.length-1)/TABLE_SIZE)*TABLE_SIZE));
@@ -72,6 +73,7 @@ function paginate(rows,offset,key){
 }
 function totalMetrics(records){const m=new Map();for(const [,,,c,i,p] of records)add(m,"all",c,i,p);return finalize(m.get("all"));}
 function renderPages(){
+ const http=$("rank-http"),current=http.value;for(const option of [...http.options].filter(o=>o.dataset.code))option.remove();for(const code of [...new Set(graph.nodes.map(n=>n.status).filter(n=>n!=null))].sort((a,b)=>a-b)){const option=text("option",String(code));option.value=String(code);option.dataset.code="1";http.append(option);}http.value=[...http.options].some(o=>o.value===current)?current:"all";
  const rows=pageRows(),[start,slice]=paginate(rows,rankOffset,"rank");rankOffset=start;
  summary("rank-summary",[["URL del filtro",fmt(rows.length)],["Con filas Google",fmt(rows.filter(r=>r.clicks!=null).length)],["Fuera del grafo",fmt(rows.filter(r=>!r.id).length)]]);
  table("rank-table",["URL","HTTP","Prof.","Entrantes","Salientes","Clics","Impr.","CTR","Posición"],slice.map(r=>[pageLink(r.url),r.status,r.depth,r.incoming,r.outgoing,...metricCells(r)]));
@@ -271,7 +273,7 @@ function exportCSV(kind){
  download(kind+".csv","\uFEFF"+csvText([...contextHeaders,...headers],rows.map(row=>[...context,...row])),"text/csv;charset=utf-8");
 }
 for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>showAnalysis(b.dataset.view));
-for(const [ids,fn] of [[["rank-search","rank-sort","rank-state"],()=>{rankDirection=null;rankOffset=0;renderPages();}],[["term-search","term-sort","term-overlap"],()=>{termDirection=null;termOffset=0;renderTerms();}],[["audit-kind"],()=>{auditOffset=0;renderAudit();}],[["history-scope","history-metric"],renderHistory]])for(const id of ids)$(id).addEventListener(id.endsWith("search")?"input":"change",fn);
+for(const [ids,fn] of [[["rank-search","rank-sort","rank-state","rank-http","rank-query-search"],()=>{rankDirection=null;rankOffset=0;renderPages();}],[["term-search","term-sort","term-overlap"],()=>{termDirection=null;termOffset=0;renderTerms();}],[["audit-kind"],()=>{auditOffset=0;renderAudit();}],[["history-scope","history-metric"],renderHistory]])for(const id of ids)$(id).addEventListener(id.endsWith("search")?"input":"change",fn);
 for(const [key,move] of [["rank",d=>{rankOffset+=d;renderPages();}],["term",d=>{termOffset+=d;renderTerms();}],["audit",d=>{auditOffset+=d;renderAudit();}]])for(const [direction,d] of [["prev",-TABLE_SIZE],["next",TABLE_SIZE]])$(key+"-"+direction).addEventListener("click",()=>move(d));
 $("route-use-from").addEventListener("click",()=>{$("route-from").value=byId.get(selected)?.url||"";lastRoute=null;$("route-result").replaceChildren();});
 $("route-use-to").addEventListener("click",()=>{$("route-to").value=byId.get(selected)?.url||"";lastRoute=null;$("route-result").replaceChildren();});
