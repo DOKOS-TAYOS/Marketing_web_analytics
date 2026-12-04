@@ -33,7 +33,9 @@ jobs:
         run: python -m compileall -q marketing_web_analytics tests scripts
       - name: Validate WSL installer shell syntax
         if: runner.os == 'Linux'
-        run: bash -n scripts/install_llama_wsl.sh
+        run: |
+          bash -n scripts/install_llama_wsl.sh
+          bash tests/verify_wsl_checkout.sh
       - name: Validate WSL installer PowerShell syntax
         if: runner.os == 'Windows'
         shell: pwsh

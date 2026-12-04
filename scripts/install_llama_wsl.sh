@@ -11,6 +11,22 @@ source_dir="$root/llama.cpp"
 build_dir="$source_dir/build-mwa"
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+prepare_source() {
+    local source_dir="$1" ref="$2"
+    mkdir -p "$(dirname "$source_dir")"
+    if [[ ! -d "$source_dir/.git" ]]; then
+        [[ ! -e "$source_dir" ]] || die "Managed checkout path exists but is not a Git repository."
+        git clone https://github.com/ggml-org/llama.cpp.git "$source_dir"
+    fi
+    [[ "$(git -C "$source_dir" config --get remote.origin.url)" == https://github.com/ggml-org/llama.cpp.git ]] || die "Unexpected origin in managed checkout."
+    [[ -z "$(git -C "$source_dir" status --porcelain --untracked-files=no)" ]] || die "Managed checkout has local tracked modifications."
+    git -C "$source_dir" fetch --no-tags origin "$ref"
+    git -C "$source_dir" checkout --detach FETCH_HEAD
+}
+
+# Allow the checkout routine to be exercised without WSL, APT or a GPU.
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi
+
 grep -qi microsoft /proc/sys/kernel/osrelease || die "Run this installer inside WSL2."
 [[ -e /dev/dxg ]] || die "WSL cannot see the GPU. Update the Windows NVIDIA driver and WSL2."
 command -v apt-get >/dev/null || die "This installer supports Ubuntu/Debian WSL distributions."
@@ -120,15 +136,7 @@ fi
 [[ -n "$nvcc" ]] || die "No compiler supports $arch. RTX 50 needs CUDA 12.8+; configure NVIDIA's official Toolkit-only repository for your distro and rerun. https://docs.nvidia.com/cuda/wsl-user-guide/index.html"
 "$nvcc" --version
 
-mkdir -p "$root"
-if [[ ! -d "$source_dir/.git" ]]; then
-    [[ ! -e "$source_dir" ]] || die "Managed checkout path exists but is not a Git repository."
-    git clone --no-checkout https://github.com/ggml-org/llama.cpp.git "$source_dir"
-fi
-[[ "$(git -C "$source_dir" remote get-url origin)" == https://github.com/ggml-org/llama.cpp.git ]] || die "Unexpected origin in managed checkout."
-[[ -z "$(git -C "$source_dir" status --porcelain --untracked-files=no)" ]] || die "Managed checkout has local tracked modifications."
-git -C "$source_dir" fetch --no-tags origin "$ref"
-git -C "$source_dir" checkout --detach FETCH_HEAD
+prepare_source "$source_dir" "$ref"
 # Select a compatible architecture and compiler explicitly, not the Windows GPU driver.
 cmake -S "$source_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release \
     -DGGML_CUDA=ON "-DCMAKE_CUDA_ARCHITECTURES=$arch" \
