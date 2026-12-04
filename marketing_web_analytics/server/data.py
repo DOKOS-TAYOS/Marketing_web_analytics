@@ -2,7 +2,8 @@
 
 import math
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
+from collections.abc import Iterator
 from datetime import date
 from time import monotonic
 from typing import Literal
@@ -40,6 +41,31 @@ def _range(start: date, end: date) -> int:
     if not 1 <= days <= 366:
         raise ValueError("Select between one and 366 days")
     return days
+
+
+@contextmanager
+def _read_connection(uri: str, *, deadline_seconds: int | None = None) -> Iterator[sqlite3.Connection]:
+    """Apply the same read-only connection policy to all server queries."""
+    with closing(sqlite3.connect(uri, uri=True, timeout=3.0)) as connection:
+        connection.execute("PRAGMA trusted_schema=OFF")
+        connection.execute("PRAGMA query_only=ON")
+        if deadline_seconds is not None:
+            deadline = monotonic() + deadline_seconds
+            connection.set_progress_handler(lambda: int(monotonic() >= deadline), 10_000)
+        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
+            raise ValueError("Unsupported analytics schema version")
+        yield connection
+
+
+def _coverage_counts(coverage: list[tuple[str, str, int]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for day, status, count in coverage:
+        if (day in counts or date.fromisoformat(day).isoformat() != day
+                or status not in {"visible_exhausted", "row_cap"}
+                or type(count) is not int or not 0 <= count <= 50_000):
+            raise ValueError("Invalid stored coverage")
+        counts[day] = count
+    return counts
 
 
 def viewer_data(dataset: Dataset, start: date, end: date) -> dict:
@@ -84,25 +110,13 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
         where += " AND query=?"
         filters.append(query)
     order = column if group in {"day", "total"} else _SORT[sort] + ", " + column
-    with closing(sqlite3.connect(uri, uri=True, timeout=3.0)) as connection:
-        connection.execute("PRAGMA trusted_schema=OFF")
-        connection.execute("PRAGMA query_only=ON")
-        deadline = monotonic() + 15
-        connection.set_progress_handler(lambda: int(monotonic() >= deadline), 10_000)
-        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
-            raise ValueError("Unsupported analytics schema version")
+    with _read_connection(uri, deadline_seconds=15) as connection:
         connection.execute("BEGIN")
         coverage = connection.execute(
             "SELECT day,coverage,row_count FROM collection "
             "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day", args
         ).fetchall()
-        counts = {}
-        for day, status, count in coverage:
-            if (day in counts or date.fromisoformat(day).isoformat() != day
-                    or status not in {"visible_exhausted", "row_cap"}
-                    or type(count) is not int or not 0 <= count <= 50_000):
-                raise ValueError("Invalid stored coverage")
-            counts[day] = count
+        counts = _coverage_counts(coverage)
         actual = dict(connection.execute(
             "SELECT day,COUNT(*) FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY day",
             args).fetchall())
@@ -130,11 +144,7 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
 
 def viewer_dates(dataset: Dataset) -> dict:
     uri, prop = _analytics_source(dataset)
-    with closing(sqlite3.connect(uri, uri=True, timeout=3.0)) as connection:
-        connection.execute("PRAGMA trusted_schema=OFF")
-        connection.execute("PRAGMA query_only=ON")
-        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
-            raise ValueError("Unsupported analytics schema version")
+    with _read_connection(uri) as connection:
         start, end = connection.execute(
             "SELECT MIN(day), MAX(day) FROM collection WHERE property=?", (prop,)
         ).fetchone()
@@ -154,25 +164,13 @@ def viewer_records(dataset: Dataset, start: date, end: date) -> dict:
     records = []
     actual = {}
     text_size = 0
-    with closing(sqlite3.connect(uri, uri=True, timeout=3.0)) as connection:
-        connection.execute("PRAGMA trusted_schema=OFF")
-        connection.execute("PRAGMA query_only=ON")
-        deadline = monotonic() + 30
-        connection.set_progress_handler(lambda: int(monotonic() >= deadline), 10_000)
-        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
-            raise ValueError("Unsupported analytics schema version")
+    with _read_connection(uri, deadline_seconds=30) as connection:
         connection.execute("BEGIN")
         coverage = connection.execute(
             "SELECT day,coverage,row_count FROM collection "
             "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day LIMIT 501", args
         ).fetchall()
-        counts = {}
-        for day, status, count in coverage:
-            if (day in counts or date.fromisoformat(day).isoformat() != day
-                    or status not in {"visible_exhausted", "row_cap"}
-                    or type(count) is not int or not 0 <= count <= 50_000):
-                raise ValueError("Invalid stored coverage")
-            counts[day] = count
+        counts = _coverage_counts(coverage)
         if sum(counts.values()) > 500_000:
             raise ValueError("Viewer record limit exceeded; narrow the interval")
         for day, page, query, clicks, impressions, position in connection.execute(

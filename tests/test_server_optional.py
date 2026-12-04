@@ -127,3 +127,47 @@ class ServerOptionalTests(unittest.TestCase):
                     lambda req: httpx.Response(200, json=body)))):
                 with self.assertRaises(ProviderError):
                     provider.generate("synthetic", request)
+
+
+    def test_shared_mutation_boundary(self) -> None:
+        from datetime import date
+        from fastapi import FastAPI, Request
+        from fastapi.testclient import TestClient
+        from pydantic import BaseModel, ConfigDict
+        from marketing_web_analytics.server.request_body import read_json_body
+
+        class Payload(BaseModel):
+            model_config = ConfigDict(extra="forbid", strict=True)
+            day: date
+            count: int
+
+        app = FastAPI()
+
+        @app.post("/chat")
+        async def chat(request: Request) -> dict:
+            value = await read_json_body(request, Payload, operation="chat", max_bytes=64)
+            return value.model_dump(mode="json")
+
+        @app.post("/analysis")
+        async def analysis(request: Request) -> dict:
+            value = await read_json_body(request, Payload, operation="analysis", max_bytes=128)
+            return value.model_dump(mode="json")
+
+        with TestClient(app) as client:
+            for operation, maximum in (("chat", 64), ("analysis", 128)):
+                url = "/" + operation
+                headers = {"X-MWA-Request": operation, "Origin": "http://testserver"}
+                body = {"day": "2026-11-02", "count": 1}
+                self.assertEqual(client.post(url, json=body, headers=headers).json(), body)
+                for bad_headers in ({}, {**headers, "Origin": "https://foreign.example"},
+                                    {**headers, "Sec-Fetch-Site": "cross-site"}):
+                    response = client.post(url, json=body, headers=bad_headers)
+                    self.assertEqual(response.status_code, 403)
+                    self.assertEqual(response.json()["detail"], f"Same-origin {operation} request required")
+                self.assertEqual(client.post(url, content="{}", headers=headers).status_code, 415)
+                response = client.post(url, content="x" * (maximum + 1),
+                                       headers={**headers, "Content-Type": "application/json"})
+                self.assertEqual(response.status_code, 413)
+                response = client.post(url, json={**body, "count": "1"}, headers=headers)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["detail"], f"Invalid {operation} request")

@@ -63,7 +63,9 @@ class RuntimeTests(unittest.TestCase):
                    return_value=(self.plan(), Usage(100, 20, 0))) as generate:
             with TestClient(create_app(self.settings)) as client:
                 self.assertEqual(client.get("/api/v1/ai/providers").status_code, 401)
-                self.assertEqual(len(client.get("/api/v1/ai/providers", auth=self.auth).json()), 2)
+                providers = client.get("/api/v1/ai/providers", auth=self.auth).json()
+                self.assertEqual(len(providers), 2)
+                self.assertEqual(client.get("/api/v1/status", auth=self.auth).json()["providers"], providers)
                 for bad_headers in ({}, {"X-MWA-Request": "chat", "Origin": "http://evil.example"}):
                     response = client.post("/api/v1/chat", json=self.body,
                                            auth=self.auth, headers=bad_headers)
@@ -196,6 +198,8 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(stats["openai_budget"]["settled_nanos"], 20_000)
                 self.assertGreater(stats["openai_budget"]["held_nanos"], 0)
                 self.assertEqual(stats["openai_budget"]["history"][0]["unknown"], 1)
+                budget = client.get("/api/v1/ai/usage", auth=self.auth).json()["openai"]
+                self.assertEqual({key: stats["openai_budget"][key] for key in budget}, budget)
             with TestClient(create_app(self.settings)) as restarted:
                 stats = restarted.get("/api/v1/diagnostics", auth=self.auth).json()
                 self.assertEqual(stats["telemetry"]["ai"][0]["provider_calls"], 2)

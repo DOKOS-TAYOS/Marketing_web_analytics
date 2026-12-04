@@ -115,24 +115,37 @@ def create_app(settings: Settings) -> FastAPI:
             raise HTTPException(503, "Configured data or web resources unavailable")
         return {"status": "ready", "network_checked": False}
 
+    @app.get("/api/v1/ai/providers", dependencies=[Depends(authenticate)])
+    def providers() -> list[dict]:
+        return [{"provider": key, "model": engine.model} for key, engine in engines.items()]
+
+    def openai_budget() -> dict | None:
+        engine = engines.get("openai")
+        if engine is None or engine.ledger is None:
+            return None
+        return {**engine.ledger.summary(),
+                "monthly_limit_nanos": engine.monthly_limit,
+                "per_call_limit_nanos": engine.per_call_limit}
+
+    @app.get("/api/v1/ai/usage", dependencies=[Depends(authenticate)])
+    def usage() -> dict:
+        return {"openai": openai_budget()}
+
     @app.get("/api/v1/status", dependencies=[Depends(authenticate)])
     def status() -> dict:
         return {**observation.summary(), "datasets": len(catalog),
-                "providers": [{"provider": key, "model": engine.model}
-                              for key, engine in engines.items()],
+                "providers": providers(),
                 "intelligence_enabled": runner is not None,
                 "active_jobs": sum(job["state"] in {"queued", "running"}
                                    for job in runner.store.recent()) if runner else 0}
 
     @app.get("/api/v1/diagnostics", dependencies=[Depends(authenticate)])
     def diagnostics() -> dict:
-        engine = engines.get("openai")
-        budget = None
-        if engine is not None and engine.ledger is not None:
-            budget = {**engine.ledger.summary(), "monthly_limit_nanos": engine.monthly_limit,
-                      "per_call_limit_nanos": engine.per_call_limit,
-                      "reservation_states": engine.ledger.diagnostics()["states"],
-                      "history": engine.ledger.history()}
+        budget = openai_budget()
+        if budget is not None:
+            ledger = engines["openai"].ledger
+            budget.update(reservation_states=ledger.diagnostics()["states"],
+                          history=ledger.history())
         return {"process": observation.summary(), "resources": process_resources(state),
                 "telemetry": telemetry.summary(), "openai_budget": budget,
                 "instance": telemetry.instance}
@@ -192,15 +205,6 @@ def create_app(settings: Settings) -> FastAPI:
         if settings.taxonomy is not None:
             from ..intelligence.semantic import LabelStore
             labels = LabelStore(private_database(settings.ai.state_directory, "query-labels.sqlite"))
-    else:
-        @app.get("/api/v1/ai/providers", dependencies=[Depends(authenticate)])
-        def disabled_providers() -> list:
-            return []
-
-        @app.get("/api/v1/ai/usage", dependencies=[Depends(authenticate)])
-        def disabled_usage() -> dict:
-            return {"openai": None}
-
     if settings.taxonomy is not None and settings.analysis_state is not None:
         from ..intelligence.jobs import JobRunner, JobStore
         from ..intelligence.taxonomy import load_taxonomy
