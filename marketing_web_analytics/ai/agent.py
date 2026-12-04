@@ -303,6 +303,7 @@ class Tools:
             return {"kind":"chart","chart_type":step.kind,"title":step.title,"x_label":step.x,
                     "x":x,"series":[{"label":k,"values":v} for k,v in zip(step.y,ys)],
                     "source":step.source,"has_next":source.get("has_next",False) or source.get("source_truncated",False),
+                    "daily":source.get("group")=="day",
                     **{k:source[k] for k in ("coverage","requested_days") if k in source}}
         if isinstance(step, (SearchPages, Route, Graph)) and self.graph is None:
             self.graph = graph_data(self.dataset)

@@ -72,6 +72,10 @@ class AgentTests(unittest.TestCase):
         self.assertAlmostEqual(dict(regression["rows"])["slope"],2)
         self.assertAlmostEqual(dict(regression["rows"])["r_squared"],1)
         self.assertEqual(dict(regression["rows"])["n"],3)
+        table["has_next"]=True
+        derived=_stats(Statistics(tool="statistics",source="r1",x="x",y=None,
+                                  operation="histogram",window=2),table)
+        self.assertTrue(derived["source_truncated"])
 
     def test_graph_tools(self) -> None:
         from marketing_web_analytics.ai.agent import Graph, Route, SearchPages, Tools

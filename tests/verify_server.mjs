@@ -49,6 +49,7 @@ try{
  await evaluate("$('chat-advanced').click();$('chat-question').value='Plot clicks';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
  await wait("!chatBusy&&chatTurns.length===1&&$('chat-results').querySelector('figure.chat-chart svg')!==null","advanced chart");
  await check("$('chat-results').querySelector('math mfrac')!==null&&$('chat-results').textContent.includes('example guide')","mixed math chart table");
+ await check("analyticalNumber(0.0001)!=='0'&&analyticalNumber(.9999)!=='1'&&chatResultTable({columns:['value'],rows:[[.004]]}).textContent.includes('0,004')","analytical precision");
  await check("chatMarkdown('[Link](https://example.com/)').querySelector('a').href==='https://example.com/'&&!chatMarkdown('[bad](javascript:alert(1))').querySelector('a')","safe Markdown links");
  await evaluate("$('chat-clear').click();$('chat-advanced').click()");
  await evaluate("document.querySelector('[data-view=pages]').click()");

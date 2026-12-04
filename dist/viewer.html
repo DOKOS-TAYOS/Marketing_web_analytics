@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-9Pe/xEJsfSW/hV50feJS6PEB523Z2qHXJv/ed0xefE8=' 'wasm-unsafe-eval'; style-src 'sha256-fJFtyu89AnLaJzjVflqiyrK3Et9IaskvOgMzIAxXwP4='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-B+2ljseMLas7Pj1jP3gENkIjdem+r2UwveptRKNlZiY=' 'wasm-unsafe-eval'; style-src 'sha256-fJFtyu89AnLaJzjVflqiyrK3Et9IaskvOgMzIAxXwP4='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Marketing Web Analytics | Explorer</title>
 <style>
 :root{color-scheme:light;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;--ink:#19313e;--sub:#607580;--line:#dce6e8;--accent:#087e83;--light:#e6f4f3;--paper:#fff;--bg:#f4f7f7}
@@ -1682,12 +1682,13 @@ function chatMarkdown(value){
 }
 const CHAT_COLORS=["#268c9b","#4f83cc","#c07838","#a26ac3"];
 function chatSvgText(parent,x,y,label,attrs={}){const t=svg("text",{x,y,fill:"currentColor","font-size":11,...attrs});t.textContent=label;parent.append(t);return t;}
+function analyticalNumber(v){if(v===0)return "0";if(!Number.isFinite(v))return "—";if(Math.abs(v)<.001||Math.abs(v)>=1e9)return v.toExponential(6);return v.toLocaleString("es-ES",{maximumSignificantDigits:12});}
 function chatResultTable(value){
  const root=text("div",null,"analysis-table");
  if(!Array.isArray(value.columns)||!Array.isArray(value.rows)||value.columns.length>24||value.rows.length>500)return text("p","Tabla no disponible.","muted");
  const el=text("table",null,"data-table"),head=text("thead"),row=text("tr"),body=text("tbody");
  for(const c of value.columns)row.append(text("th",String(c)));head.append(row);
- for(const values of value.rows){if(!Array.isArray(values)||values.length!==value.columns.length)continue;const tr=text("tr");for(const v of values){const td=text("td");if(typeof v==="string"&&safeWebURL(v))td.append(externalPageLink(v));else td.textContent=v==null?"—":typeof v==="number"?fmt(v):String(v);tr.append(td);}body.append(tr);}el.append(head,body);root.append(el);return root;
+ for(const values of value.rows){if(!Array.isArray(values)||values.length!==value.columns.length)continue;const tr=text("tr");for(const v of values){const td=text("td");if(typeof v==="string"&&safeWebURL(v))td.append(externalPageLink(v));else td.textContent=v==null?"—":typeof v==="number"?analyticalNumber(v):String(v);tr.append(td);}body.append(tr);}el.append(head,body);root.append(el);return root;
 }
 function chatChart(value){
  const x=value.x,series=value.series,kind=value.chart_type;if(!Array.isArray(x)||!x.length||x.length>500||!Array.isArray(series)||!series.length||series.length>4||!["bar","line","scatter"].includes(kind)||series.some(s=>!Array.isArray(s.values)||s.values.length!==x.length))return text("p","Gráfica no disponible.","muted");
@@ -1695,21 +1696,26 @@ function chatChart(value){
  if(kind==="scatter"&&!x.every(finite))return text("p","Dispersión sin coordenadas numéricas.","muted");
  const figure=text("figure",null,"chat-chart"),w=760,h=290,l=76,r=22,t=18,b=66,pw=w-l-r,ph=h-t-b;
  let lo=Math.min(...values),hi=Math.max(...values);if(kind==="bar"){lo=Math.min(0,lo);hi=Math.max(0,hi);}if(lo===hi){const d=Math.max(1,Math.abs(lo)*.05);lo-=d;hi+=d;}
- const minx=kind==="scatter"?Math.min(...x):0,maxx=kind==="scatter"?Math.max(...x):Math.max(1,x.length-1);
- const xp=(v,i)=>kind==="bar"?l+(i+.5)*pw/x.length:kind==="scatter"?l+(maxx===minx?.5:(v-minx)/(maxx-minx))*pw:l+(x.length===1?.5:i/(x.length-1))*pw,yp=v=>t+(hi-v)/(hi-lo)*ph;
+ const temporal=kind==="line"&&x.every(dateOK),numericX=kind==="scatter"||(kind==="line"&&x.every(finite)),continuous=temporal||numericX;
+ const coordinates=temporal?x.map(v=>Date.parse(v+"T00:00:00Z")):numericX?x:[];
+ const minx=continuous?Math.min(...coordinates):0,maxx=continuous?Math.max(...coordinates):Math.max(1,x.length-1);
+ const scaledX=v=>l+(maxx===minx?.5:(v-minx)/(maxx-minx))*pw;
+ const xp=(v,i)=>kind==="bar"?l+(i+.5)*pw/x.length:continuous?scaledX(coordinates[i]):l+(x.length===1?.5:i/(x.length-1))*pw,yp=v=>t+(hi-v)/(hi-lo)*ph;
  const graphic=svg("svg",{viewBox:"0 0 "+w+" "+h,role:"img","aria-label":String(value.title||"Gráfica")});
  for(let j=0;j<=4;j++){const v=lo+(hi-lo)*j/4,y=yp(v);graphic.append(svg("line",{x1:l,y1:y,x2:w-r,y2:y,stroke:"currentColor","stroke-opacity":.13}));chatSvgText(graphic,l-8,y+4,Math.abs(v)>=1e5||Math.abs(v)>0&&Math.abs(v)<.001?v.toExponential(2):fmt(v),{"text-anchor":"end"});}
  graphic.append(svg("path",{d:"M"+l+" "+t+"V"+(h-b)+"H"+(w-r),stroke:"currentColor","stroke-opacity":.5,fill:"none"}));
- for(let j=0;j<Math.min(6,x.length);j++){const i=Math.round(j*(x.length-1)/Math.max(1,Math.min(6,x.length)-1)),label=String(x[i]??"—"),short=label.length>18?label.slice(0,16)+"…":label;chatSvgText(graphic,xp(x[i],i),h-b+18,short,{"text-anchor":i===0?"start":i===x.length-1?"end":"middle"});}
+ if(continuous){const count=minx===maxx?1:5;for(let j=0;j<count;j++){const v=minx+(maxx-minx)*j/Math.max(1,count-1);const label=temporal?new Date(v).toISOString().slice(0,10):analyticalNumber(v);chatSvgText(graphic,scaledX(v),h-b+18,label,{"text-anchor":count===1?"middle":j===0?"start":j===count-1?"end":"middle"});}}else for(let j=0;j<Math.min(6,x.length);j++){const i=Math.round(j*(x.length-1)/Math.max(1,Math.min(6,x.length)-1)),label=String(x[i]??"—"),short=label.length>18?label.slice(0,16)+"…":label;chatSvgText(graphic,xp(x[i],i),h-b+18,short,{"text-anchor":x.length===1?"middle":i===0?"start":i===x.length-1?"end":"middle"});}
  chatSvgText(graphic,l+pw/2,h-13,String(value.x_label||"").slice(0,65),{"text-anchor":"middle"});
  for(let k=0;k<series.length;k++){const s=series[k],color=CHAT_COLORS[k];let previous=null;for(let i=0;i<x.length;i++){const v=s.values[i];if(!finite(v)){previous=null;continue;}const px=xp(x[i],i),py=yp(v);let mark;
    if(kind==="bar"){const width=pw/x.length*.8/series.length,base=yp(0);mark=svg("rect",{x:px-width*series.length/2+k*width,y:Math.min(base,py),width:Math.max(1,width-1),height:Math.max(.5,Math.abs(py-base)),fill:color,rx:1});}
-   else{if(kind==="line"&&previous)graphic.append(svg("line",{x1:previous[0],y1:previous[1],x2:px,y2:py,stroke:color,"stroke-width":2}));mark=svg("circle",{cx:px,cy:py,r:kind==="scatter"?4:2.8,fill:color});previous=[px,py];}
+   else{if(kind==="line"&&previous&&(!temporal||!value.daily||coordinates[i]-previous[2]===86400000))graphic.append(svg("line",{x1:previous[0],y1:previous[1],x2:px,y2:py,stroke:color,"stroke-width":2}));mark=svg("circle",{cx:px,cy:py,r:kind==="scatter"?4:2.8,fill:color});previous=[px,py,temporal?coordinates[i]:0];}
    const tip=svg("title");tip.textContent=String(x[i])+" · "+s.label+": "+v;mark.append(tip);graphic.append(mark);
   }}
  figure.append(text("figcaption",String(value.title||"Gráfica")),graphic);
  const legend=text("div",null,"chat-chart-legend");for(let k=0;k<series.length;k++){const item=text("span");const dot=svg("svg",{viewBox:"0 0 12 12","aria-hidden":"true"});dot.append(svg("circle",{cx:6,cy:6,r:5,fill:CHAT_COLORS[k]}));item.append(dot,text("span",series[k].label));legend.append(item);}figure.append(legend);
  if(value.has_next)figure.append(text("p","Serie construida sobre un resultado limitado.","muted"));
+ if(Array.isArray(value.coverage)){const capped=value.coverage.filter(r=>Array.isArray(r)?r[1]==="row_cap":r.status==="row_cap").length;figure.append(text("small",value.coverage.length+"/"+value.requested_days+" días recogidos · "+capped+" limitados","muted"));}
+ if(temporal&&value.daily)figure.append(text("small","Eje temporal real; los días sin observación interrumpen la línea.","muted"));
  figure.append(chatDetails("Datos de la gráfica",chatResultTable({columns:[value.x_label,...series.map(s=>s.label)],rows:x.map((v,i)=>[v,...series.map(s=>s.values[i])])})));return figure;
 }
 function chatDiagram(value){
@@ -1778,7 +1784,7 @@ function offlineChat(question,history){
  let map=group==="query"?analystData.terms:group==="page"?analystData.allPages:null;
  if(!map){map=new Map();for(const [day,,,c,i,p] of analystData.records)add(map,group==="day"?day:"Total",c,i,p);}
  let rows=[...map].map(([key,v])=>({key,...finalize(v)}));if(group==="day")rows.sort((a,b)=>a.key.localeCompare(b.key));else rows.sort((a,b)=>compareMetric(a,b,sort,sort==="position")||a.key.localeCompare(b.key));
- result.data={group,items:rows.slice(0,group==="day"?500:10),coverage:analytics.coverage,requested_days:analytics.days,has_next:rows.length>(group==="day"?500:10)};result.answer=rows.length?"**Resultados del intervalo seleccionado** · "+metricLabels[sort]+".":"No hay filas visibles para esta consulta.";result.warnings=["Consulta local por reglas, sin modelo de IA ni filtros de texto libre. Filas visibles de Search Console; los días ausentes no son ceros."];if(/gr[aá]fic|chart|plot/.test(q)&&result.data.items.length&&group!=="total"){const items=result.data.items;result.blocks=[{type:"markdown",content:result.answer},{type:"result",ref:"local",value:{kind:"chart",chart_type:group==="day"?"line":"bar",title:metricLabels[sort],x_label:group==="day"?"Fecha":group==="page"?"Página":"Consulta",x:items.map(r=>r.key),series:[{label:metricLabels[sort],values:items.map(r=>r[sort])}],has_next:result.data.has_next}}];result.data=null;}return result;
+ result.data={group,items:rows.slice(0,group==="day"?500:10),coverage:analytics.coverage,requested_days:analytics.days,has_next:rows.length>(group==="day"?500:10)};result.answer=rows.length?"**Resultados del intervalo seleccionado** · "+metricLabels[sort]+".":"No hay filas visibles para esta consulta.";result.warnings=["Consulta local por reglas, sin modelo de IA ni filtros de texto libre. Filas visibles de Search Console; los días ausentes no son ceros."];if(/gr[aá]fic|chart|plot/.test(q)&&result.data.items.length&&group!=="total"){const items=result.data.items;result.blocks=[{type:"markdown",content:result.answer},{type:"result",ref:"local",value:{kind:"chart",chart_type:group==="day"?"line":"bar",title:metricLabels[sort],x_label:group==="day"?"Fecha":group==="page"?"Página":"Consulta",x:items.map(r=>r.key),series:[{label:metricLabels[sort],values:items.map(r=>r[sort])}],has_next:result.data.has_next,daily:group==="day",coverage:result.data.coverage,requested_days:result.data.requested_days}}];result.data=null;}return result;
 }
 let chatAdapter={scope:()=>graph?["offline",graph.site,graph.crawl_id,analytics?.property??null,analytics?.start??null,analytics?.end??null]:null,label:()=>graph?graph.site+" · "+(analytics?analytics.start+" / "+analytics.end:"Solo estructura"):"Carga un grafo.",ready:()=>!!graph,request:async(q,h)=>offlineChat(q,h),after:async()=>{}};
 if(!chatIsServer){const opt=text("option","Local · sin IA");opt.value="offline";$("chat-provider").replaceChildren(opt);$("chat-budget").textContent="Sin llamadas a modelos";$("chat-mode-note").textContent="Modo autónomo: consultas locales predefinidas, sin modelo de IA.";}
