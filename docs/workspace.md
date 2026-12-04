@@ -60,8 +60,8 @@ marketing-web-analytics plan --all
 marketing-web-analytics collect --all --confirm-authorized
 marketing-web-analytics crawl --all --confirm-authorized
 marketing-web-analytics acquire-all --confirm-authorized
-marketing-web-analytics crawl --site itcl --confirm-authorized
-marketing-web-analytics crawl --site itcl --full --confirm-authorized
+marketing-web-analytics crawl --site example --confirm-authorized
+marketing-web-analytics crawl --site example --full --confirm-authorized
 marketing-web-analytics serve --check-config
 marketing-web-analytics serve
 ~~~
@@ -98,7 +98,7 @@ Abre http://127.0.0.1:8000 (o el puerto configurado).
 
 El contenido documental opcional también admite el mismo TOML:
 ~~~sh
-python -m marketing_web_analytics.intelligence.acquire --site itcl --url https://itcl.es/ --confirm-authorized
+python -m marketing_web_analytics.intelligence.acquire --site example --url https://example.com/ --confirm-authorized
 ~~~
 No descarga todo el texto de todas las páginas automáticamente; el
 almacén documental sigue siendo independiente y acotado.

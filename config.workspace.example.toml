@@ -37,15 +37,15 @@ exclude_query_parameters = ["utm_source", "utm_medium", "utm_campaign", "utm_con
 # Repeat this block for each explicitly authorized site. Paths are relative to data_root
 # (directory) and the site directory (database). A site can omit property/database.
 [[sites]]
-id = "itcl"
-label = "ITCL"
-start_url = "https://itcl.es/"
-property = "sc-domain:itcl.es"
-directory = "itcl"
+id = "example"
+label = "Example site"
+start_url = "https://example.com/"
+property = "sc-domain:example.com"
+directory = "example"
 database = "analytics.sqlite"
 # Optional per-site overrides, including explicitly authorized aliases:
 # [sites.scope]
-# additional_hosts = ["www.itcl.es"]
+# additional_hosts = ["www.example.com"]
 # [sites.crawler]
 # max_pages = 1000
 

@@ -58,7 +58,7 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_example_and_paths(self) -> None:
         example = load_workspace(EXAMPLE)
-        self.assertEqual(example.sites[0].id, "itcl")
+        self.assertEqual(example.sites[0].id, "example")
         workspace = load_workspace(self.path)
         self.assertEqual(workspace.select("alpha")[0].database,
                          self.root / "data/alpha/history/source.sqlite")
