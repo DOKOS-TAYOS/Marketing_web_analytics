@@ -125,3 +125,29 @@ class IntelligenceTests(unittest.TestCase):
             self.assertEqual(store.get("demo", Taxonomy("v2", "new", (category,)), ["ai"]), {})
             store.set("demo", taxonomy, "ai", None)
             self.assertEqual(store.get("demo", taxonomy, ["ai"]), {})
+
+
+    def test_phrase_index_matches_literal_reference(self) -> None:
+        from itertools import product
+        from marketing_web_analytics.intelligence.taxonomy import Category, Taxonomy
+
+        categories = (
+            Category("first", "technology", "First", ("machine learning", "ai", "c++")),
+            Category("second", "sector", "Second", ("learning", "energy", "ai")),
+            Category("third", "application", "Third", ("solar energy", "c#", "visión artificial")),
+            Category("unusual", "intent", "Unusual", ("", " ai", "machine  learning", "AI")),
+        )
+        taxonomy = Taxonomy("v1", "test", categories)
+        words = ("AI", "Machine", "learning", "energy", "solar", "C++", "C#",
+                 "visión", "artificial", "chair", "ＡＩ", "!")
+        queries = ["", " ", "chair", "machine-learning", "ai_ai", "AI\tenergy",
+                   " ".join(["ai"] * 65), "c++ c# c", "machine  learning",
+                   "VISIÓN ARTIFICIAL"]
+        queries.extend(" ".join(parts) for parts in product(words, repeat=3))
+        for query in queries:
+            padded = " " + normalize(query) + " "
+            expected = tuple(category.id for category in categories
+                             if any(" " + alias + " " in padded for alias in category.aliases))
+            self.assertEqual(taxonomy.classify(query), expected, query)
+        self.assertEqual(taxonomy.classify("machine learning energy"), ("first", "second"))
+        self.assertEqual(taxonomy, Taxonomy("v1", "test", categories))

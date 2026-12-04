@@ -109,6 +109,23 @@ class Telemetry:
                 events = list(reversed(self.memory[-scan_limit:]))
         else:
             with closing(self.connect()) as db:
+                if identifier is not None:
+                    # Filter only the retained window; deserialize matching rows
+                    # in Python rather than materializing every event.
+                    try:
+                        rows = db.execute(
+                            "SELECT payload FROM (SELECT seq,payload FROM operational_event "
+                            "ORDER BY seq DESC LIMIT ?) WHERE ? IN ("
+                            "json_extract(payload,'$.request_id'),json_extract(payload,'$.job_id'),"
+                            "json_extract(payload,'$.attempt_id'),json_extract(payload,'$.reservation_id')) "
+                            "ORDER BY seq DESC LIMIT ?", (scan_limit, identifier, limit),
+                        ).fetchall()
+                    except sqlite3.OperationalError as exc:
+                        # JSON support can be omitted from older/custom SQLite builds.
+                        if "no such function: json_extract" not in str(exc):
+                            raise
+                    else:
+                        return [json.loads(row[0]) for row in rows]
                 rows = db.execute("SELECT payload FROM operational_event ORDER BY seq DESC LIMIT ?",
                                   (scan_limit,)).fetchall()
             events = [json.loads(row[0]) for row in rows]
