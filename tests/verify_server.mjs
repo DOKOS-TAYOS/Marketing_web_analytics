@@ -39,6 +39,13 @@ try{
  await wait("!chatBusy&&$('chat-results').querySelector('table')!==null","chat result");
  await check("$('chat-results').textContent.includes('example guide')","deterministic results");
  await check("$('chat-results').querySelector('th:nth-child(2) button').textContent.includes('Longitud')","chat query length");
+ await check("chatTurns.length===1&&chatContext().length===1&&JSON.parse(localStorage.getItem(CHAT_STORE))[chatScopeKey].turns.length===1","browser persistence");
+ await evaluate("$('chat-question').value='Now by impressions';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
+ await wait("!chatBusy&&chatTurns.length===2","follow-up");
+ await evaluate("$('chat-results').replaceChildren();chatScopeKey=null;syncChat()");
+ await check("chatTurns.length===2&&$('chat-results').querySelectorAll('.chat-turn').length===2","restore conversation");
+ await check("chatMarkdown('**bold** <img src=x>').querySelector('strong').textContent==='bold'&&!chatMarkdown('<img src=x>').querySelector('img')","safe Markdown");
+ await evaluate("$('chat-clear').click()");await check("chatTurns.length===0&&!$('chat-empty').hidden","new chat");
  await evaluate("document.querySelector('[data-view=pages]').click()");
  await check("$('analysis-chat').hidden&&!$('analysis-pages').hidden","navigation");
  await evaluate("document.querySelector('[data-view=intelligence]').click()");
