@@ -20,7 +20,7 @@ let graph=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Ma
 let analystData=null;
 let visible=[],coords=new Map(),nodeElements=new Map(),edgeElements=[],focusId=null,view=[0,0,1000,800],homeView=[0,0,1000,800],drag=null,hovering=false,manualPositions=new Map(),suppressClick=null;
 function status(message,error=false){$("status").hidden=!message;$("status").textContent=message;$("status").dataset.error=String(error);}
-function info(){status("");const coverage=$("coverage-brief");coverage.hidden=!analytics;coverage.textContent=analytics?analytics.coverage.length+"/"+analytics.days+" días · "+analytics.capped+" limitados":"";coverage.title=analytics?analytics.unmatched+" URL sin correspondencia en el grafo":"";$("site").title=[graphName,dbName,graph?.crawl?.stop_reason,analytics?analytics.coverage.length+"/"+analytics.days+" días recogidos · "+analytics.capped+" limitados · "+analytics.unmatched+" URL sin correspondencia":""].filter(Boolean).join(" · ");}
+function info(){status("");const coverage=$("coverage-brief");coverage.hidden=!analytics;coverage.textContent=analytics?analytics.coverage.length+"/"+analytics.days+" d":"";coverage.title=analytics?analytics.coverage.length+"/"+analytics.days+" días recogidos · "+analytics.capped+" limitados · "+analytics.unmatched+" URL sin correspondencia en el grafo":"";coverage.classList.toggle("partial",!!analytics&&(analytics.capped>0||analytics.coverage.length<analytics.days));$("site").title=[graphName,dbName,graph?.crawl?.stop_reason,analytics?analytics.coverage.length+"/"+analytics.days+" días recogidos · "+analytics.capped+" limitados · "+analytics.unmatched+" URL sin correspondencia":""].filter(Boolean).join(" · ");}
 function validateURL(value){if(typeof value!=="string"||value.length>8192||!/^[\x21-\x7e]+$/.test(value)||value.includes("\\")||value.includes("#"))throw Error("URL inválida.");let u;try{u=new URL(value);}catch{throw Error("URL inválida.");}if(!["http:","https:"].includes(u.protocol)||u.username||u.password||u.port)throw Error("URL no admitida.");return u;}
 function validateGraph(g){
  if(!g||g.schema_version!==1||!Array.isArray(g.nodes)||!Array.isArray(g.edges)||!g.nodes.length||g.nodes.length>MAX_NODES||g.edges.length>MAX_EDGES)throw Error("Versión o tamaño del grafo no admitidos.");
@@ -150,7 +150,7 @@ function edgeGeometry(e){
  const x1=a.x+(cx-a.x)*a.r/da,y1=a.y+(cy-a.y)*a.r/da,x2=b.x+(cx-b.x)*(b.r+6*mapUnit)/db,y2=b.y+(cy-b.y)*(b.r+6*mapUnit)/db;
  return "M"+x1+" "+y1+" Q"+cx+" "+cy+" "+x2+" "+y2;
 }
-function updateMapCount(){const drawn=edgeElements.filter(([el])=>!!el.getAttribute("d")).length;$("graph-count").textContent=mapCountPrefix+drawn+"/"+mapCountTotal+" enlaces internos al mapa"+mapCountSuffix;}
+function updateMapCount(){const drawn=edgeElements.filter(([el])=>!!el.getAttribute("d")).length;const message=mapCountPrefix+drawn+"/"+mapCountTotal+" enlaces internos al mapa"+mapCountSuffix;$("graph-count").textContent=message;$("graph-count-help").title=message;}
 let mapCountPrefix="",mapCountTotal=0,mapCountSuffix="";
 function updateNodePosition(id,x,y){
  const p=coords.get(id);if(!p||!Number.isFinite(x)||!Number.isFinite(y))return;

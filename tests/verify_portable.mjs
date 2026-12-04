@@ -101,6 +101,7 @@ async function run(width,height){
   await evaluate("$('fit').click()");await check("$('map').getAttribute('viewBox')==="+JSON.stringify(before),"reset zoom");
   await upload("db-file",join(root,"demo","analytics.sqlite"));
   await check("!$('date-controls').hidden&&analytics!==null","SQLite enabled");
+  await check("getComputedStyle(document.querySelector('header')).flexWrap==='nowrap'&&getComputedStyle(document.querySelector('.graph-tools')).flexWrap==='nowrap'","single-line toolbars");
   await evaluate("document.querySelector('[data-tab=analytics]').click()");
   await check("$('inspector').textContent.includes('example product')&&$('inspector').textContent.includes('350')","SQLite query and metrics");
   await evaluate("$('start').value='2026-11-02';$('apply').click()");
@@ -224,10 +225,17 @@ async function run(width,height){
   await evaluate("termScope.clear();renderHistory()");
   await check("calculate(db,analytics.property,'2025-10-01','2026-11-02').analytics.days>366","long viewer interval");
   await evaluate("$('history-clear').click()");
-  await change("history-scope","breakdown");await input("breakdown-page","https://example.com/products");await evaluate("$('breakdown-apply').click()");
+  await change("history-scope","all");await input("breakdown-page","https://example.com/products");
+  await check("$('history-scope').value==='breakdown'&&breakdownPages.size===1","exact URL activates breakdown immediately");
   await check("selectedHistory().length===2&&selectedHistory()[0].rows[0].metrics.impressions===150&&selectedHistory()[1].rows[0].metrics.impressions===150","page breakdown total and exact query");
   await evaluate("$('breakdown-terms').querySelector('input[type=checkbox]').click()");
   await check("selectedHistory().length===1","breakdown query toggles");
+  await input("breakdown-page","guide");
+  await check("!$('breakdown-suggestions').hidden&&$('breakdown-suggestions').textContent.includes('/guide')","history page suggestions");
+  await evaluate("$('breakdown-suggestions').querySelector('button').click()");
+  await check("breakdownPages.size===2&&selectedHistory()[0].rows[0].metrics.impressions===analystData.records.filter(r=>r[0]===analytics.start&&breakdownPages.has(r[1])).reduce((sum,r)=>sum+r[4],0)&&selectedHistory().length>=2","multiple pages combined metrics and automatic queries");
+  await evaluate("$('breakdown-pages').querySelector('button').click()");
+  await check("breakdownPages.size===1&&selectedHistory()[0].label.includes('/guide')","remove selected page");
   await change("history-scope","compare");
   await check("comparisonSeries.length===0","clear series");
   await change("history-scope","term");
@@ -246,6 +254,9 @@ async function run(width,height){
   await evaluate("$('route-clear').click()");await check("lastRoute===null","clear route");
   await show("audit");await check("$('audit-table').querySelectorAll('tbody tr').length>0","audit rows");
   await change("audit-kind","http");await check("$('audit-table').textContent.includes('/gone')","linked error audit");
+  await evaluate("$('audit-hide-downloads').click();$('audit-hide-wp-content').click()");
+  await check("selectedAudit([{kind:'http',url:'https://example.com/download/1'},{kind:'http',url:'https://example.com/wp-content/a.js'},{kind:'http',url:'https://example.com/gone'}]).length===1&&!hideDownloads&&!hideWpContent","audit content exclusions independent");
+  await evaluate("$('audit-hide-downloads').click();$('audit-hide-wp-content').click()");
   for(const k of ["unreachable","no-incoming","deep","title","description","h1","ctr","all"])await change("audit-kind",k);
   await show("reports");await check("reportData().analytics.totals.impressions===570&&$('report-content').textContent.includes('Indicios')","report totals");
   await check("csvText(['x'],[['=1+1']]).includes(\"'=1+1\")","formula text safe");

@@ -49,7 +49,7 @@ function treeChildren(groups){
 function renderHierarchy(){
  if(!graph)return;
  const data=hierarchyGroups(hierarchyPrefix),groups=data.groups,root=$("hierarchy-map");
- $("hierarchy-location").textContent=hierarchyPrefix.length?hierarchyPrefix.join(" / "):"Todos los hosts del snapshot";
+ $("hierarchy-location").textContent=hierarchyPrefix.length?hierarchyPrefix.join(" / "):"Todos los hosts";$("analysis-hierarchy").classList.toggle("visual-mode",hierarchyMode==="visual");
  $("hierarchy-up").disabled=!hierarchyPrefix.length;$("hierarchy-root").disabled=!hierarchyPrefix.length;
  summary("hierarchy-summary",[["URL del nivel",fmt(data.pages)],["Grupos y páginas",fmt(groups.length)],["Enlaces internos al nivel",fmt(data.internal)]]);
  // The tree is based on URL prefix containment, never hyperlinks.
@@ -124,7 +124,7 @@ function sitemapCard(g,color,initialGroups=null,rootCard=false){
 }
 function renderVisualSitemap(data){
  const root=$("sitemap-tree"),groups=data.groups;root.replaceChildren();
- $("sitemap-info").textContent="Enfoca una tarjeta para consultar sus detalles. Abre o cierra ramas con un clic. Doble clic en una página para seleccionarla.";
+ $("sitemap-info").textContent="";$("sitemap-info").title="Clic: desplegar. Doble clic: abrir página. Ctrl+rueda: zoom.";
  const list=text("ul",null,"sitemap-root");
  const single=!hierarchyPrefix.length&&groups.length===1&&!groups[0].leaf;
  const g=single?groups[0]:{label:hierarchyPrefix.at(-1)||"Sitio",parts:hierarchyPrefix.slice(),leaf:false,pages:data.pages,observed:groups.reduce((a,b)=>a+b.observed,0),errors:groups.reduce((a,b)=>a+b.errors,0),metricPages:groups.reduce((a,b)=>a+b.metricPages,0),clicks:groups.reduce((a,b)=>a+b.clicks,0),impressions:groups.reduce((a,b)=>a+b.impressions,0)};
