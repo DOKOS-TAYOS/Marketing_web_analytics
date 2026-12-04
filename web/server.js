@@ -134,8 +134,12 @@ function renderDiagnostics(data,events){
  diagTable(root,"diag-days",["Día","Llamadas IA","OpenAI","Coste OpenAI conocido","Coste desconocido"],t.daily.map(d=>[d.day,d.provider_calls,d.openai_calls,diagMoney(d.openai_known_cost_nanos),d.openai_unknown_cost_calls]));
  root.append(text("h3","Rutas HTTP (proceso actual)"));
  diagTable(root,"diag-routes",["Ruta","Peticiones","Errores 4xx/5xx","Media ms","P95 aprox.","Máximo ms"],p.routes.map(r=>[r.route,r.count,r.errors,r.mean_ms,r.p95_bucket_upper_ms==null?">30000 ms":"≤"+r.p95_bucket_upper_ms+" ms",r.max_ms]));
+ root.append(text("h3","Agente analítico por modelo y prompt"),text("p","Inicios sin final en ventana: "+(t.unmatched_agent_starts_in_retained_window??0)));
+ diagTable(root,"diag-agent-runs",["Proveedor / modelo / revisión","Prompt","Ejecuciones","Finalizaciones","Media ms"],(t.agent_runs||[]).map(a=>[a.provider+" / "+a.model+" / "+a.revision,a.prompt_revision,a.runs,Object.entries(a.outcomes).map(([k,v])=>k+": "+v).join(" · "),(a.elapsed_ms/a.runs).toFixed(1)]));
+ root.append(text("h3","Herramientas del agente"));
+ diagTable(root,"diag-agent-tools",["Herramienta","Pasos","Fallos","Errores","Media ms"],(t.agent_tools||[]).map(a=>[a.tool,a.steps,a.failures,Object.entries(a.errors).map(([k,v])=>k+": "+v).join(" · "),(a.elapsed_ms/a.steps).toFixed(1)]));
  root.append(text("h3",diagnosticSnapshot?.identifier?"Eventos del ID seleccionado":"Últimos eventos"));
- diagTable(root,"diag-events",["UTC","Evento","Resultado / error","Petición / trabajo / intento","Duración ms"],events.map(e=>[e.timestamp,e.event,[e.outcome??e.status,e.error,e.http_status].filter(v=>v!=null).join(" · "),[e.request_id,e.job_id,e.attempt_id].filter(Boolean).join(" / "),diagValue(e.elapsed_ms)]));
+ diagTable(root,"diag-events",["UTC","Evento / herramienta","Resultado / error","Petición / trabajo / intento / agente","Paso","Duración ms"],events.map(e=>[e.timestamp,[e.event,e.tool].filter(Boolean).join(" · "),[e.outcome??e.status,e.error,e.http_status].filter(v=>v!=null).join(" · "),[e.request_id,e.job_id,e.attempt_id,e.agent_id].filter(Boolean).join(" / "),diagValue(e.agent_step),diagValue(e.elapsed_ms)]));
 }
 async function refreshDiagnostics(){
  if(diagnosticPending)return;
