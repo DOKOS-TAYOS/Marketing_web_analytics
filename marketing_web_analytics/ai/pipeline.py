@@ -71,7 +71,7 @@ class InferenceEngine:
         estimate = 0
         called = False
         usage = Usage(None, None)
-        cost = None
+        cost = 0 if self.provider.kind == "llama_cpp" else None
         outcome = "error"
         error = "internal"
         http_status = None

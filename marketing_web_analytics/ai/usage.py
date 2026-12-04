@@ -149,3 +149,15 @@ class UsageLedger:
         period = _month(month) if month is not None else datetime.now(timezone.utc).strftime("%Y-%m")
         with closing(self._connect()) as connection:
             return {"month": period, **self._totals(connection, period)}
+
+
+    def diagnostics(self, month: str | None = None) -> dict:
+        """Break down unsettled reservations without changing budget calculations."""
+        period = _month(month) if month is not None else datetime.now(timezone.utc).strftime("%Y-%m")
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT state, COUNT(*), SUM(reserved), SUM(actual) FROM ai_reservation "
+                "WHERE month=? GROUP BY state", (period,)).fetchall()
+        return {"month": period, "states": [
+            {"state": state, "count": count, "reserved_nanos": reserved, "actual_nanos": actual}
+            for state, count, reserved, actual in rows]}

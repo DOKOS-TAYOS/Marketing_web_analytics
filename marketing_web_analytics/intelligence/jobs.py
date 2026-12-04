@@ -11,6 +11,9 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
+from time import monotonic
+
+from ..telemetry import REQUEST_ID, Telemetry, correlation
 from typing import Callable
 from uuid import uuid4
 
@@ -47,11 +50,15 @@ class JobStore:
         db.row_factory = sqlite3.Row
         return db
 
-    def recover(self) -> None:
+    def recover(self) -> list[str]:
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            identifiers = [row[0] for row in db.execute(
+                "SELECT id FROM analysis_job WHERE state IN ('queued','running')")]
             db.execute("UPDATE analysis_job SET state='interrupted', updated=?, "
                        "error='Server stopped; submit a new job explicitly' "
                        "WHERE state IN ('queued','running')", (_now(),))
+        return identifiers
 
     def create(self, spec: dict) -> str:
         identifier = uuid4().hex
@@ -124,8 +131,9 @@ class JobStore:
 
 
 class JobRunner:
-    def __init__(self, store: JobStore) -> None:
+    def __init__(self, store: JobStore, telemetry: Telemetry | None = None) -> None:
         self.store = store
+        self.telemetry = telemetry
         self.stopping = Event()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mwa-analysis")
 
@@ -133,14 +141,38 @@ class JobRunner:
         if self.stopping.is_set():
             raise JobBusy("Server is stopping")
         identifier = self.store.create(spec)
+        request_id = REQUEST_ID.get()
+        task = spec.get("kind") if spec.get("kind") in {"report", "classify"} else "other"
+        with correlation(request_id=request_id, job_id=identifier):
+            if self.telemetry:
+                self.telemetry.emit("job", outcome="queued", task=task)
         try:
-            self.executor.submit(self._run, identifier, operation)
+            self.executor.submit(self._run, identifier, operation, request_id, task)
         except RuntimeError:
             self.store.finish(identifier, "interrupted", error="Worker unavailable")
             raise JobBusy("Worker unavailable") from None
         return identifier
 
-    def _run(self, identifier: str, operation: Callable) -> None:
+    def _run(self, identifier: str, operation: Callable, request_id: str | None,
+             task: str) -> None:
+        with correlation(request_id=request_id, job_id=identifier):
+            started = monotonic()
+            if self.telemetry:
+                self.telemetry.emit("job", outcome="running", task=task)
+            try:
+                self._execute(identifier, operation)
+            finally:
+                if self.telemetry:
+                    try:
+                        row = self.store.get(identifier)
+                    except sqlite3.Error:
+                        row = None
+                    self.telemetry.emit("job", task=task, outcome=row["state"] if row else "unknown",
+                                        elapsed_ms=round((monotonic() - started) * 1000, 2),
+                                        error=row["error"] if row else "state_unavailable",
+                                        done=row["done"] if row else None, total=row["total"] if row else None)
+
+    def _execute(self, identifier: str, operation: Callable) -> None:
         def checkpoint(done: int, total: int) -> None:
             if self.stopping.is_set():
                 raise JobCancelled()
