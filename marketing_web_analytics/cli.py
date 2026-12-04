@@ -2,12 +2,15 @@
 
 import argparse
 import logging
+import signal
 import sqlite3
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
-from threading import Event
+from threading import Event, current_thread, main_thread
 from time import perf_counter
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -55,26 +58,46 @@ def _operational_config(config: Config) -> Config:
     """Bound routine operator-run HTTPS crawls, without weakening site policy."""
     if urlsplit(config.start_url).scheme != "https":
         raise ValueError("Operational crawl requires HTTPS")
-    limits = config.limits
-    ceilings = {
-        "max_pages": 5000, "max_depth": 100, "max_requests": 15000,
-        "max_response_bytes": 4 * 1024**2,
-        "max_total_response_bytes": 8 * 1024**3,
-        "max_redirects": 5, "max_duration_seconds": 21600,
-        "max_sitemaps": 200, "max_sitemap_depth": 5,
-        "max_discovered_urls": 20000, "max_links": 500000,
-        "timeout_seconds": 20,
-    }
-    bounded = replace(limits, **{name: min(getattr(limits, name), ceiling)
-                                 for name, ceiling in ceilings.items()},
-                      download_delay=max(1.0, limits.download_delay))
-    return replace(config, limits=bounded)
+    # CrawlLimits validates the operator's budgets. Keep the mandatory
+    # network pacing floor; the pilot retains its smaller ceilings.
+    return replace(config, limits=replace(config.limits,
+                                          download_delay=max(1.0, config.limits.download_delay)))
+
+
+@contextmanager
+def _cooperative_interrupt(cancellation: Event) -> Iterator[None]:
+    """First Ctrl+C requests a partial snapshot; a second forces interruption."""
+    if current_thread() is not main_thread():
+        yield
+        return
+    previous = signal.getsignal(signal.SIGINT)
+
+    def interrupt(_signum: int, _frame: object) -> None:
+        if cancellation.is_set():
+            raise KeyboardInterrupt
+        cancellation.set()
+
+    signal.signal(signal.SIGINT, interrupt)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 def run_crawl(config: Config, cancellation: Event | None = None, *,
               render_report: bool = False, publish_current: bool = False,
               reuse_previous: bool = True, recover: bool = False) -> int:
-    """Run the existing acquisition pipeline and retain partial snapshots."""
+    """Run the acquisition with cooperative terminal cancellation."""
+    cancellation = cancellation if cancellation is not None else Event()
+    with _cooperative_interrupt(cancellation):
+        return _run_crawl(config, cancellation, render_report=render_report,
+                          publish_current=publish_current, reuse_previous=reuse_previous,
+                          recover=recover)
+
+
+def _run_crawl(config: Config, cancellation: Event, *, render_report: bool,
+               publish_current: bool, reuse_previous: bool, recover: bool) -> int:
+    """Retain the completed portion without replacing the prior current graph."""
     # Reject unusable output directories before issuing any request.
     config.output_directory.mkdir(parents=True, exist_ok=True)
     from .page_cache import PageCache
@@ -96,6 +119,8 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
         result.export(graph, crawl_id)
         if render_report and result.stop_reason != "cancelled":
             export_viewer(graph, graph.with_suffix(".html"))
+        if result.stop_reason == "cancelled":
+            progress.set_phase("cancelled")
     if render_report and result.stop_reason != "cancelled":
         _LOG.info("Offline report written for snapshot %s", crawl_id)
     total_elapsed = perf_counter() - started

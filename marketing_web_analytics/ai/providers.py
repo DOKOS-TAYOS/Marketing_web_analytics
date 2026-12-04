@@ -9,12 +9,14 @@ import json
 import ssl
 from pathlib import Path
 from time import monotonic
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel
+
+from .local_server import LocalServerError, ManagedLlama
 
 MAX_REQUEST_BYTES = 512 * 1024
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
@@ -88,6 +90,7 @@ class StructuredProvider:
     timeout_seconds: float = 60.0
     ca_file: Path | None = None
     deadline: float | None = None
+    managed: ManagedLlama | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "base_url", _endpoint(self.kind, self.base_url))
@@ -125,6 +128,15 @@ class StructuredProvider:
         return route, encoded
 
     def generate(self, model: str, request: StructuredRequest) -> tuple[BaseModel, Usage]:
+        if self.managed is not None:
+            try:
+                with self.managed.session(self.deadline) as key:
+                    return replace(self, api_key=key, managed=None)._generate(model, request)
+            except LocalServerError:
+                raise ProviderError("Managed WSL llama.cpp unavailable", code="transport") from None
+        return self._generate(model, request)
+
+    def _generate(self, model: str, request: StructuredRequest) -> tuple[BaseModel, Usage]:
         route, encoded = self.encode(model, request)
         headers = {"Content-Type": "application/json"}
         if self.api_key:

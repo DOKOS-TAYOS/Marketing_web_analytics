@@ -397,6 +397,22 @@ class Tools:
 
 
 def answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngine) -> dict:
+    managed = engine.provider.managed
+    if managed is None:
+        return _answer_agent_traced(dataset, request, engine)
+    if request.site_id != dataset.id or request.provider != engine.provider.kind:
+        raise ValueError("Inconsistent chat scope")
+    # Cold model loading/download is bounded separately from the analytical
+    # agent deadline. An outer lease prevents unloading between its steps.
+    from .local_server import LocalServerError
+    try:
+        with managed.session():
+            return _answer_agent_traced(dataset, request, engine)
+    except LocalServerError:
+        raise ProviderError("Managed WSL llama.cpp unavailable", code="transport") from None
+
+
+def _answer_agent_traced(dataset: Dataset, request: ChatRequest, engine: InferenceEngine) -> dict:
     token = AGENT_ID.set(uuid4().hex)
     started = monotonic()
     telemetry = engine.telemetry

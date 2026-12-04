@@ -84,7 +84,11 @@ async function submitIntel(kind){
  try{const response=await serverJSON("/api/v1/jobs",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"analysis"},body:JSON.stringify(body)});await refreshIntelJobs();$("intel-jobs").value=response.id;await watchIntel(response.id);}
  catch(e){intelStatus(serverError(e));}finally{intelPending=false;syncIntelligence();}
 }
-$("intel-provider").addEventListener("change",()=>{$("intel-cloud").checked=false;syncIntelligence();});
+$("intel-provider").addEventListener("change",()=>{
+ const provider=$("intel-provider").value;
+ if(provider&&provider!==activeAiProvider){chooseAiProvider(provider);return;}
+ $("intel-cloud").checked=false;syncIntelligence();
+});
 $("intel-cloud").addEventListener("change",syncIntelligence);
 $("intel-report").addEventListener("click",()=>submitIntel("report"));
 $("intel-classify").addEventListener("click",()=>submitIntel("classify"));
@@ -99,8 +103,7 @@ async function initializeIntelligence(){
   intelConfig=await serverJSON("/api/v1/analysis/config");
   $("intel-taxonomy").textContent=intelConfig.enabled?"Taxonomía "+intelConfig.taxonomy:"Inteligencia comercial no configurada";
   if(intelConfig.enabled){
-   intelProviders=await serverJSON("/api/v1/ai/providers");
-   for(const p of intelProviders){const o=text("option",p.model+" (etiquetas "+p.provider+")");o.value=p.provider;$("intel-provider").append(o);}
+   intelProviders=await getServerProfiles();
    await refreshIntelJobs();
   }
  }catch(e){intelStatus(serverError(e));}

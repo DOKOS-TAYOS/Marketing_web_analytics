@@ -14,7 +14,7 @@ recogidos. No es necesario instalar todas las modalidades.
 | MWA_OPERATOR_PASSWORD | Solo modo servidor: elige una contraseña aleatoria propia de 24 a 256 caracteres ASCII imprimibles sin espacios |
 | client_secret.json (OAuth de escritorio) y acceso de lectura a la propiedad Google | Solo para adquirir o actualizar Search Console; no para visualizar datos existentes |
 | OPENAI_API_KEY | Solo si habilitas OpenAI; verifica el modelo accesible, tarifas, facturación y presupuesto |
-| GGUF y endpoint llama.cpp | Solo si habilitas inferencia local; MWA_LLAMA_API_KEY si exige autenticación y certificado PEM de CA si usa una CA privada |
+| GGUF y llama.cpp | Solo para IA local; WSL2/CUDA administrado desde Windows o endpoint externo autorizado |
 | Acceso SSH | Si el servidor está en otra máquina |
 
 No hacen falta claves de GA4, Bing ni cuentas de servicio de Google.
@@ -78,8 +78,10 @@ No copies bases en curso de escritura. Reinicia tras cambiar el catálogo.
 ## 5. Habilitar IA solo después de comprobar el entorno
 
 Sigue [configuración de IA](configuracion-ia.md) y
-[evaluación](evaluacion-ia.md). Selecciona explícitamente el proveedor en
-el chatbot o la clasificación. El informe determinista no invoca modelos;
+[evaluación](evaluacion-ia.md). En Windows con RTX 40/50 usa el
+[instalador WSL/CUDA](instalacion-llama-wsl.md): `scripts/install_llama_wsl.ps1`.
+El botón de cabecera selecciona el proveedor (Cloud por defecto si está
+configurado); el modelo local administrado arranca al necesitarse. El informe determinista no invoca modelos;
 usa etiquetas almacenadas si las seleccionas. El acceso al modelo remoto
 requiere autorización de transferencia y presupuesto. No hay reintentos
 ni cambios automáticos de proveedor. Abre Chatbot para consultar datos con el proveedor elegido. El historial de diez mensajes se conserva en el navegador por ámbito; puedes borrarlo o desactivar la persistencia en Opciones. El HTML offline usa consultas locales por reglas, no modelos.

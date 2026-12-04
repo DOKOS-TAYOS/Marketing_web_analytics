@@ -29,7 +29,7 @@ async function run(width,height){
   async function upload(id,file){
    const {root}=await send("DOM.getDocument");const {nodeId}=await send("DOM.querySelector",{nodeId:root.nodeId,selector:"#"+id});
    await send("DOM.setFileInputFiles",{nodeId,files:[file]});
-   for(let i=0;i<200;i++){if(await evaluate("!document.getElementById("+JSON.stringify(id)+").disabled"))break;await sleep(50);}
+   for(let i=0;i<600;i++){if(await evaluate("!document.getElementById("+JSON.stringify(id)+").disabled"))break;await sleep(50);}
    await check("!document.getElementById("+JSON.stringify(id)+").disabled","file load timeout "+id);
    if(await evaluate("document.getElementById('status').dataset.error==='true'"))throw Error(await evaluate("document.getElementById('status').textContent"));
   }
@@ -331,6 +331,12 @@ async function run(width,height){
    await evaluate("$('clear-db').click()");
    const {data: dense}=await send("Page.captureScreenshot",{format:"png"});
    await writeFile(join(screenshots,"preview-dense.png"),Buffer.from(dense,"base64"));
+   await upload("graph-file",join(root,"large.json"));
+   await check("graph.nodes.length===15000&&graph.edges.length===300000","large graph full coverage");
+   await check("$('nodes').querySelectorAll('circle').length<=MAP_LIMIT&&$('edges').querySelectorAll('path').length<=MAP_EDGES","large graph bounded rendering");
+   await show("hierarchy");
+   await check("!$('analysis-hierarchy').hidden","large graph hierarchy");
+   if(errors.length)throw Error("Large graph exceptions: "+errors.join("; "));
   }
   console.log("Portable viewer: real JSON + SQLite + hover + replacement + date filters, viewport "+width+"x"+height);
  }finally{ws?.close();chrome.kill();}

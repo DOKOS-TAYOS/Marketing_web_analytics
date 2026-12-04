@@ -15,18 +15,18 @@ final_lag_days = 4
 max_requests = 1000
 
 [crawler]
-max_pages = 5000
-max_depth = 50
-max_requests = 15000
-max_response_bytes = 2097152
-max_total_response_bytes = 1073741824
+max_pages = 30000
+max_depth = 100
+max_requests = 100000
+max_response_bytes = 4194304
+max_total_response_bytes = 17179869184
 max_redirects = 5
-max_duration_seconds = 21600
+max_duration_seconds = 172800
 max_sitemaps = 200
 max_sitemap_depth = 5
-max_discovered_urls = 20000
-max_links = 500000
-timeout_seconds = 15.0
+max_discovered_urls = 200000
+max_links = 2000000
+timeout_seconds = 20.0
 download_delay = 1.0
 respect_robots_txt = true
 
@@ -71,3 +71,23 @@ timeout_seconds = 60
 # Illustrative only: replace with verified rates in USD nanos/token.
 input_rate = 100
 output_rate = 500
+
+
+# Optional local model. Uncomment both tables to enable managed WSL inference.
+# Cloud remains the initial provider if both profiles are present.
+# [ai.llama_cpp]
+# model = "qwen3.5-4b"
+# revision = "qwen3.5-4b-q4km-v1"
+# base_url = "http://127.0.0.1:8080/v1"
+# max_output_tokens = 2048
+# timeout_seconds = 120
+# [ai.llama_cpp.launch]
+# backend = "wsl"
+# distribution = "Ubuntu" # omit to use the default distribution
+# executable = "llama-server"
+# hf_repo = "ggml-org/Qwen3.5-4B-GGUF:Q4_K_M"
+# context_size = 16384
+# gpu_layers = 99
+# threads = 4
+# startup_timeout_seconds = 600
+# idle_timeout_seconds = 300

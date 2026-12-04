@@ -12,9 +12,9 @@ from .snapshot import load_snapshot
 from .transport import USER_AGENT, strong_etag
 
 _LOG = logging.getLogger(__name__)
-MAX_BYTES = 16 * 1024**2
-MAX_ENTRY_BYTES = 256 * 1024
-MAX_ENTRIES = 5000
+MAX_BYTES = 256 * 1024**2
+MAX_ENTRY_BYTES = 1024 * 1024
+MAX_ENTRIES = 100_000
 EXTRACTOR = "html-links-v1"
 
 

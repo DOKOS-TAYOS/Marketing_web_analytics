@@ -1,11 +1,27 @@
 """Administrator-owned AI profiles. Secrets are process-environment only."""
 
 import os
+import re
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 from .usage import MAX_NANOS, Rates
+
+
+@dataclass(frozen=True)
+class LocalLaunch:
+    """Trusted administrator settings for an application-owned WSL server."""
+    distribution: str | None
+    executable: str
+    model_path: str | None
+    hf_repo: str | None
+    context_size: int
+    gpu_layers: int
+    threads: int
+    startup_timeout_seconds: int
+    idle_timeout_seconds: int
 
 
 @dataclass(frozen=True)
@@ -19,6 +35,7 @@ class Profile:
     timeout_seconds: int = 60
     rates: Rates | None = None
     ca_file: Path | None = None
+    launch: LocalLaunch | None = None
 
 
 @dataclass(frozen=True)
@@ -43,6 +60,48 @@ def _string(value: object) -> str:
     return value
 
 
+def _launch_text(value: object) -> str:
+    if (not isinstance(value, str) or not 1 <= len(value) <= 4096
+            or value != value.strip() or any(ord(c) < 32 or ord(c) == 127 for c in value)):
+        raise ValueError("Invalid local launch setting")
+    return value
+
+
+def _local_launch(value: object, endpoint: str, model: str, api_key: str) -> LocalLaunch:
+    allowed = {"backend", "distribution", "executable", "model_path", "hf_repo",
+               "context_size", "gpu_layers", "threads", "startup_timeout_seconds",
+               "idle_timeout_seconds"}
+    if not isinstance(value, dict) or set(value) - allowed or value.get("backend") != "wsl":
+        raise ValueError("Managed local inference requires backend=wsl")
+    parts = urlsplit(endpoint)
+    if (parts.scheme != "http" or parts.hostname != "127.0.0.1" or parts.port is None
+            or parts.netloc != f"127.0.0.1:{parts.port}" or parts.path.rstrip("/") != "/v1"
+            or parts.query or parts.fragment or api_key or "," in model):
+        raise ValueError("Managed WSL requires a dedicated loopback endpoint and generated authentication")
+    distribution = _launch_text(value["distribution"]) if "distribution" in value else None
+    if distribution is not None and distribution.startswith("-"):
+        raise ValueError("Invalid WSL distribution")
+    executable = _launch_text(value.get("executable", "llama-server"))
+    if executable != "llama-server" and not executable.startswith("/"):
+        raise ValueError("Use llama-server or an absolute Linux executable path")
+    model_path = _launch_text(value["model_path"]) if "model_path" in value else None
+    hf_repo = _launch_text(value["hf_repo"]) if "hf_repo" in value else None
+    if (model_path is None) == (hf_repo is None):
+        raise ValueError("Configure exactly one GGUF path or Hugging Face repository")
+    if model_path is not None and not (model_path.startswith("/") and model_path.lower().endswith(".gguf")):
+        raise ValueError("Use an absolute WSL GGUF path")
+    if hf_repo is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*(?::[A-Za-z0-9_.-]+)?", hf_repo):
+        raise ValueError("Invalid Hugging Face repository")
+    return LocalLaunch(
+        distribution, executable, model_path, hf_repo,
+        _integer(value.get("context_size", 16384), 512, 262144),
+        _integer(value.get("gpu_layers", 99), 0, 999),
+        _integer(value.get("threads", 4), 1, 128),
+        _integer(value.get("startup_timeout_seconds", 600), 5, 1800),
+        _integer(value.get("idle_timeout_seconds", 300), 5, 86400),
+    )
+
+
 def load_ai_config(value: object, config_directory: Path) -> AIConfig:
     if not isinstance(value, dict):
         raise ValueError("Invalid ai table")
@@ -65,7 +124,7 @@ def load_ai_config(value: object, config_directory: Path) -> AIConfig:
             continue
         entry = value[kind]
         extra = ({"input_rate", "output_rate", "cached_input_rate"} if kind == "openai"
-                 else {"base_url", "ca_file"})
+                 else {"base_url", "ca_file", "launch"})
         needed = common | ({"input_rate", "output_rate"} if kind == "openai" else {"base_url"})
         if not isinstance(entry, dict) or not needed <= set(entry) <= common | extra:
             raise ValueError("Invalid AI profile keys")
@@ -74,6 +133,7 @@ def load_ai_config(value: object, config_directory: Path) -> AIConfig:
         timeout = _integer(entry["timeout_seconds"], 1, 600)
         rates = None
         ca_file = None
+        launch = None
         if kind == "openai":
             key = os.environ.get("OPENAI_API_KEY", "")
             if not key:
@@ -92,9 +152,10 @@ def load_ai_config(value: object, config_directory: Path) -> AIConfig:
                 ca_file = (config_directory / ca_value).resolve(strict=True)
                 if not ca_file.is_file() or ca_file.stat().st_size > 1024**2:
                     raise ValueError("Invalid CA certificate file")
-        profiles.append(Profile(kind, model, revision, endpoint, key, output, timeout, rates, ca_file))
-    if not profiles:
-        raise ValueError("Configure at least one provider or omit the ai table")
+            if "launch" in entry:
+                launch = _local_launch(entry["launch"], endpoint, model, key)
+        profiles.append(Profile(kind, model, revision, endpoint, key, output, timeout, rates,
+                                ca_file, launch))
     return AIConfig(root, tuple(profiles), monthly, per_call, value["cache"])
 
 

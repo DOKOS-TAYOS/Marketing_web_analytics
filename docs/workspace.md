@@ -42,6 +42,13 @@ son cero para evitar llamadas pagadas involuntarias. USD nanos = USD * 1e9;
 tarifa USD/millón de tokens * 1000 = nanos/token. Configura límites positivos
 solo después de aprobar el gasto. El chatbot mantiene el consentimiento
 explícito por operación. La taxonomía de ejemplo funciona sin editarla.
+Para habilitar también llama.cpp en Windows con GPU NVIDIA, ejecuta una
+vez `.\scripts\install_llama_wsl.ps1` y descomenta [ai.llama_cpp] y
+[ai.llama_cpp.launch] del ejemplo; consulta la
+[guía WSL/CUDA](instalacion-llama-wsl.md). No sobrescribas el TOML privado.
+Cloud es el modo inicial si están configurados ambos; la primera consulta
+local inicia el servidor automáticamente. Si no usas OpenAI, elimina
+[ai.openai] y no necesitas OPENAI_API_KEY.
 
 ~~~powershell
 .\.venv\Scripts\python.exe -m marketing_web_analytics check-config
@@ -121,7 +128,7 @@ a destinos de redirección. No se reutiliza contenido sin revalidación.
 Un cambio de alcance, versión del extractor o caché incompatible provoca
 una descarga normal. --full omite el caché previo y genera uno nuevo.
 
-El caché derivado (16 MiB, máximo 5000 entradas, 256 KiB por entrada)
+El caché derivado (256 MiB, máximo 100.000 entradas, 1 MiB por entrada)
 no guarda cuerpos HTML; permanece privado. Solo se conserva para el
 grafo publicado correspondiente. El ahorro principal es de bytes
 transferidos y parseo, no de número de peticiones ni de espera obligatoria.
@@ -165,16 +172,24 @@ fixtures sintéticos, no datos corporativos ni peticiones de pago.
 
 ## Recuperar un rastreo incompleto
 
-Ajusta `max_total_response_bytes = 1073741824` (1 GiB) en el bloque
-`[crawler]` de tu configuración privada. El máximo operativo es 8 GiB,
-no cambia los límites de páginas, peticiones, robots ni del cuerpo individual.
-Si `omitted_links` es positivo por el presupuesto de enlaces, eleva
-`max_links = 500000` en `[crawler]` (o en `[sites.crawler]` si existe una
-configuración específica del sitio). El nuevo máximo operativo es 500.000;
-el piloto conserva su límite de 5.000. El presupuesto cuenta apariciones
-individuales, mientras que el JSON agrega los pares origen-destino y guarda
-la multiplicidad en `edges[].count`. El límite independiente de importación
-de 64 MiB del snapshot permanece vigente.
+Los presupuestos operativos de `[crawler]` (o las excepciones por sitio
+en `[sites.crawler]`) se respetan sin recortes silenciosos. El TOML valida
+hasta 100.000 adquisiciones, un millón de peticiones y descubrimientos,
+dos millones de apariciones de enlaces, 32 MiB por cuerpo, 64 GiB de cuerpos
+aceptados y siete días. Los ejemplos proponen un presupuesto de 30.000
+páginas, 100.000 peticiones, 200.000 descubrimientos, dos millones de
+apariciones, 16 GiB y 48 horas, no una estimación de cobertura.
+Se mantienen HTTPS, robots y un segundo mínimo de separación de peticiones.
+El piloto mantiene su perfil restringido. Las apariciones se agregan en
+pares origen-destino y `edges[].count` guarda la multiplicidad. El lector
+admite hasta 512 MiB, un millón de nodos y dos millones de aristas; mide
+la memoria real antes de elevar los presupuestos. No son garantías de
+capacidad para todos los metadatos o equipos.
+Ctrl+C solicita una cancelación cooperativa y guarda un snapshot fechado
+incompleto después del bootstrap, sin reemplazar `graph.json`.
+Una segunda pulsación puede abortar el guardado. Si se cancela durante
+robots inicial, puede no existir un snapshot recuperable.
+
 Los errores se resumen por tipo: tamaño, timeout, DNS, TLS, conexión,
 protocolo HTTP, política de red y otros fallos. Si una representación no
 cabe en el presupuesto restante reducido, el rastreo se detiene con

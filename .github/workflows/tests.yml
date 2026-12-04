@@ -31,6 +31,21 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Compile all Python sources
         run: python -m compileall -q marketing_web_analytics tests scripts
+      - name: Validate WSL installer shell syntax
+        if: runner.os == 'Linux'
+        run: |
+          bash -n scripts/install_llama_wsl.sh
+          bash tests/verify_wsl_checkout.sh
+      - name: Validate WSL installer PowerShell syntax
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'scripts/install_llama_wsl.ps1'), [ref]$tokens, [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) { throw ($errors | Out-String) }
       - run: python -m unittest discover -s tests -v
       - name: Record synthetic hot-path benchmarks (informational)
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
@@ -94,6 +109,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_server_optional.py -v
           python -m unittest discover -s tests -p test_ai_runtime.py -v
+          python -m unittest discover -s tests -p test_local_server.py -v
           python -m unittest discover -s tests -p test_agent.py -v
           python -m unittest discover -s tests -p test_telemetry.py -v
           python -m unittest discover -s tests -p test_server_viewer.py -v

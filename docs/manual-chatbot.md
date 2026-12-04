@@ -6,8 +6,10 @@ El chatbot permite conversaciones sobre una web y un intervalo seleccionados. Co
 
 Arranca el servidor instalado y abre
 http://127.0.0.1:8000. Introduce las credenciales del operador, selecciona
-una web, aplica las fechas y abre Chatbot. Selecciona un proveedor
-configurado, escribe la pregunta y pulsa Consultar. Para GPT debes
+una web, aplica las fechas y abre Chatbot. El botón Cloud/Local junto al
+modo nocturno elige el proveedor; Cloud es el valor inicial si está
+configurado. Con un solo perfil no hay alternancia y con ninguno la IA
+queda apagada. Escribe la pregunta y pulsa Enviar. Para GPT debes
 autorizar expresamente el envío de cada pregunta y su contexto. En el modo básico no se envían la base de datos, tablas de resultados ni documentos al modelo. En el avanzado se requiere consentimiento adicional explícito para enviar resultados acotados de herramientas. El contexto incluye preguntas anteriores y planes de operación validados; los filtros exactos deben figurar en las preguntas conservadas. El límite de 16 KiB del cuerpo puede reducir el número de turnos enviados. Las referencias ambiguas a resultados concretos pueden no resolverse.
 
 Escribe en el cuadro inferior (Enter para enviar, Mayús + Enter para salto de línea), con negrita, cursiva, código y listas Markdown básicas. Las preguntas frecuentes aparecen al iniciar y en un desplegable; plan, avisos y consumo se consultan en chips. El texto se renderiza sin HTML ejecutable.

@@ -62,7 +62,10 @@ Only crawl websites you are authorized to analyze. Never publish collected corpo
 The optional authenticated web server adds a registered-site catalog, the
 shared analyst viewer, structured conversational analytics chat and commercial intelligence. The browser retains at most ten messages per site and date scope, with bounded context sent for follow-ups. The optional advanced chat mode chains validated analytical tools (scoped read-only SQLite, statistics, arithmetic, graph analysis, SVG charts and Markdown/MathML blocks). The standalone viewer uses the same chat layout with deterministic local queries, not a language model.
 The standalone HTML and acquisition commands remain independent. Choose
-either llama.cpp or an authorized OpenAI model, or disable AI entirely.
+llama.cpp, an authorized OpenAI model, both, or neither. Windows operators
+with RTX 40/50 GPUs can run the optional [WSL CUDA installer](docs/instalacion-llama-wsl.md)
+and configure lazy local inference. The provider toggle defaults to cloud
+when configured; explicit consent and budgets still apply.
 Reports, trends and lexical grouping do not require generative inference.
 
 Start with [installation and deployment (Spanish)](docs/instalacion-servidor.md)
