@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from ..intelligence.documents import DocumentStore
+from ..ai.agent import answer_agent
 from ..ai.chat import MAX_CHAT_BODY, ChatRequest, answer
 from ..ai.pipeline import InferenceEngine
 from ..ai.providers import ProviderError
@@ -30,6 +31,8 @@ def chat_router(engines: dict[str, InferenceEngine], authenticate: Callable,
         if not gate.acquire(blocking=False):
             raise HTTPException(429, "Another inference is in progress")
         try:
+            if chat.advanced:
+                return answer_agent(selected, chat, engine)
             return answer(selected, chat, engine, documents)
         except BudgetExceeded:
             raise HTTPException(429, "AI budget exhausted") from None

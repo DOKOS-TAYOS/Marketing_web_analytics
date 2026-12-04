@@ -64,7 +64,7 @@ class InferenceEngine:
             run_budget: RunBudget | None = None) -> InferenceResult:
         started = monotonic()
         attempt = uuid4().hex
-        task = request.name if request.name in {"chat_plan", "query_labels", "label_batch", "query_label_batch"} else "other"
+        task = request.name if request.name in {"chat_plan", "chat_agent", "query_labels", "label_batch", "query_label_batch"} else "other"
         common = {"attempt_id": attempt, "provider": self.provider.kind,
                   "model": self.model, "revision": self.revision, "task": task}
         reservation = None
