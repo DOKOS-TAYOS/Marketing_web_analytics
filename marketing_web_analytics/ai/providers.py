@@ -8,6 +8,7 @@ import ipaddress
 import json
 import ssl
 from pathlib import Path
+from time import monotonic
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
@@ -86,6 +87,7 @@ class StructuredProvider:
     max_output_tokens: int = 1024
     timeout_seconds: float = 60.0
     ca_file: Path | None = None
+    deadline: float | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "base_url", _endpoint(self.kind, self.base_url))
@@ -115,7 +117,7 @@ class StructuredProvider:
             body = {"model": model, "messages": [
                 {"role": "system", "content": request.instructions},
                 {"role": "user", "content": data}], "stream": False,
-                "max_tokens": self.max_output_tokens,
+                "max_tokens": self.max_output_tokens, "temperature": 0.0,
                 "response_format": {"type": "json_schema", "schema": schema}}
         encoded = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
         if len(encoded) > MAX_REQUEST_BYTES:
@@ -128,14 +130,23 @@ class StructuredProvider:
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
         try:
+            timeout = self.timeout_seconds
+            if self.deadline is not None:
+                timeout = min(timeout, self.deadline - monotonic())
+                if timeout <= 0:
+                    raise ProviderError("Provider deadline exceeded", code="timeout")
             verify = ssl.create_default_context(cafile=str(self.ca_file)) if self.ca_file else True
-            with httpx.Client(timeout=self.timeout_seconds, trust_env=False,
+            with httpx.Client(timeout=timeout, trust_env=False,
                               follow_redirects=False, verify=verify) as client:
                 with client.stream("POST", self.base_url + route, headers=headers,
                                    content=encoded) as response:
                     response.raise_for_status()
+                    if self.deadline is not None and monotonic() >= self.deadline:
+                        raise ProviderError("Provider deadline exceeded", code="timeout")
                     raw = bytearray()
                     for chunk in response.iter_bytes():
+                        if self.deadline is not None and monotonic() >= self.deadline:
+                            raise ProviderError("Provider deadline exceeded", code="timeout")
                         raw.extend(chunk)
                         if len(raw) > MAX_RESPONSE_BYTES:
                             raise ProviderError("Provider response exceeds size limit", code="response_limit")
@@ -155,7 +166,11 @@ class StructuredProvider:
                                _tokens((usage.get("input_tokens_details") or {}).get("cached_tokens")))
             else:
                 choice = payload["choices"][0]
-                if choice.get("finish_reason") != "stop" or choice["message"].get("refusal"):
+                if choice["message"].get("refusal"):
+                    raise ProviderError("Refused model response", code="incomplete_or_refused")
+                if choice.get("finish_reason") == "length":
+                    raise ProviderError("Truncated model response", code="incomplete")
+                if choice.get("finish_reason") != "stop":
                     raise ProviderError("Incomplete or refused model response", code="incomplete_or_refused")
                 text = choice["message"]["content"]
                 counts = Usage(_tokens(usage.get("prompt_tokens")),

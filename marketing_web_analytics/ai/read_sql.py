@@ -55,11 +55,21 @@ def _scalar(value: object) -> str | int | float | None:
     raise ValueError("Unsupported or oversized SQL result value")
 
 
+class SQLRejected(ValueError):
+    """Sanitized classification for the agent; never expose SQLite's message."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__("SQL rejected, invalid, or exceeded execution limits")
+        self.code = code
+
+
 class ScopedSQL:
     """No model-generated SQL is ever run against the original database."""
 
-    def __init__(self, dataset: Dataset, start: date, end: date) -> None:
+    def __init__(self, dataset: Dataset, start: date, end: date, *,
+                 deadline: float | None = None) -> None:
         self.dataset, self.start, self.end = dataset, start, end
+        self.deadline = deadline
         self.connection: sqlite3.Connection | None = None
         self.coverage: list[tuple[str, str, int]] = []
 
@@ -71,7 +81,13 @@ class ScopedSQL:
             self.connection.close()
             self.connection = None
 
+    def _deadline(self, seconds: float) -> float:
+        limit = monotonic() + seconds
+        return limit if self.deadline is None else min(limit, self.deadline)
+
     def _open(self) -> sqlite3.Connection:
+        if self.deadline is not None and monotonic() >= self.deadline:
+            raise SQLRejected("deadline")
         if self.connection is not None:
             return self.connection
         _range(self.start, self.end)
@@ -86,7 +102,8 @@ class ScopedSQL:
                 "impressions INTEGER,position REAL);"
                 "CREATE TABLE coverage(day TEXT,status TEXT,row_count INTEGER);"
             )
-            with _read_connection(uri, deadline_seconds=10) as db:
+            deadline = self._deadline(10)
+            with _read_connection(uri, deadline_seconds=max(0.001, deadline - monotonic())) as db:
                 db.execute("BEGIN")
                 coverage = db.execute(
                     "SELECT day,coverage,row_count FROM collection "
@@ -97,7 +114,6 @@ class ScopedSQL:
                 actual: dict[str, int] = {}
                 size = 0
                 total = 0
-                deadline = monotonic() + 10
                 for day, page, query, clicks, impressions, position in db.execute(
                     "SELECT day,page,query,clicks,impressions,position FROM observation "
                     "WHERE property=? AND day BETWEEN ? AND ? LIMIT 100001", args
@@ -108,7 +124,7 @@ class ScopedSQL:
                                      "impressions": impressions, "position": position})
                     size += len(page.encode("utf-8")) + len(query.encode("utf-8"))
                     if size > MAX_TEXT or monotonic() >= deadline:
-                        raise ValueError("SQL scope exceeds text or time limit")
+                        raise SQLRejected("sql_scope_limit")
                     total += 1
                     actual[day] = actual.get(day, 0) + 1
                     memory.execute("INSERT INTO observations VALUES (?,?,?,?,?,?)",
@@ -138,9 +154,9 @@ class ScopedSQL:
 
     def query(self, sql: str) -> dict:
         if not isinstance(sql, str) or not 1 <= len(sql.encode("utf-8")) <= 8192:
-            raise ValueError("Invalid SQL length")
+            raise SQLRejected("sql_length")
         db = self._open()
-        deadline = monotonic() + 2
+        deadline = self._deadline(2)
         steps = 0
 
         def progress() -> int:
@@ -161,16 +177,22 @@ class ScopedSQL:
                 size = 0
                 for row in cursor:
                     if len(rows) >= MAX_RESULT_ROWS:
-                        raise ValueError("SQL result exceeds 500 rows; aggregate or limit explicitly")
+                        raise SQLRejected("sql_result_limit")
                     values = [_scalar(v) for v in row]
                     size += len(json.dumps(values, ensure_ascii=False, allow_nan=False).encode())
                     if size > MAX_RESULT_BYTES:
-                        raise ValueError("SQL result exceeds size limit")
+                        raise SQLRejected("sql_result_limit")
                     rows.append(values)
             return {"columns": columns, "rows": rows,
                     "coverage": [list(r) for r in self.coverage],
                     "requested_days": (self.end - self.start).days + 1}
-        except (sqlite3.Error, MemoryError, OverflowError):
-            raise ValueError("SQL rejected, invalid, or exceeded execution limits") from None
+        except sqlite3.Error as exc:
+            code = getattr(exc, "sqlite_errorcode", None)
+            category = ("sql_denied" if code == sqlite3.SQLITE_AUTH else
+                        "sql_execution_limit" if code in {sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_TOOBIG,
+                                                          sqlite3.SQLITE_NOMEM} else "sql_invalid")
+            raise SQLRejected(category) from None
+        except (MemoryError, OverflowError):
+            raise SQLRejected("sql_execution_limit") from None
         finally:
             db.set_progress_handler(None, 0)

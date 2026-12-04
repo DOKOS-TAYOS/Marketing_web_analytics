@@ -93,3 +93,24 @@ errores de certificado. No incluyas claves privadas en ca_file. La
 configuración personalizada no se aplica a OpenAI.
 
 El modo avanzado del chatbot utiliza el mismo proveedor estructurado y las mismas reservas, pero aplica además el límite acumulado de una respuesta, no usa la caché de planes y solicita autorización explícita de transferencia de resultados si se elige OpenAI. Véase [manual](manual-chatbot.md#análisis-avanzado). No se necesitan nuevas dependencias para las gráficas SVG ni el subconjunto MathML.
+
+## Perfil para modelos locales pequeños
+
+El prompt del plan básico es `chat-plan-v4` y el del agente avanzado
+`agent-v2`. Ambos incluyen ejemplos JSON específicos para llama.cpp.
+El adaptador solicita temperatura 0 para las salidas estructuradas locales;
+la reproducibilidad exacta no está garantizada por el runtime. Para un GGUF
+pequeño, empieza con modo básico y comprueba la evaluación avanzada antes
+de habilitarlo en uso habitual. Ajusta la ventana de contexto del servidor
+para que quepan el esquema, instrucciones, historial y resultados, y
+`max_output_tokens` para el tamaño real de salida. No hay un número de
+tokens equivalente garantizado al límite de bytes.
+Las reparaciones locales por formato, truncación o cierre inválido consumen
+el mismo máximo total de siete llamadas, con hasta dos reintentos de
+reparación; nunca cambian de proveedor ni reintentan transporte o rechazo.
+No se añaden reintentos de formato para OpenAI.
+El plazo temporal de 120 segundos es cooperativo: limita la admisión,
+la materialización y ejecución SQL y el timeout de inferencia restante;
+se comprueba durante lectura HTTP y tras las herramientas. No es una
+cancelación estricta de operaciones síncronas ni un límite de tiempo
+garantizado por HTTPX.

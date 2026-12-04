@@ -157,3 +157,22 @@ usando datos y proveedores simulados, además de la CI completa. Las
 instrucciones de despliegue no requieren llamadas pagadas. La utilidad
 real de los indicadores y la sobrecarga con cargas corporativas necesitan
 medición en destino.
+
+## Trazabilidad del agente analítico
+
+Los eventos `agent_started`, `agent_step` y `agent_finished` se correlacionan
+por `agent_id` (también filtrable en Diagnóstico), `agent_step` y `request_id`.
+Las llamadas al proveedor heredan los identificadores del agente y del paso.
+Se registran versión del prompt, modelo, revisión, herramienta, estado, código
+de error, duración y tamaño del resultado, nunca argumentos, SQL, prompts o
+resultados. En Diagnóstico, filtra por el identificador de agente visible en
+la traza de herramientas del chat para reconstruir una ejecución, incluidos
+los eventos de inferencia. Las tablas de ejecuciones por modelo y prompt
+y pasos por herramienta agregan exclusivamente la ventana retenida.
+La duración de una herramienta comprende ejecución y validación; un paso de
+inferencia fallida incluye la espera al proveedor. Los eventos ai_finished
+mantienen las métricas de tokens, coste y tiempo de proveedor independientes.
+Un cierre distinto de completed indica falta de evidencia, análisis parcial o
+error. Un inicio sin cierre no prueba que una ejecución siga activa.
+No hay nuevas dependencias, migraciones de bases de origen ni envío de logs
+a terceros. No habilites captura de prompts en servidores externos.

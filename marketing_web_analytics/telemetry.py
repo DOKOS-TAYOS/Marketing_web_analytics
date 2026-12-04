@@ -14,8 +14,13 @@ from uuid import uuid4
 MAX_EVENTS = 20_000
 REQUEST_ID: ContextVar[str | None] = ContextVar("mwa_request_id", default=None)
 JOB_ID: ContextVar[str | None] = ContextVar("mwa_job_id", default=None)
+AGENT_ID: ContextVar[str | None] = ContextVar("mwa_agent_id", default=None)
+AGENT_STEP: ContextVar[int | None] = ContextVar("mwa_agent_step", default=None)
 _LOG = logging.getLogger("uvicorn.error")
 _FIELDS = {
+    "agent_started": {"provider", "model", "revision", "prompt_revision"},
+    "agent_finished": {"provider", "model", "revision", "prompt_revision", "outcome", "elapsed_ms"},
+    "agent_step": {"tool", "outcome", "error", "elapsed_ms", "result_bytes"},
     "http": {"method", "route", "status", "elapsed_ms"},
     "service": {"outcome"},
     "job": {"outcome", "task", "elapsed_ms", "error", "done", "total"},
@@ -75,11 +80,14 @@ class Telemetry:
             outcome = fields.get("outcome")
             status = fields.get("status", 0)
             warning = (isinstance(status, int) and status >= 400) or outcome in {
-                "failed", "interrupted", "provider_error", "validation_error", "budget_denied", "error", "unknown"}
+                "failed", "interrupted", "provider_error", "validation_error", "budget_denied", "error", "unknown",
+                "rejected", "deadline", "context_limit", "step_limit", "repair_limit"}
             severity = "warning" if warning else "info"
             event = {"timestamp": datetime.now(timezone.utc).isoformat(), "severity": severity,
                      "instance": self.instance, "event": kind,
                      "request_id": REQUEST_ID.get(), "job_id": JOB_ID.get(), **fields}
+            if AGENT_ID.get() is not None:
+                event.update(agent_id=AGENT_ID.get(), agent_step=AGENT_STEP.get())
             raw = json.dumps(event, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
             _LOG.log(logging.WARNING if warning else logging.INFO, "mwa_event %s", raw)
             if self.path is None:
@@ -117,7 +125,8 @@ class Telemetry:
                             "SELECT payload FROM (SELECT seq,payload FROM operational_event "
                             "ORDER BY seq DESC LIMIT ?) WHERE ? IN ("
                             "json_extract(payload,'$.request_id'),json_extract(payload,'$.job_id'),"
-                            "json_extract(payload,'$.attempt_id'),json_extract(payload,'$.reservation_id')) "
+                            "json_extract(payload,'$.attempt_id'),json_extract(payload,'$.reservation_id'),"
+                            "json_extract(payload,'$.agent_id')) "
                             "ORDER BY seq DESC LIMIT ?", (scan_limit, identifier, limit),
                         ).fetchall()
                     except sqlite3.OperationalError as exc:
@@ -132,7 +141,7 @@ class Telemetry:
         if identifier is not None:
             events = [event for event in events if identifier in
                       (event.get("request_id"), event.get("job_id"),
-                       event.get("attempt_id"), event.get("reservation_id"))]
+                       event.get("attempt_id"), event.get("reservation_id"), event.get("agent_id"))]
         return events[:limit]
 
     def summary(self) -> dict:
@@ -143,7 +152,35 @@ class Telemetry:
         days: dict[str, dict] = {}
         outcomes: dict[str, int] = {}
         jobs: dict[str, int] = {}
+        agent_tools: dict[str, dict] = {}
+        agent_runs: dict[tuple, dict] = {}
+        agent_started: set[str] = set()
+        agent_finished: set[str] = set()
         for event in events:
+            if event["event"] == "agent_started":
+                agent_started.add(event["agent_id"])
+            if event["event"] == "agent_step":
+                tool = event["tool"]
+                row = agent_tools.setdefault(tool, {"tool": tool, "steps": 0, "failures": 0,
+                                                    "elapsed_ms": 0.0, "errors": {}})
+                row["steps"] += 1
+                row["elapsed_ms"] += event.get("elapsed_ms", 0)
+                if event["outcome"] != "success":
+                    row["failures"] += 1
+                    error = event.get("error") or "unknown"
+                    row["errors"][error] = row["errors"].get(error, 0) + 1
+            if event["event"] == "agent_finished":
+                agent_finished.add(event["agent_id"])
+                key = tuple(event[k] for k in ("provider", "model", "revision", "prompt_revision"))
+                if key not in agent_runs and len(agent_runs) >= 100:
+                    key = ("other", "other", "other", "other")
+                row = agent_runs.setdefault(key, {"provider": key[0], "model": key[1],
+                    "revision": key[2], "prompt_revision": key[3], "runs": 0,
+                    "elapsed_ms": 0.0, "outcomes": {}})
+                row["runs"] += 1
+                row["elapsed_ms"] += event.get("elapsed_ms", 0)
+                outcome = event["outcome"]
+                row["outcomes"][outcome] = row["outcomes"].get(outcome, 0) + 1
             if event["event"] == "job":
                 state = event["outcome"]
                 jobs[state] = jobs.get(state, 0) + 1
@@ -209,4 +246,6 @@ class Telemetry:
                 "unmatched_ai_starts_in_retained_window": len(started - finished),
                 "ai": list(groups.values()), "ai_outcomes": outcomes,
                 "job_events_by_state": jobs, "daily": sorted(days.values(), key=lambda row: row["day"]),
+                "agent_tools": list(agent_tools.values()), "agent_runs": list(agent_runs.values()),
+                "unmatched_agent_starts_in_retained_window": len(agent_started - agent_finished),
                 "scope": "retained_events"}

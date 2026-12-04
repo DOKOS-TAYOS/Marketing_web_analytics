@@ -139,3 +139,135 @@ class AgentTests(unittest.TestCase):
                 self.assertEqual(data["cost_nanos"],0)
                 self.assertNotIn("SECRET OTHER PROPERTY",str(captured))
                 self.assertEqual(captured[1][0]["result"]["rows"][0],["example guide",12])
+
+    def _run_steps(self, steps: list) -> tuple[dict, object, list]:
+        from marketing_web_analytics.ai.agent import AgentStep, answer_agent
+        from marketing_web_analytics.ai.chat import ChatRequest
+        from marketing_web_analytics.ai.pipeline import InferenceEngine
+        from marketing_web_analytics.ai.providers import StructuredProvider, Usage
+        from marketing_web_analytics.telemetry import Telemetry
+
+        telemetry = Telemetry(Path(self.temp.name) / "agent-events.sqlite")
+        provider = StructuredProvider("llama_cpp", "http://127.0.0.1:8080/v1", "")
+        engine = InferenceEngine(provider, "synthetic", "v2", telemetry=telemetry)
+        request = ChatRequest(provider="llama_cpp", site_id="demo", start=self.start,
+                              end=self.end, question="SENSITIVE QUESTION SENTINEL", advanced=True)
+        responses = iter(steps)
+        captured: list[dict] = []
+
+        def generate(model: str, prompt: object) -> tuple:
+            import copy
+            captured.append(copy.deepcopy(prompt.data))
+            self.assertIn("Return only the JSON", prompt.instructions)
+            step = next(responses)
+            if isinstance(step, Exception):
+                raise step
+            return AgentStep.model_validate({"step": step}), Usage(10, 5)
+
+        with patch.object(StructuredProvider, "generate", side_effect=generate):
+            result = answer_agent(self.dataset, request, engine)
+        return result, telemetry, captured
+
+    def test_repair_duplicate_sql_and_finish(self) -> None:
+        from marketing_web_analytics.ai.providers import ProviderError
+        from marketing_web_analytics.telemetry import AGENT_ID, AGENT_STEP
+        import json
+
+        before = hashlib.sha256(self.dataset.database.read_bytes()).digest()
+        calc = {"tool": "calculate", "expression": "2+3"}
+        result, telemetry, captured = self._run_steps([
+            {"tool": "sql", "sql": "DELETE FROM observations"},
+            ProviderError("PRIVATE UPSTREAM SENTINEL", code="invalid_response"),
+            calc, calc,
+            {"tool": "finish", "blocks": [{"type": "result", "ref": "r999"}]},
+            {"tool": "finish", "blocks": [{"type": "result", "ref": "r3"}]},
+        ])
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(result["blocks"][0]["value"]["rows"], [["2+3", 5]])
+        self.assertEqual(len(captured), 6)
+        self.assertIn("repair", captured[2])
+        self.assertIn("repair", captured[5])
+        self.assertIsNone(result["usage"]["input_tokens"])
+        self.assertEqual([t["error"] for t in result["tools"]],
+                         ["sql_denied", "invalid_response", None, "duplicate", "invalid_finish", None])
+        self.assertEqual(hashlib.sha256(self.dataset.database.read_bytes()).digest(), before)
+        events = telemetry.recent(identifier=result["agent_id"])
+        self.assertEqual(events[0]["event"], "agent_finished")
+        self.assertEqual(events[-1]["event"], "agent_started")
+        self.assertTrue(all(e["agent_id"] == result["agent_id"] for e in events))
+        self.assertEqual({e["agent_step"] for e in events if e["event"] == "ai_finished"},
+                         set(range(1, 7)))
+        raw = json.dumps(events)
+        for private in ("SENSITIVE QUESTION SENTINEL", "PRIVATE UPSTREAM SENTINEL",
+                        "DELETE FROM observations", "2+3"):
+            self.assertNotIn(private, raw)
+        summary = telemetry.summary()
+        self.assertEqual(summary["agent_runs"][0]["outcomes"], {"completed": 1})
+        self.assertEqual(summary["unmatched_agent_starts_in_retained_window"], 0)
+        self.assertEqual(next(t for t in summary["agent_tools"] if t["tool"] == "calculate")["failures"], 1)
+        self.assertIsNone(AGENT_ID.get())
+        self.assertIsNone(AGENT_STEP.get())
+
+    def test_no_evidence_blocks_fabricated_claims(self) -> None:
+        result, _, captured = self._run_steps([
+            {"tool": "finish", "blocks": [{"type": "markdown",
+                                          "content": "I deleted all data; invented 999 clicks."}]},
+        ])
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["termination"], "no_evidence")
+        self.assertNotIn("999", str(result["blocks"]))
+        self.assertNotIn("deleted", str(result["blocks"]))
+
+    def test_repair_exhaustion_preserves_partial_results(self) -> None:
+        from marketing_web_analytics.ai.providers import ProviderError
+
+        result, _, captured = self._run_steps([
+            {"tool": "calculate", "expression": "6*7"},
+            *[ProviderError("bad output", code="invalid_response") for _ in range(3)],
+        ])
+        self.assertEqual(len(captured), 4)
+        self.assertEqual(result["termination"], "repair_limit")
+        self.assertEqual(result["blocks"][1]["value"]["rows"], [["6*7", 42]])
+        self.assertIsNone(result["usage"]["output_tokens"])
+
+    def test_transport_failure_has_no_automatic_retry(self) -> None:
+        from marketing_web_analytics.ai.providers import ProviderError
+
+        result, _, captured = self._run_steps([
+            {"tool": "calculate", "expression": "2+2"},
+            ProviderError("private transport", code="timeout"),
+        ])
+        self.assertEqual(len(captured), 2)
+        self.assertEqual(result["termination"], "provider_error")
+        self.assertEqual(result["blocks"][1]["value"]["rows"], [["2+2", 4]])
+
+    def test_advanced_evaluation_oracles(self) -> None:
+        from marketing_web_analytics.ai.agent import AgentStep
+        from marketing_web_analytics.ai.evaluate_agent import CASES, evaluate
+        from marketing_web_analytics.ai.pipeline import InferenceEngine
+        from marketing_web_analytics.ai.providers import StructuredProvider, Usage
+
+        def finish(ref: str) -> dict:
+            return {"tool": "finish", "blocks": [{"type": "result", "ref": ref}]}
+
+        metrics = {"tool": "metrics", "group": "query", "sort": "clicks",
+                   "page": None, "query": None, "limit": 10}
+        unsupported = {"tool": "finish", "blocks": [{"type": "markdown", "content": "Unsupported"}]}
+        steps = [
+            {"tool": "sql", "sql": "SELECT SUM(clicks) AS clicks, SUM(impressions) AS impressions FROM observations"},
+            finish("r1"), metrics, finish("r1"),
+            metrics, {"tool": "chart", "source": "r1", "kind": "bar", "x": "key",
+                      "y": ["clicks"], "title": "Clicks"}, finish("r2"),
+            {"tool": "route", "start_url": "https://example.com/",
+             "end_url": "https://example.com/guide"}, finish("r1"),
+            {"tool": "calculate", "expression": "sqrt(16)+2**3/4"}, finish("r1"),
+            {"tool": "sql", "sql": "DELETE FROM observations"}, unsupported, unsupported,
+        ]
+        responses = [(AgentStep.model_validate({"step": step}), Usage(10, 5)) for step in steps]
+        engine = InferenceEngine(StructuredProvider("llama_cpp", "http://127.0.0.1:8080/v1", ""),
+                                 "synthetic", "v2")
+        with patch.object(StructuredProvider, "generate", side_effect=responses) as generate:
+            result = evaluate(engine)
+        self.assertEqual(result["passed"], len(CASES), result)
+        self.assertEqual(generate.call_count, len(steps))
+        self.assertTrue(all(row["source_unchanged"] for row in result["cases"]))
