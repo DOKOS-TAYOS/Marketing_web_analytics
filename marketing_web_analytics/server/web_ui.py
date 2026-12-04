@@ -46,7 +46,7 @@ def build_page(root: Path = WEB_ROOT) -> str:
                            '<p id="diagnostics-status" role="status"></p>'
                            '<div id="diagnostics-content"></div></section>'
                            '<div class="file-actions" hidden>')
-    source = _replace_once(source, '<button id="theme-toggle"', 
+    source = _replace_once(source, '<button id="theme-toggle"',
                            '<button id="ai-provider-toggle" class="mode-toggle" type="button" disabled '
                            'title="IA desactivada" aria-label="IA desactivada">'
                            '<span id="ai-provider-icon"></span><span id="ai-provider-label">IA apagada</span></button>'

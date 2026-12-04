@@ -216,7 +216,9 @@ class ManagedLlama:
         except (OSError, LocalServerError) as exc:
             self._stop()
             if isinstance(exc, LocalServerError):
+                _LOG.warning("%s", exc)
                 raise
+            _LOG.warning("Unable to start managed WSL llama.cpp (%s)", type(exc).__name__)
             raise LocalServerError("Unable to start WSL llama.cpp") from None
 
     def _idle(self, generation: int) -> None:
