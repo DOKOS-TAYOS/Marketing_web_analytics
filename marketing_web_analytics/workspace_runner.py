@@ -84,7 +84,8 @@ def run_workspace(workspace: Workspace, args: argparse.Namespace,
                 logger.addHandler(handler)
                 try:
                     codes.append(crawl(config, Event(), publish_current=True,
-                                       reuse_previous=not args.full))
+                                       reuse_previous=not args.full,
+                                       recover=getattr(args, "recover", False)))
                 finally:
                     logger.removeHandler(handler)
                     handler.close()

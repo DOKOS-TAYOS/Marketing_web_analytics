@@ -13,3 +13,9 @@ Tests use synthetic HTTP response bytes and mocked sockets, plus actual child pr
 Local socket-pair regressions also exercise incomplete header and body timeouts without external connections. Global throttling is latched at the transport, including robots bootstrap for additional hosts.
 
 A shared max_total_response_bytes budget (128 MiB default) counts accepted document bodies across robots, sitemaps and pages. The worker's individual body cap is clamped to the remaining allowance; fewer than 1024 bytes remaining prevents another attempt. The snapshot records accepted_body_bytes and the configured limit. This is a conservative processing/memory bound, not an aggregate wire-byte or hard CPU bound: rejected bodies, headers, TLS/TCP overhead and parser allocations are not counted.
+
+The isolated worker sends only allowlisted diagnostic codes, never raw exception
+messages. Oversized bodies under the individual cap report response_too_large;
+when the worker cap is reduced by the remaining total allowance, an oversized
+body conservatively stops the session as response_byte_budget. DNS, TLS,
+timeout, connection and HTTP protocol failures retain distinct codes.

@@ -7,7 +7,9 @@ from time import monotonic
 
 from .config import CrawlLimits
 from .network import NetworkPolicy, NetworkPolicyError
-from .transport import HttpTransport, TransportError
+from .transport import (
+    AcquisitionFailure, AttemptDeadlineExceeded, HttpTransport, ResponseTooLarge, TransportError,
+)
 
 
 def main() -> None:
@@ -33,6 +35,12 @@ def main() -> None:
         ]}
     except NetworkPolicyError:
         message = {"error": "policy"}
+    except ResponseTooLarge:
+        message = {"error": "response_too_large"}
+    except AttemptDeadlineExceeded:
+        message = {"error": "timeout"}
+    except AcquisitionFailure as exc:
+        message = {"error": exc.code}
     except (TransportError, OSError):
         message = {"error": "transport"}
     json.dump(message, sys.stdout)

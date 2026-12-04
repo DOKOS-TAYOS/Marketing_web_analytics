@@ -11,10 +11,12 @@ from .graph import Page, build_graph, write_snapshot
 from .html import parse_html
 from .page_cache import CachedPage, PageCache
 from .site import SiteSession
+from .network import NetworkPolicyError
+from .recovery import Recovery
 from .scope import Scope
 from .transport import (
     CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, ResponseBudgetExceeded, SessionDeadlineExceeded,
-    ServerThrottled, TransportError,
+    ServerThrottled, TransportError, AcquisitionFailure, AttemptDeadlineExceeded, ResponseTooLarge, Response,
 )
 
 
@@ -35,6 +37,7 @@ class Acquisition:
     status: int | None
     error: str | None
     redirects: tuple[Redirect, ...] = ()
+    retained_from: str | None = None
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,8 @@ class CrawlResult:
     body_bytes: int = 0
     revalidated_pages: int = 0
     baseline_crawl_id: str | None = None
+    recovered_from: str | None = None
+    retained_pages: int = 0
 
     @property
     def complete(self) -> bool:
@@ -95,6 +100,8 @@ class CrawlResult:
             "accepted_body_bytes": self.body_bytes,
             "revalidated_pages": self.revalidated_pages,
             "baseline_crawl_id": self.baseline_crawl_id,
+            "recovered_from": self.recovered_from,
+            "retained_pages": self.retained_pages,
             "page_attempts": len(self.acquisitions),
             "rejected_links": self.rejected_links,
             "omitted_links": self.omitted_links,
@@ -117,7 +124,8 @@ class CrawlResult:
 def crawl_pages(session: SiteSession, *,
                 on_acquisition: Callable[[Acquisition], None] | None = None,
                 on_phase: Callable[[str], None] | None = None,
-                page_cache: PageCache | None = None) -> CrawlResult:
+                page_cache: PageCache | None = None,
+                recovery: Recovery | None = None) -> CrawlResult:
     """Explore a preauthorized session with independent page and link budgets.
 
     Depth here is frontier distance from seed or sitemap roots, not graph depth.
@@ -145,7 +153,7 @@ def crawl_pages(session: SiteSession, *,
         if on_acquisition is not None:
             on_acquisition(acquisition)
 
-    rejected_links = omitted_links = omitted_urls = revalidated = 0
+    rejected_links = omitted_links = omitted_urls = revalidated = retained_pages = 0
     blocked: set[str] = set()
     depth_limited: set[str] = set()
 
@@ -214,9 +222,16 @@ def crawl_pages(session: SiteSession, *,
         try:
             transport.check_deadline()
             cached = page_cache.get(url) if page_cache is not None else None
-            options = ({"capture_etag": True, "etag": cached.etag if cached else None}
-                       if page_cache is not None else {})
-            response = session.get(url, media_types=_HTML_TYPES, on_redirect=trace.append, **options)
+            retained = recovery.get(url) if recovery is not None else None
+            if retained is not None and not session.authorize(url):
+                raise RequestDenied("Retained URL denied by current policy")
+            if retained is None:
+                options = ({"capture_etag": True, "etag": cached.etag if cached else None}
+                           if page_cache is not None else {})
+                response = session.get(url, media_types=_HTML_TYPES, on_redirect=trace.append, **options)
+            else:
+                # A retained observation is explicitly historical, not a new HTTP response.
+                response = Response(url, 200, None, None, None, ())
         except (TransportError, ValueError) as exc:
             if isinstance(exc, (CrawlCancelled, RequestBudgetExceeded, ResponseBudgetExceeded, SessionDeadlineExceeded, ServerThrottled)):
                 stop = ("cancelled" if isinstance(exc, CrawlCancelled) else
@@ -229,7 +244,13 @@ def crawl_pages(session: SiteSession, *,
                     break
                 error = stop
             else:
-                error = "robots_denied" if isinstance(exc, RequestDenied) else "acquisition_failed"
+                error = (
+                    "robots_denied" if isinstance(exc, RequestDenied) else
+                    "network_policy_denied" if isinstance(exc, NetworkPolicyError) else
+                    "response_too_large" if isinstance(exc, ResponseTooLarge) else
+                    "timeout" if isinstance(exc, AttemptDeadlineExceeded) else
+                    exc.code if isinstance(exc, AcquisitionFailure) else "acquisition_failed"
+                )
             record(Acquisition(url, None, None, error, tuple(trace)))
             for hop in trace:
                 pages.setdefault(hop.source, Page(hop.source, hop.status))
@@ -247,7 +268,13 @@ def crawl_pages(session: SiteSession, *,
         error = None
         page = Page(final, response.status)
         targets: tuple[str, ...] = ()
-        if response.status == 304 and page_cache is not None:
+        if retained is not None:
+            page, targets = retained.page, retained.targets
+            retained_pages += 1
+            if (cached is not None and page_cache is not None
+                    and page_cache.baseline == recovery.crawl_id and cached.page == page):
+                page_cache.remember(cached)
+        elif response.status == 304 and page_cache is not None:
             if (cached is not None and final == url and not response.redirects
                     and response.etag == cached.etag):
                 page, targets = cached.page, cached.targets
@@ -276,7 +303,8 @@ def crawl_pages(session: SiteSession, *,
             page_cache.remember(CachedPage(page, targets, response.etag, len(response.body)))
         if error is not None:
             page = Page(final, response.status, error=error)
-        record(Acquisition(url, final, response.status, error, response.redirects))
+        record(Acquisition(url, final, response.status, error, response.redirects,
+                           retained.source_crawl_id if retained is not None else None))
         already_observed = final in pages
         pages.setdefault(final, page)
         if not already_observed and stop is None:
@@ -315,4 +343,5 @@ def crawl_pages(session: SiteSession, *,
                        stop or "frontier_exhausted",
                        len(blocked - pages.keys()), len(depth_limited - pages.keys()),
                        tuple(sorted(policy.allowed_hosts)), limits, session.scope, transport.body_bytes,
-                       revalidated, page_cache.baseline if page_cache is not None else None)
+                       revalidated, page_cache.baseline if page_cache is not None else None,
+                       recovery.crawl_id if recovery is not None else None, retained_pages)
