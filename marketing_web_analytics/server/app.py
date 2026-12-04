@@ -27,7 +27,7 @@ from ..ai.config import private_database
 
 def create_app(settings: Settings) -> FastAPI:
     runner = None
-    state = settings.ai.state_directory if settings.ai else settings.analysis_state
+    state = settings.telemetry_state or (settings.ai.state_directory if settings.ai else settings.analysis_state)
     telemetry = Telemetry(private_database(state, "telemetry.sqlite") if state else None)
     observation = Observability(telemetry)
 
@@ -42,7 +42,6 @@ def create_app(settings: Settings) -> FastAPI:
             yield
         finally:
             if runner is not None:
-                from starlette.concurrency import run_in_threadpool
                 await run_in_threadpool(runner.close)
             telemetry.emit("service", outcome="stopped")
 

@@ -108,7 +108,13 @@ class Telemetry:
         groups: dict[tuple, dict] = {}
         started = set()
         finished = set()
+        days: dict[str, dict] = {}
+        outcomes: dict[str, int] = {}
+        jobs: dict[str, int] = {}
         for event in events:
+            if event["event"] == "job":
+                state = event["outcome"]
+                jobs[state] = jobs.get(state, 0) + 1
             if event["event"] == "ai_started":
                 started.add(event["attempt_id"])
             if event["event"] != "ai_finished":
@@ -128,6 +134,16 @@ class Telemetry:
             called = bool(event.get("provider_called"))
             row["provider_calls"] += int(called)
             outcome = event["outcome"]
+            outcomes[outcome] = outcomes.get(outcome, 0) + 1
+            if called:
+                day = event["timestamp"][:10]
+                daily = days.setdefault(day, {"day": day, "provider_calls": 0, "openai_calls": 0,
+                                              "openai_known_cost_nanos": 0, "openai_unknown_cost_calls": 0})
+                daily["provider_calls"] += 1
+                if event["provider"] == "openai":
+                    daily["openai_calls"] += 1
+                    daily["openai_known_cost_nanos"] += event.get("cost_nanos") or 0
+                    daily["openai_unknown_cost_calls"] += int(event.get("cost_nanos") is None)
             row["cache_hits"] += int(outcome == "cache_hit")
             row["budget_denied"] += int(outcome == "budget_denied")
             row["failures"] += int(outcome not in {"success", "cache_hit", "budget_denied"})
@@ -153,4 +169,6 @@ class Telemetry:
                 "newest_timestamp": events[0]["timestamp"] if events else None,
                 "write_failures_current_process": failures,
                 "unmatched_ai_starts_in_retained_window": len(started - finished),
-                "ai": list(groups.values()), "scope": "retained_events"}
+                "ai": list(groups.values()), "ai_outcomes": outcomes,
+                "job_events_by_state": jobs, "daily": sorted(days.values(), key=lambda row: row["day"]),
+                "scope": "retained_events"}

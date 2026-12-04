@@ -38,3 +38,8 @@ state_directory = "/state/analysis"
 # input_rate = 100
 # output_rate = 500
 # Rates above are illustrative. Verify pricing before enabling spend.
+
+
+# Optional dedicated telemetry directory; create /state/telemetry first.
+# [observability]
+# state_directory = "/state/telemetry"

@@ -4,7 +4,7 @@ const serverError=e=>e instanceof Error?e.message:"Error de conexión";
 
 async function serverJSON(path,options={}){
  const response=await fetch(path,{credentials:"same-origin",cache:"no-store",redirect:"error",...options});
- if(!response.ok){const messages={400:"Petición o intervalo no admitido. Reduce el intervalo si contiene muchos datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:"El proveedor no ha respondido correctamente.",503:"Datos temporalmente no disponibles."};throw Error(messages[response.status]||"Error HTTP "+response.status);}
+ if(!response.ok){const messages={400:"Petición o intervalo no admitido. Reduce el intervalo si contiene muchos datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:"El proveedor no ha respondido correctamente.",503:"Datos temporalmente no disponibles."};const id=response.headers.get("X-MWA-Request-ID");throw Error((messages[response.status]||"Error HTTP "+response.status)+(id?" · ID "+id:""));}
  return response.json();
 }
 function serverPath(site,part){return "/api/v1/sites/"+encodeURIComponent(site.id)+"/"+part;}
@@ -142,3 +142,54 @@ async function initializeServer(){
  }catch(e){status(serverError(e),true);}
 }
 initializeServer();
+
+
+// Diagnostics uses only sanitized metadata; refresh explicitly, no background polling.
+let diagnosticSnapshot=null, diagnosticPending=false;
+const diagValue=v=>v==null?"No disponible":String(v);
+const diagMoney=v=>v==null?"Desconocido":"$"+(v/1e9).toFixed(6);
+const diagMiB=v=>v==null?"No disponible":(v/1048576).toFixed(1)+" MiB";
+function diagTable(root,id,headers,rows){
+ const target=text("div",null,"analysis-table");target.id=id;root.append(target);table(id,headers,rows);
+}
+function renderDiagnostics(data,events){
+ const root=$("diagnostics-content");root.replaceChildren();
+ const p=data.process,t=data.telemetry,b=data.openai_budget,res=data.resources;
+ root.append(text("h3","Proceso"),text("p","Instancia "+data.instance+" · "+p.uptime_seconds+" s · CPU acumulada "+res.cpu_seconds+" s"),
+  text("p","RSS "+diagMiB(res.rss_bytes)+" · Pico RSS "+diagMiB(res.peak_rss_bytes)+" · Disco libre "+diagMiB(res.state_filesystem_free_bytes)),
+  text("p","Peticiones "+Object.values(p.requests_by_status).reduce((a,b)=>a+b,0)+" · Activas "+p.active_requests+" · Pico "+p.peak_active_requests+" · Media "+diagValue(p.mean_request_ms)+" ms"),
+  text("h3","Consumo y presupuesto OpenAI"));
+ if(b)root.append(text("p","Mes UTC "+b.month+" · Liquidado "+diagMoney(b.settled_nanos)+" · Retenido "+diagMoney(b.held_nanos)+" · Límite "+diagMoney(b.monthly_limit_nanos)));
+ else root.append(text("p","OpenAI no configurado"));
+ root.append(text("h3","IA por modelo y operación"),text("p","Ventana retenida: "+t.retained_events+"/"+t.event_limit+" eventos · "+(t.persistent?"Persistente":"Memoria del proceso")+" · Fallos de escritura "+t.write_failures_current_process+" · Inicios sin final en ventana "+t.unmatched_ai_starts_in_retained_window));
+ diagTable(root,"diag-ai",["Proveedor / modelo / revisión","Operación","Llamadas","Caché","Fallos","Bloqueadas","Tokens entrada","Tokens salida","Tokens caché","Coste conocido","Coste desconocido","Media ms"],t.ai.map(a=>[a.provider+" / "+a.model+" / "+a.revision,a.task,a.provider_calls,a.cache_hits,a.failures,a.budget_denied,a.input_tokens,a.output_tokens,a.cached_input_tokens,diagMoney(a.known_cost_nanos),a.unknown_cost_calls,diagValue(a.mean_provider_operation_ms)]));
+ root.append(text("p","Costes calculados según tarifas configuradas, no factura. Las llamadas locales no incluyen coste de energía ni hardware."));
+ root.append(text("h3","Actividad diaria UTC"));
+ diagTable(root,"diag-days",["Día","Llamadas IA","OpenAI","Coste OpenAI conocido","Coste desconocido"],t.daily.map(d=>[d.day,d.provider_calls,d.openai_calls,diagMoney(d.openai_known_cost_nanos),d.openai_unknown_cost_calls]));
+ root.append(text("h3","Rutas HTTP (proceso actual)"));
+ diagTable(root,"diag-routes",["Ruta","Peticiones","Errores 4xx/5xx","Media ms","Máximo ms"],p.routes.map(r=>[r.route,r.count,r.errors,r.mean_ms,r.max_ms]));
+ root.append(text("h3","Últimos eventos"));
+ diagTable(root,"diag-events",["UTC","Evento","Resultado","Petición / trabajo / intento","Duración ms"],events.map(e=>[e.timestamp,e.event,e.outcome??e.status??"",[e.request_id,e.job_id,e.attempt_id].filter(Boolean).join(" / "),diagValue(e.elapsed_ms)]));
+}
+async function refreshDiagnostics(){
+ if(diagnosticPending)return;
+ diagnosticPending=true;$("diagnostics-refresh").disabled=true;
+ $("diagnostics-status").textContent="Consultando diagnóstico…";
+ try{
+  const [data,history]=await Promise.all([serverJSON("/api/v1/diagnostics"),serverJSON("/api/v1/diagnostics/events?limit=100")]);
+  diagnosticSnapshot={...data,events:history.events};
+  renderDiagnostics(data,history.events);
+  $("diagnostics-export").disabled=false;
+  $("diagnostics-status").textContent="Actualizado. Los eventos son metadatos de operación.";
+ }catch(e){$("diagnostics-status").textContent=serverError(e);}
+ finally{diagnosticPending=false;$("diagnostics-refresh").disabled=false;}
+}
+$("diagnostics-toggle").addEventListener("click",()=>{
+ const panel=$("diagnostics-panel");panel.hidden=!panel.hidden;
+ $("diagnostics-toggle").setAttribute("aria-expanded",String(!panel.hidden));
+ if(!panel.hidden)refreshDiagnostics();
+});
+$("diagnostics-refresh").addEventListener("click",refreshDiagnostics);
+$("diagnostics-export").addEventListener("click",()=>{
+ if(diagnosticSnapshot)download("diagnostics-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify(diagnosticSnapshot,null,2),"application/json");
+});
