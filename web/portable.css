@@ -121,3 +121,6 @@ header:has(.server-site){flex-wrap:wrap;overflow:visible}
 .route-picker,.history-page-picker{display:flex;position:relative;align-items:end;gap:4px;flex:1 1 260px;min-width:0}.route-picker label,.history-page-picker label{flex:1 1 auto!important;min-width:0;max-width:none!important}.route-picker .page-suggestions,.history-page-picker .page-suggestions{left:0;width:100%;max-width:none}.route-picker .icon-action,.history-page-picker .icon-action{height:30px;width:30px}.route-picker input,.history-page-picker input{min-width:0;width:100%}
 .history-page-picker #breakdown-apply,.compact-export{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;flex:none}.history-page-picker #breakdown-apply svg,.compact-export svg{height:14px;width:14px;flex:none}.history-page-icon{color:#087e83}.history-page-icon:hover{color:#004e52}.selection-url .history-page-icon{margin-left:7px}.history-breakdown .selection-chips button{max-width:min(100%,520px);overflow-wrap:anywhere;white-space:normal}.chart-frame{height:clamp(260px,43vh,540px)}
 @media(max-width:760px){.route-picker,.history-page-picker{flex-basis:100%}.chart-frame{height:260px}}
+
+/* Route suggestions must remain visible when the result panel is still empty. */
+#analysis-routes{overflow:visible}.route-picker:focus-within{z-index:11}

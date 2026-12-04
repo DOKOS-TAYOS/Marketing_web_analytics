@@ -256,6 +256,7 @@ async function run(width,height){
   await show("routes");
   await input("route-from","https://example.com/");await input("route-to","guide");
   await check("!$('route-to-suggestions').hidden&&$('route-to-suggestions').textContent.includes('/guide')","route destination suggestions");
+  await check("(()=>{const b=$('route-to-suggestions').querySelector('button');b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));})()","route suggestion is actually clickable");
   await evaluate("$('route-to-suggestions').querySelector('button').click()");
   await check("$('route-to').value==='https://example.com/guide'&&$('route-to-suggestions').hidden","route suggestion selects exact URL");
   await evaluate("$('route-run').click()");
