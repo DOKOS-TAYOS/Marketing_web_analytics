@@ -43,6 +43,9 @@ def create_app(settings: Settings) -> FastAPI:
         finally:
             if runner is not None:
                 await run_in_threadpool(runner.close)
+            for engine in engines.values():
+                if engine.provider.managed is not None:
+                    await run_in_threadpool(engine.provider.managed.close)
             telemetry.emit("service", outcome="stopped")
 
     app = FastAPI(title="Marketing Web Analytics", docs_url=None,

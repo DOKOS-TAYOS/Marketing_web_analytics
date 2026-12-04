@@ -4,6 +4,7 @@ from ..telemetry import Telemetry
 from .cache import InferenceCache
 from .config import AIConfig, private_database
 from .pipeline import InferenceEngine
+from .local_server import ManagedLlama
 from .providers import StructuredProvider
 from .usage import UsageLedger
 
@@ -18,7 +19,8 @@ def build_engines(config: AIConfig, telemetry: Telemetry | None = None) -> dict[
     return {
         p.kind: InferenceEngine(
             StructuredProvider(p.kind, p.base_url, p.api_key, p.max_output_tokens,
-                               p.timeout_seconds, p.ca_file),
+                               p.timeout_seconds, p.ca_file,
+                               managed=ManagedLlama(p.launch, p.base_url, p.model) if p.launch else None),
             p.model, p.revision, cache, ledger if p.kind == "openai" else None,
             p.rates, config.monthly_limit, config.per_call_limit, telemetry,
         )
