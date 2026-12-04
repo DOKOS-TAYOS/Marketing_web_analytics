@@ -82,7 +82,7 @@ Sigue [configuración de IA](configuracion-ia.md) y
 el chatbot o la clasificación. El informe determinista no invoca modelos;
 usa etiquetas almacenadas si las seleccionas. El acceso al modelo remoto
 requiere autorización de transferencia y presupuesto. No hay reintentos
-ni cambios automáticos de proveedor.
+ni cambios automáticos de proveedor. Abre Chatbot para consultar datos con el proveedor elegido. El historial de diez mensajes se conserva en el navegador por ámbito; puedes borrarlo o desactivar la persistencia en Opciones. El HTML offline usa consultas locales por reglas, no modelos.
 
 ## 6. Antes de declarar operativo el despliegue
 

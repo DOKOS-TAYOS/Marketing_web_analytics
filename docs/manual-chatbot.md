@@ -1,10 +1,6 @@
 # Manual del chatbot
 
-El chatbot admite consultas de un solo turno sobre una web y un
-intervalo seleccionados. No dispone todavía de memoria conversacional,
-recuperación web en directo ni análisis de múltiples webs.
-Los cálculos se realizan siempre con los datos originales; no se solicita
-al modelo que invente cifras ni ejecute SQL.
+El chatbot permite conversaciones sobre una web y un intervalo seleccionados. Conserva hasta diez mensajes (cinco preguntas y respuestas) por ámbito en el navegador; cada petición incluye hasta cuatro turnos anteriores y la pregunta actual. No hay recuperación web en directo ni análisis de múltiples webs. Las cifras se calculan siempre con los datos originales; el modelo interpreta operaciones, no inventa cifras ni ejecuta SQL.
 
 ## Uso desde el navegador
 
@@ -12,10 +8,13 @@ Arranca el servidor instalado y abre
 http://127.0.0.1:8000. Introduce las credenciales del operador, selecciona
 una web, aplica las fechas y abre Chatbot. Selecciona un proveedor
 configurado, escribe la pregunta y pulsa Consultar. Para GPT debes
-autorizar expresamente el envío de cada pregunta. No se envía la base
-de datos. La conversación visible no constituye memoria del modelo.
-Al cambiar la web o intervalo se descartan respuestas del ámbito anterior.
-Si hay datos Google, debes aplicar un intervalo válido antes de consultar.
+autorizar expresamente el envío de cada pregunta y su contexto. No se envían la base de datos, tablas de resultados ni documentos al modelo. El contexto incluye preguntas anteriores y planes de operación validados; los filtros exactos deben figurar en las preguntas conservadas. El límite de 16 KiB del cuerpo puede reducir el número de turnos enviados. Las referencias ambiguas a resultados concretos pueden no resolverse.
+
+Escribe en el cuadro inferior (Enter para enviar, Mayús + Enter para salto de línea), con negrita, cursiva, código y listas Markdown básicas. Las preguntas frecuentes aparecen al iniciar y en un desplegable; plan, avisos y consumo se consultan en chips. El texto se renderiza sin HTML ejecutable.
+
+El historial se restaura por sitio, snapshot, propiedad e intervalo. Se conservan hasta ocho ámbitos y un máximo aproximado de 900 kB, con resultados extensos omitidos de la persistencia. En Opciones puedes desactivar la persistencia, iniciar una conversación nueva o eliminar todos los historiales. Los datos se guardan en localStorage sin cifrado: no uses persistencia en navegadores compartidos. Si el navegador bloquea localStorage, solo se conserva en memoria durante la sesión. No existe almacenamiento de conversaciones en el servidor; la caché opcional de planes y el registro de presupuesto se mantienen independientes.
+
+Si hay datos Google, aplica un intervalo válido antes de consultar. En `dist/viewer.html` se ofrece la misma interfaz con consultas locales por reglas, sin modelo ni conexiones de red.
 
 ## Operaciones disponibles
 
@@ -55,6 +54,8 @@ Este ejemplo puede generar gasto real. Para llama.cpp, selecciona llama_cpp
 y establece allow_cloud en false. El servidor no admite clientes de
 navegador de otros orígenes. Para consultar datos sin gastar tokens utiliza
 GET /api/v1/sites/{site_id}/metrics directamente.
+
+El campo opcional `history` admite hasta cuatro objetos `{"question":"…","plan":null}` o un plan completo con el mismo esquema devuelto por la API. Se valida cada pregunta y filtro, se aplica el consentimiento de nube a todo el contexto y no se aceptan resultados anteriores arbitrarios. Los clientes existentes pueden omitirlo.
 
 La respuesta incluye el plan validado, datos, advertencias, proveedor,
 modelo, estado de caché, tokens reportados y coste estimado. El campo data

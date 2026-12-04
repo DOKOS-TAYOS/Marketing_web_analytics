@@ -69,8 +69,10 @@ def main() -> None:
                     subprocess.run(["node", str(Path(__file__).with_name("verify_server.mjs")),
                                     browser, f"http://127.0.0.1:{port}/", str(root)],
                                    timeout=60, check=True)
-                    if generate.call_count != 1:
-                        raise RuntimeError("Expected exactly one mocked inference")
+                    if generate.call_count != 2:
+                        raise RuntimeError("Expected exactly two mocked inferences")
+                    if len(generate.call_args.args[1].data.get("history", [])) != 1:
+                        raise RuntimeError("Follow-up context was not forwarded")
                 finally:
                     server.should_exit = True
                     thread.join(timeout=10)

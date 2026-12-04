@@ -47,13 +47,11 @@ def build_page(root: Path = WEB_ROOT) -> str:
                            '<div id="diagnostics-content"></div></section>'
                            '<div class="file-actions" hidden>')
     source = _replace_once(source, '</nav>\n<div id="top-page-scope"',
-                           '<button data-view="chat" aria-pressed="false">Chatbot</button>'
                            '<button data-view="intelligence" aria-pressed="false">Inteligencia comercial</button>'
                            '</nav>\n<div id="top-page-scope"')
-    panel = "\n".join((root / name).read_text(encoding="utf-8")
-                      for name in ("server-chat.html", "server-intelligence.html"))
-    source = _replace_once(source, '</section>\n<article id="print-report"',
-                           panel + '\n</section>\n<article id="print-report"')
+    source = _replace_once(source, "__CHAT__",
+                           "\n".join((root / name).read_text(encoding="utf-8")
+                                     for name in ("server-chat.html", "server-intelligence.html")))
     source = _replace_once(source, 'Abre el JSON de un rastreo. Puedes añadir después una base SQLite de Search Console.',
                            'Selecciona una web registrada en el servidor.')
     source = _replace_once(source, 'Abre el archivo JSON del rastreo para ver la estructura. Añade el SQLite generado por Marketing Web Analytics si quieres consultar clics, impresiones, consultas y posición.',
@@ -71,7 +69,7 @@ def build_page(root: Path = WEB_ROOT) -> str:
 
 
 def viewer_script(root: Path = WEB_ROOT) -> str:
-    parts = ("portable.js", "analyst.js", "office.js", "hierarchy.js",
+    parts = ("portable.js", "analyst.js", "office.js", "hierarchy.js", "chat.js",
              "server.js", "server-intelligence.js")
     return "\n".join((root / part).read_text(encoding="utf-8") for part in parts)
 

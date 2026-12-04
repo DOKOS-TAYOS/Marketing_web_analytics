@@ -23,7 +23,7 @@ def build(package: Path, output: Path) -> None:
     template = (source / "portable.html").read_text(encoding="utf-8")
     engine = (package / "dist/sql-wasm.js").read_text(encoding="utf-8")
     app = "\n".join((source / name).read_text(encoding="utf-8")
-                    for name in ("portable.js", "analyst.js", "office.js", "hierarchy.js"))
+                    for name in ("portable.js", "analyst.js", "office.js", "hierarchy.js", "chat.js"))
     css = (source / "portable.css").read_text(encoding="utf-8")
     license_text = (package / "LICENSE").read_text(encoding="utf-8")
     # Raw-text elements cannot contain a closing HTML tag.
@@ -34,7 +34,8 @@ def build(package: Path, output: Path) -> None:
     wasm = base64.b64encode((package / "dist/sql-wasm.wasm").read_bytes()).decode("ascii")
     replacements = {"ENGINE_HASH": digest(engine), "APP_HASH": digest(app),
                     "CSS_HASH": digest(css), "CSS": css, "WASM": wasm,
-                    "LICENSE": license_text, "ENGINE": engine, "APP": app}
+                    "LICENSE": license_text, "ENGINE": engine, "APP": app,
+                    "CHAT": (source / "server-chat.html").read_text(encoding="utf-8")}
     import re
     result = re.sub(r"__([A-Z_]+)__", lambda m: replacements[m.group(1)], template)
     output.parent.mkdir(parents=True, exist_ok=True)

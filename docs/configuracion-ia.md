@@ -69,8 +69,7 @@ pueden contener filtros sensibles. Protege la carpeta y sus copias. Para
 borrar la caché, detén el proceso y retira exclusivamente ai-cache.sqlite y
 sus archivos auxiliares. No borres ai-usage.sqlite para resetear el gasto.
 
-El chatbot solo envía al modelo la pregunta y las fechas seleccionadas, no
-la base de datos. Para OpenAI, se exige autorización explícita y se rechazan
+El chatbot envía al modelo la pregunta, las fechas seleccionadas y, si existe, hasta cuatro turnos previos compactos (preguntas y planes, no resultados numéricos ni la base de datos). El historial reside en el navegador; no se persiste una conversación en el servidor. Para OpenAI, se exige autorización explícita de todo el contexto y se rechazan
 algunos identificadores reconocibles. Este filtro no detecta toda la
 información sensible. No envíes datos corporativos no autorizados, secretos
 ni datos personales. Si no puedes autorizar la transferencia, usa un modelo
