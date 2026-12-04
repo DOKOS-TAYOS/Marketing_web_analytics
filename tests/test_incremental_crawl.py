@@ -10,7 +10,9 @@ from marketing_web_analytics.discovery import SitemapDiscovery
 from marketing_web_analytics.network import NetworkPolicy
 from marketing_web_analytics.page_cache import PageCache
 from marketing_web_analytics.scope import Scope
-from marketing_web_analytics.transport import Response
+from marketing_web_analytics.transport import Response, ResponseBudgetExceeded, TransportError
+from marketing_web_analytics.recovery import load_recovery
+from marketing_web_analytics.cli import _operational_config
 
 ROOT = "https://example.com/"
 
@@ -106,3 +108,88 @@ class IncrementalCrawlTests(unittest.TestCase):
             self.assertEqual(gone.status, 410)
             self.assertIsNone(gone.title)
             self.assertEqual(updated.links, ((ROOT, ROOT + "gone"),))
+
+
+    def test_recover_previous_partial_without_refetching_successes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = Config(ROOT, CrawlLimits(max_total_response_bytes=1024**3), Path(directory))
+            self.assertEqual(_operational_config(config).limits.max_total_response_bytes, 1024**3)
+            first = session(config)
+            first.get.side_effect = [
+                response("", '<a href="/stable">A</a><a href="/failed">B</a>', '"root"'),
+                response("stable", '<title>Stable</title><a href="/">home</a><a href="/">home</a>', '"stable"'),
+                TransportError("old generic failure"),
+            ]
+            sitemap = SitemapDiscovery((), 0, 0, 0, 0, (), None)
+            with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+                original = crawl_pages(first)
+                self.assertFalse(original.complete)
+                original.export(config.output_directory / "graph.json", "first")
+                recovery = load_recovery(config)
+                second = session(config)
+                second.authorize.return_value = True
+                second.get.side_effect = [
+                    response("failed", '<title>Recovered</title><a href="/new">N</a>', '"fixed"'),
+                    response("new", '<title>New</title>', '"new"'),
+                ]
+                result = crawl_pages(second, recovery=recovery)
+            self.assertTrue(result.complete)
+            self.assertEqual(result.retained_pages, 2)
+            self.assertEqual([call.args[0] for call in second.get.call_args_list],
+                             [ROOT + "failed", ROOT + "new"])
+            self.assertEqual([item.retained_from for item in result.acquisitions],
+                             ["first", "first", None, None])
+            graph = result.graph("second")
+            self.assertEqual(graph["crawl"]["recovered_from"], "first")
+            self.assertEqual(sorted(edge["count"] for edge in graph["edges"]), [1, 1, 1, 2])
+            self.assertEqual(next(n["title"] for n in graph["nodes"] if n["url"] == ROOT+"failed"), "Recovered")
+            # A normal daily crawl must still fetch everything.
+            third = session(config)
+            third.get.side_effect = [response("", "", '"fresh"')]
+            with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+                fresh = crawl_pages(third)
+            self.assertEqual(fresh.retained_pages, 0)
+            third.get.assert_called_once()
+
+    def test_budget_stop_preserves_frontier_for_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = Config(ROOT, CrawlLimits(), Path(directory))
+            first = session(config)
+            first.get.side_effect = [
+                response("", '<a href="/a">A</a><a href="/b">B</a>', '"root"'),
+                ResponseBudgetExceeded("remaining allowance"),
+            ]
+            sitemap = SitemapDiscovery((), 0, 0, 0, 0, (), None)
+            with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+                partial = crawl_pages(first)
+                self.assertEqual(partial.stop_reason, "response_byte_budget")
+                self.assertFalse(partial.complete)
+                self.assertEqual(first.get.call_count, 2)
+                partial.export(config.output_directory / "graph.json", "first")
+                second = session(config)
+                second.authorize.return_value = True
+                second.get.side_effect = [response("a", "", '"a"'), response("b", "", '"b"')]
+                result = crawl_pages(second, recovery=load_recovery(config))
+            self.assertTrue(result.complete)
+            self.assertEqual(result.retained_pages, 1)
+            self.assertEqual([c.args[0] for c in second.get.call_args_list], [ROOT+"a", ROOT+"b"])
+
+    def test_recovery_checks_current_robots_and_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = Config(ROOT, CrawlLimits(), Path(directory))
+            first = session(config)
+            first.get.side_effect = [
+                response("", '<a href="/failed">B</a>', '"root"'), TransportError("failure"),
+            ]
+            sitemap = SitemapDiscovery((), 0, 0, 0, 0, (), None)
+            with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+                crawl_pages(first).export(config.output_directory / "graph.json", "first")
+                second = session(config)
+                second.authorize.return_value = False
+                result = crawl_pages(second, recovery=load_recovery(config))
+            self.assertEqual(result.retained_pages, 0)
+            self.assertEqual(result.acquisitions[0].error, "robots_denied")
+            second.get.assert_not_called()
+            with self.assertRaises(ValueError):
+                load_recovery(Config(ROOT, config.limits, config.output_directory,
+                                     Scope(exclude_paths=("/failed",))))

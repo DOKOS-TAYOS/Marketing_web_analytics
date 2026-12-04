@@ -1,6 +1,7 @@
 import io
 import socket
 import unittest
+import ssl
 from unittest.mock import Mock, patch
 
 from marketing_web_analytics.config import CrawlLimits
@@ -327,3 +328,18 @@ class TransportTests(unittest.TestCase):
             self.assertIsNone(result.etag)
         with self.assertRaises(ValueError):
             self.transport.get(self.root, allow=permit, capture_etag=True, etag='"x"\r\nHost: other')
+
+
+    def test_classified_network_failures(self) -> None:
+        from marketing_web_analytics.transport import AcquisitionFailure, AttemptDeadlineExceeded
+        for exc, code in ((socket.gaierror("private details"), "dns_error"),
+                          (ssl.SSLError("private details"), "tls_error"),
+                          (ConnectionResetError("private details"), "connection_error")):
+            with self.subTest(code=code), patch.object(NetworkPolicy, "connect", side_effect=exc):
+                with self.assertRaises(AcquisitionFailure) as caught:
+                    self.transport.get(self.root, allow=permit)
+                self.assertEqual(caught.exception.code, code)
+                self.assertNotIn("private details", str(caught.exception))
+        with patch.object(NetworkPolicy, "connect", side_effect=TimeoutError()):
+            with self.assertRaises(AttemptDeadlineExceeded):
+                self.transport.get(self.root, allow=permit)

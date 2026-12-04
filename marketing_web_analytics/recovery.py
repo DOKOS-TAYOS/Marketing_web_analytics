@@ -3,7 +3,6 @@
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from pathlib import Path
 
 from .config import Config, matches_crawl_scope
 from .graph import Page

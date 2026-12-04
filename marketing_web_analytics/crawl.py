@@ -16,7 +16,7 @@ from .recovery import Recovery
 from .scope import Scope
 from .transport import (
     CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, ResponseBudgetExceeded, SessionDeadlineExceeded,
-    ServerThrottled, TransportError, AcquisitionFailure, AttemptDeadlineExceeded, ResponseTooLarge, Response,
+    AcquisitionFailure, AttemptDeadlineExceeded, Response, ResponseTooLarge, ServerThrottled, TransportError,
 )
 
 
