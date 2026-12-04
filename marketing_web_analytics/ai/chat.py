@@ -14,7 +14,7 @@ from .providers import StructuredRequest
 
 MAX_QUESTION = 1500
 MAX_CHAT_BODY = 16 * 1024
-PROMPT_VERSION = "chat-plan-v3"
+PROMPT_VERSION = "chat-plan-v4"
 MAX_HISTORY_TURNS = 4
 
 
@@ -118,6 +118,15 @@ ambiguous filters, requests for writing or changes, and questions not answerable
 using these operations. For unsupported use group total, null filters, limit 1.
 Never invent identifiers, numeric metrics, or facts."""
 
+_LOCAL_INSTRUCTIONS = """
+Return only a JSON plan, with all fields, no explanation or code fences.
+Example: top queries by clicks:
+{"operation":"metrics","group":"query","sort":"clicks","page":null,"query":null,"limit":10}
+Example: a request to modify the database or browse the Internet:
+{"operation":"unsupported","group":"total","sort":"impressions","page":null,"query":null,"limit":1}
+Never invent a filter; if not explicitly provided, use null.
+"""
+
 
 def _coverage(result: dict) -> dict:
     return {"requested_days": result["requested_days"],
@@ -185,7 +194,8 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
                      "end": request.end.isoformat()}
     if request.history:
         context["history"] = [turn.model_dump() for turn in request.history]
-    prompt = StructuredRequest(_INSTRUCTIONS, context, ChatPlan, "chat_plan")
+    instructions = _INSTRUCTIONS + _LOCAL_INSTRUCTIONS if request.provider == "llama_cpp" else _INSTRUCTIONS
+    prompt = StructuredRequest(instructions, context, ChatPlan, "chat_plan")
     def validate(candidate: BaseModel) -> None:
         plan = ChatPlan.model_validate(candidate.model_dump(), strict=True)
         # Filters must come from user text, never from an assistant claim or invented identifier.
