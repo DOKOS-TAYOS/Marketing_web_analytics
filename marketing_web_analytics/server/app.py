@@ -184,7 +184,6 @@ def create_app(settings: Settings) -> FastAPI:
         from ..ai.runtime import build_engines
         from .chat_api import chat_router
 
-        from ..ai.config import private_database
         from ..intelligence.documents import DocumentStore
 
         documents = DocumentStore(private_database(settings.ai.state_directory, 'documents.sqlite'))
@@ -203,7 +202,6 @@ def create_app(settings: Settings) -> FastAPI:
             return {"openai": None}
 
     if settings.taxonomy is not None and settings.analysis_state is not None:
-        from ..ai.config import private_database
         from ..intelligence.jobs import JobRunner, JobStore
         from ..intelligence.taxonomy import load_taxonomy
         from ..intelligence.review import ReviewStore
