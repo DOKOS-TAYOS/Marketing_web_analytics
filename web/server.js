@@ -168,8 +168,8 @@ function renderDiagnostics(data,events){
  root.append(text("h3","Actividad diaria UTC"));
  diagTable(root,"diag-days",["Día","Llamadas IA","OpenAI","Coste OpenAI conocido","Coste desconocido"],t.daily.map(d=>[d.day,d.provider_calls,d.openai_calls,diagMoney(d.openai_known_cost_nanos),d.openai_unknown_cost_calls]));
  root.append(text("h3","Rutas HTTP (proceso actual)"));
- diagTable(root,"diag-routes",["Ruta","Peticiones","Errores 4xx/5xx","Media ms","Máximo ms"],p.routes.map(r=>[r.route,r.count,r.errors,r.mean_ms,r.max_ms]));
- root.append(text("h3","Últimos eventos"));
+ diagTable(root,"diag-routes",["Ruta","Peticiones","Errores 4xx/5xx","Media ms","P95 aprox.","Máximo ms"],p.routes.map(r=>[r.route,r.count,r.errors,r.mean_ms,r.p95_bucket_upper_ms==null?">30000 ms":"≤"+r.p95_bucket_upper_ms+" ms",r.max_ms]));
+ root.append(text("h3",diagnosticSnapshot?.identifier?"Eventos del ID seleccionado":"Últimos eventos"));
  diagTable(root,"diag-events",["UTC","Evento","Resultado / error","Petición / trabajo / intento","Duración ms"],events.map(e=>[e.timestamp,e.event,[e.outcome??e.status,e.error,e.http_status].filter(v=>v!=null).join(" · "),[e.request_id,e.job_id,e.attempt_id].filter(Boolean).join(" / "),diagValue(e.elapsed_ms)]));
 }
 async function refreshDiagnostics(){
@@ -177,8 +177,12 @@ async function refreshDiagnostics(){
  diagnosticPending=true;$("diagnostics-refresh").disabled=true;
  $("diagnostics-status").textContent="Consultando diagnóstico…";
  try{
-  const [data,history]=await Promise.all([serverJSON("/api/v1/diagnostics"),serverJSON("/api/v1/diagnostics/events?limit=100")]);
-  diagnosticSnapshot={...data,events:history.events};
+  const id=$("diagnostics-filter").value.trim();
+  if(id&&!/^[0-9a-f]{32}$/.test(id))throw Error("Introduce un ID hexadecimal de 32 caracteres.");
+  const params=new URLSearchParams({limit:id?"500":"100"});
+  if(id)params.set("identifier",id);
+  const [data,history]=await Promise.all([serverJSON("/api/v1/diagnostics"),serverJSON("/api/v1/diagnostics/events?"+params)]);
+  diagnosticSnapshot={...data,identifier:history.identifier,events:history.events};
   renderDiagnostics(data,history.events);
   $("diagnostics-export").disabled=false;
   $("diagnostics-status").textContent="Actualizado. Los eventos son metadatos de operación.";

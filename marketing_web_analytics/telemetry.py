@@ -97,16 +97,26 @@ class Telemetry:
                 self.failures += 1
             _LOG.warning("mwa_telemetry_write_failed")
 
-    def recent(self, limit: int = 100) -> list[dict]:
+    def recent(self, limit: int = 100, *, identifier: str | None = None) -> list[dict]:
         if not 1 <= limit <= self.max_events:
             raise ValueError("Invalid event limit")
+        if identifier is not None and (len(identifier) != 32 or
+                                       any(c not in "0123456789abcdef" for c in identifier)):
+            raise ValueError("Invalid correlation identifier")
+        scan_limit = self.max_events if identifier else limit
         if self.path is None:
             with self.lock:
-                return list(reversed(self.memory[-limit:]))
-        with closing(self.connect()) as db:
-            rows = db.execute("SELECT payload FROM operational_event ORDER BY seq DESC LIMIT ?",
-                              (limit,)).fetchall()
-        return [json.loads(row[0]) for row in rows]
+                events = list(reversed(self.memory[-scan_limit:]))
+        else:
+            with closing(self.connect()) as db:
+                rows = db.execute("SELECT payload FROM operational_event ORDER BY seq DESC LIMIT ?",
+                                  (scan_limit,)).fetchall()
+            events = [json.loads(row[0]) for row in rows]
+        if identifier is not None:
+            events = [event for event in events if identifier in
+                      (event.get("request_id"), event.get("job_id"),
+                       event.get("attempt_id"), event.get("reservation_id"))]
+        return events[:limit]
 
     def summary(self) -> dict:
         events = self.recent(self.max_events)

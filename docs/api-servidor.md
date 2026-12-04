@@ -15,7 +15,7 @@ claves arbitrarios desde el cliente.
 | GET /ready | Presencia de fuentes y recursos; sin comprobar la red |
 | GET /api/v1/status | Estado, contadores por ruta y perfiles |
 | GET /api/v1/diagnostics | Recursos del proceso, métricas HTTP, uso IA y presupuesto histórico |
-| GET /api/v1/diagnostics/events?limit=100 | Últimos eventos sanitizados; límite 1–500 |
+| GET /api/v1/diagnostics/events?limit=100 | Últimos eventos sanitizados; límite 1–500; identifier opcional para correlación |
 | GET /api/v1/sites | Catálogo registrado |
 | GET /api/v1/sites/{site_id}/graph | Grafo estructural validado |
 | GET /api/v1/sites/{site_id}/dates | Primera y última fecha registrada |

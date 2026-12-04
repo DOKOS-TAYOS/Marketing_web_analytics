@@ -2,6 +2,7 @@
 
 import sys
 from collections import Counter
+from math import ceil
 from pathlib import Path
 from shutil import disk_usage
 from threading import Lock
@@ -115,7 +116,16 @@ class Observability:
             count = sum(self.counts.values())
             routes = []
             for name, row in sorted(self.routes.items()):
+                target = ceil(.95 * row["count"])
+                cumulative = 0
+                p95 = None
+                for index, count_in_bucket in enumerate(row["latency_buckets"]):
+                    cumulative += count_in_bucket
+                    if cumulative >= target:
+                        p95 = _BUCKETS_MS[index] if index < len(_BUCKETS_MS) else None
+                        break
                 routes.append({"route": name, "count": row["count"], "errors": row["errors"],
+                               "p95_bucket_upper_ms": p95,
                                "mean_ms": round(row["elapsed_ms"] / row["count"], 2),
                                "max_ms": round(row["max_ms"], 2),
                                "latency_buckets": list(row["latency_buckets"])})

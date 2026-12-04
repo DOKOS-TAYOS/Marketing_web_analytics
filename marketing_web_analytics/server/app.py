@@ -138,8 +138,10 @@ def create_app(settings: Settings) -> FastAPI:
                 "instance": telemetry.instance}
 
     @app.get("/api/v1/diagnostics/events", dependencies=[Depends(authenticate)])
-    def diagnostic_events(limit: Annotated[int, Query(ge=1, le=500)] = 100) -> dict:
-        return {"events": telemetry.recent(limit), "persistent": telemetry.path is not None}
+    def diagnostic_events(limit: Annotated[int, Query(ge=1, le=500)] = 100,
+                          identifier: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None) -> dict:
+        return {"events": telemetry.recent(limit, identifier=identifier),
+                "persistent": telemetry.path is not None, "identifier": identifier}
 
     @app.get("/api/v1/sites", dependencies=[Depends(authenticate)])
     def sites() -> list[dict]:

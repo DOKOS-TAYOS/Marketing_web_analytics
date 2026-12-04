@@ -69,6 +69,8 @@ directamente las bases privadas ni los logs de terceros sin revisión.
 
 - HTTP: peticiones por familia de estado y ruta, media, máximo, distribución
   en intervalos de latencia no acumulativos, concurrencia actual y pico.
+  P95 se aproxima por el límite superior del intervalo que contiene el
+  percentil (null si supera 30 segundos); no es un percentil exacto.
   La duración mide hasta la obtención de la respuesta en el middleware,
   no descarga completa al navegador. No se persisten eventos de sondeo
   rutinario exitoso de salud, diagnóstico o trabajos; sí sus errores.
@@ -122,7 +124,9 @@ Contrasta el gasto con la factura y los controles del proveedor.
 ## Diagnosticar incidencias
 
 1. Anota el ID de petición visible en el error y abre Diagnóstico.
-2. Actualiza y exporta el JSON si necesitas conservar la evidencia.
+2. Pega el ID en el filtro de trazabilidad, actualiza y exporta el JSON
+   si necesitas conservar la evidencia. La búsqueda recorre toda la
+   ventana retenida y devuelve hasta 500 coincidencias.
 3. Busca el ID, el estado HTTP y los eventos AI/trabajo asociados. En
    Docker, consulta docker compose logs --tail=200 analytics.
 4. Si hay 429, comprueba reserva mensual, límite por llamada o trabajo y
@@ -141,7 +145,9 @@ Contrasta el gasto con la factura y los controles del proveedor.
 ## API y comprobaciones
 
 GET /api/v1/diagnostics devuelve resumen; GET /api/v1/diagnostics/events?limit=500
-devuelve una ventana de eventos. Ambas rutas exigen autenticación del
+devuelve una ventana de eventos. Añade identifier=<ID hexadecimal de 32
+caracteres> para buscar por petición, trabajo, intento o reserva. Ambas
+rutas exigen autenticación del
 operador. GET /health solo mide vida del proceso, y /ready no llama a
 proveedores. No habilites estas rutas fuera del acceso privado autorizado.
 

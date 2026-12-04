@@ -174,6 +174,11 @@ class RuntimeTests(unittest.TestCase):
                 events = client.get("/api/v1/diagnostics/events", auth=self.auth).json()["events"]
                 related = [e for e in events if e["request_id"] == identifier]
                 self.assertEqual({e["event"] for e in related}, {"http", "ai_started", "ai_finished"})
+                filtered = client.get("/api/v1/diagnostics/events", auth=self.auth,
+                                      params={"identifier": identifier}).json()["events"]
+                self.assertEqual(filtered, related)
+                self.assertEqual(client.get("/api/v1/diagnostics/events", auth=self.auth,
+                                            params={"identifier": "invalid"}).status_code, 422)
                 finished = next(e for e in related if e["event"] == "ai_finished")
                 self.assertEqual(finished["cost_nanos"], 20_000)
                 self.assertEqual(finished["input_tokens"], 100)
