@@ -1,4 +1,4 @@
-/* Full-snapshot URL hierarchy, separate from the sampled modularity layout. */
+/* Full-snapshot URL hierarchy, separate from the sampled graph layout. */
 let hierarchyPrefix=[],hierarchyOffset=0,hierarchyMode="list",sitemapScale=1;
 const HIERARCHY_PAGE=50;
 function resetHierarchy(){hierarchyPrefix=[];hierarchyOffset=0;}
@@ -184,13 +184,14 @@ function contextualHelp(message,label="Ayuda"){
 for(const heading of document.querySelectorAll(".analysis-heading > div:first-child")){
  const p=heading.querySelector("p.muted"),h=heading.querySelector("h2");if(p&&h){h.append(contextualHelp(p.textContent,"Ayuda: "+h.textContent));p.remove();}
 }
+const chartHelp=$("history-chart-help");if(chartHelp)chartHelp.replaceWith(contextualHelp(chartHelp.textContent,"Interpretar la gráfica"));
 const mapHelp=document.querySelector(".graph-bottom > p.muted");
 if(mapHelp)mapHelp.replaceWith(contextualHelp(mapHelp.textContent,"Ayuda del mapa de enlaces"));
-for(const id of ["history-breakdown","history-compare"]){const section=$(id),p=section.querySelector("p.muted");if(p){const label=text("span","Ayuda de series","muted");label.append(contextualHelp(p.textContent,"Ayuda de series de evolución"));p.replaceWith(label);}}
+for(const id of ["history-breakdown","history-compare"]){const section=$(id),p=section.querySelector("p.muted");if(p){p.replaceWith(contextualHelp(p.textContent,"Ayuda de series de evolución"));}}
 for(const [id,message] of Object.entries({
  size:"Tamaño relativo según enlaces entrantes o métricas de Google. No cambia con el zoom.",
  "node-color":"Color por prefijo de URL o estado HTTP, no similitud semántica.",
- "layout-mode":"Comunidades heurísticas del subconjunto visible o distribución por fuerzas.",
+ "layout-mode":"Grupos por jerarquía URL o distribución por fuerzas.",
  "zoom-slider":"Zoom del mapa; Ctrl + rueda amplía hacia el cursor. La rueda sola desplaza.",
  "term-page-input":"Selecciona una o varias URL exactas para restringir las consultas.",
  "history-scope":"Elige propiedad, página, consulta o comparación de series.",
