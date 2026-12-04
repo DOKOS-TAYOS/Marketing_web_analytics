@@ -118,3 +118,11 @@ def parse_config(data: dict[str, object], directory_root: Path) -> Config:
     if not isinstance(directory, str) or not directory.strip() or "\x00" in directory:
         raise ValueError("output.directory must be a non-empty path string")
     return Config(start_url, limits, directory_root / directory, scope)
+
+
+def matches_crawl_scope(config: Config, graph: dict) -> bool:
+    """Compare snapshot identity and exact recorded route policy."""
+    return (graph.get("site") == config.start_url
+            and set(graph.get("allowed_hosts", ())) == set(config.scope.policy(config.start_url).allowed_hosts)
+            and graph.get("crawl", {}).get("scope") == {
+                name: list(value) for name, value in vars(config.scope).items()})

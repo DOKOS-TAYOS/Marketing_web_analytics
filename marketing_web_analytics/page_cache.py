@@ -6,7 +6,7 @@ import logging
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
-from .config import Config
+from .config import Config, matches_crawl_scope
 from .graph import Page, normalize_url, write_snapshot
 from .snapshot import load_snapshot
 from .transport import USER_AGENT, strong_etag
@@ -29,7 +29,7 @@ class CachedPage:
 class PageCache:
     def __init__(self, config: Config, *, reuse: bool = True) -> None:
         self.config = config
-        self.path = config.output_directory / "crawl-cache.json"
+        self.path = config.output_directory / "page-cache.json"
         self.fingerprint = hashlib.sha256(json.dumps(
             [EXTRACTOR, USER_AGENT, config.start_url, asdict(config.scope)],
             sort_keys=True).encode()).hexdigest()
@@ -52,7 +52,8 @@ class PageCache:
                     or len(data["entries"]) > MAX_ENTRIES):
                 raise ValueError("Cache configuration mismatch")
             previous = load_snapshot(config.output_directory / "graph.json")
-            if data.get("crawl_id") != previous["crawl_id"]:
+            if (data.get("crawl_id") != previous["crawl_id"]
+                    or not matches_crawl_scope(config, previous)):
                 raise ValueError("Cache snapshot mismatch")
             self.baseline = previous["crawl_id"]
             for entry in data["entries"]:

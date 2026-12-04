@@ -134,10 +134,10 @@ Por cada sitio:
   con identificador único y created_at. Se conservan incluso los parciales.
 - graph.json: copia atómica del snapshot publicado que consume el servidor.
   Una ejecución completa según los límites sustituye el grafo actual;
-  una parcial no sustituye un grafo completo anterior. Antes de obtener
+  una parcial no sustituye un grafo completo anterior del mismo alcance. Antes de obtener
   el primero completo, se publica el último parcial no cancelado y
   se marca complete=false. Un error o cancelación no borra el anterior.
-- crawl-cache.json: extracción reutilizable del grafo publicado.
+- page-cache.json: extracción reutilizable del grafo publicado.
 - analytics.sqlite (o el nombre configurado), logs de GSC y crawler.
 
 El campo crawl.complete describe la finalización según contrato, no un

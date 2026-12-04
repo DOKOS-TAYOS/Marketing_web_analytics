@@ -56,8 +56,8 @@ def run_workspace(workspace: Workspace, args: argparse.Namespace,
                 if args.command == "plan":
                     codes.append(cli(["plan-gsc", *params]))
                 else:
-                    site.crawl.output_directory.mkdir(parents=True, exist_ok=True)
-                    site.database.parent.mkdir(parents=True, exist_ok=True)
+                    site.crawl.output_directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+                    site.database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                     command = ["collect-gsc", *params, "--client-secrets", str(google.client_secrets),
                                "--max-requests", str(google.max_requests), "--confirm-authorized",
                                "--log-file", str(site.crawl.output_directory / ("gsc-" + _stamp() + ".log"))]
@@ -76,7 +76,7 @@ def run_workspace(workspace: Workspace, args: argparse.Namespace,
         if args.command in ("crawl", "acquire-all"):
             try:
                 config = operational_config(site.crawl)
-                config.output_directory.mkdir(parents=True, exist_ok=True)
+                config.output_directory.mkdir(parents=True, exist_ok=True, mode=0o700)
                 logger = logging.getLogger("marketing_web_analytics")
                 handler = logging.FileHandler(config.output_directory / ("crawl-" + _stamp() + ".log"),
                                               mode="x", encoding="utf-8")

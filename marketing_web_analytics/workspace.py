@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from collections.abc import Iterator
 
-from .config import Config, CrawlLimits, parse_config
+from .config import Config, CrawlLimits, matches_crawl_scope, parse_config
 from .gsc import validate_property
 
 _LOG = logging.getLogger(__name__)
@@ -104,11 +104,11 @@ class Workspace:
 
     def initialize(self) -> None:
         """Explicit local directory creation; no credentials or network needed."""
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         for site in self.sites:
-            site.crawl.output_directory.mkdir(parents=True, exist_ok=True)
+            site.crawl.output_directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             if site.database is not None:
-                site.database.parent.mkdir(parents=True, exist_ok=True)
+                site.database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         for key in ("ai", "intelligence", "observability"):
             if key in self.raw:
                 section = self.raw[key]
@@ -128,13 +128,8 @@ class Workspace:
                 raise ValueError("Graph alias must not be a symlink")
             from .snapshot import load_snapshot
             graph = load_snapshot(site.graph)
-            policy = site.crawl.scope.policy(site.crawl.start_url)
-            if (graph["site"] != site.crawl.start_url
-                    or set(graph["allowed_hosts"]) != set(policy.allowed_hosts)):
-                raise ValueError("Published graph scope differs from configured site; recrawl")
             # Scope changes must not silently serve a previous wider graph.
-            if graph.get("crawl", {}).get("scope") != {
-                    name: list(value) for name, value in vars(site.crawl.scope).items()}:
+            if not matches_crawl_scope(site.crawl, graph):
                 raise ValueError("Published graph scope differs from configured site; recrawl")
             entry = {"id": site.id, "label": site.label,
                      "graph": site.graph.relative_to(self.root).as_posix()}

@@ -17,7 +17,7 @@ from .bundle import create_bundle, verify_bundle
 from .gsc_oauth import open_google_query
 from .gsc_runner import GscError, collect_range, plan_range, validate_range
 from .gsc_process import run_worker
-from .config import Config, load_config
+from .config import Config, load_config, matches_crawl_scope
 from .crawl import crawl_pages
 from .progress import CrawlProgress
 from .crawlseo import import_file
@@ -116,10 +116,12 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
         alias = config.output_directory / "graph.json"
         promote = result.complete or not alias.exists()
         if not promote:
-            # Until a complete snapshot exists, keep the newest usable partial one.
-            # An unreadable or legacy current graph is never replaced by a partial run.
+            # A complete graph protects only the same configured scope.
+            # Keep the newest usable partial if no compatible complete graph exists.
             try:
-                promote = load_snapshot(alias).get("crawl", {}).get("complete") is False
+                previous = load_snapshot(alias)
+                promote = (not matches_crawl_scope(config, previous)
+                           or previous.get("crawl", {}).get("complete") is False)
             except (OSError, ValueError):
                 promote = False
         if promote:

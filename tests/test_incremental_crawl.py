@@ -77,5 +77,32 @@ class IncrementalCrawlTests(unittest.TestCase):
             self.assertIsNone(PageCache(config, reuse=False).get(ROOT))
             self.assertIsNone(PageCache(Config(ROOT, config.limits, config.output_directory,
                                                 Scope(exclude_paths=("/new",)))).get(ROOT))
-            (config.output_directory / "crawl-cache.json").write_text("corrupt")
+            (config.output_directory / "page-cache.json").write_text("corrupt")
             self.assertIsNone(PageCache(config).get(ROOT))
+
+
+    def test_removed_page_is_observed_not_reused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = Config(ROOT, CrawlLimits(), Path(directory))
+            sitemap = SitemapDiscovery((ROOT + "gone",), 0, 0, 0, 0, (), None)
+            first = session(config)
+            first.get.side_effect = [
+                response("", '<a href="/gone">G</a>', '"root"'),
+                response("gone", '<title>Gone</title>', '"gone"'),
+            ]
+            with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+                cache = PageCache(config)
+                original = crawl_pages(first, page_cache=cache)
+                original.export(config.output_directory / "graph.json", "first")
+                cache.save("first")
+                second = session(config)
+                second.get.side_effect = [
+                    Response(ROOT, 304, None, None, None, (), '"root"'),
+                    Response(ROOT + "gone", 410, None, None, None, ()),
+                ]
+                updated = crawl_pages(second, page_cache=PageCache(config))
+            self.assertEqual(updated.revalidated_pages, 1)
+            gone = next(page for page in updated.pages if page.url == ROOT + "gone")
+            self.assertEqual(gone.status, 410)
+            self.assertIsNone(gone.title)
+            self.assertEqual(updated.links, ((ROOT, ROOT + "gone"),))

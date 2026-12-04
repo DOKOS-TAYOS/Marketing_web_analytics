@@ -1,5 +1,7 @@
 # Guía rápida: versión nativa de Marketing Web Analytics
 
+**Configuración única:** para varias webs, adquisición diaria y servidor con IA, utiliza la nueva [guía de trabajo recurrente](workspace.md). Los comandos manuales de esta guía siguen disponibles.
+
 **Nuevo flujo recomendado para compartir datos:** [visor portátil reutilizable](portable-viewer.md). Descarga el HTML una vez; usa `crawl` con el perfil ampliado o `pilot-crawl --data-only` para una comprobación inicial, y abre el JSON y el SQLite directamente en el navegador. Los pasos de instalación, adquisición y autorización Google de esta guía siguen siendo válidos. El informe combinado de la sección 5 corresponde a la exportación anterior, que permanece disponible.
 
 Para analizar una web propia o autorizada, combinar su estructura con datos de Google Search Console y abrir el resultado en el navegador. No hace falta saber programar, instalar CrawlSEO, Docker, PostgreSQL ni desplegar un servidor. La aplicación se instala y ejecuta en tu ordenador; el informe HTML funciona sin Internet una vez generado.

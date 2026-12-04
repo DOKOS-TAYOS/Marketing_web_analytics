@@ -52,7 +52,7 @@ class WorkspaceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.path = self.root / "config.toml"
         self.path.write_text(CONFIG, encoding="utf-8")
 
@@ -124,8 +124,7 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(alias.read_bytes(), previous)
             self.assertEqual(main([*args, "--full"]), 0)
             self.assertIsNone(crawl.call_args.kwargs["page_cache"].baseline)
-        snapshots = [p for p in config.output_directory.glob("crawl-*.json")
-                     if p.name != "crawl-cache.json"]
+        snapshots = list(config.output_directory.glob("crawl-*.json"))
         self.assertEqual(len(snapshots), 4)
         self.assertTrue(all(re.fullmatch(r"crawl-\d{8}T\d{6}\.\d{6}Z-[a-f0-9]{32}\.json",
                                          p.name) for p in snapshots))
