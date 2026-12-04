@@ -163,20 +163,23 @@ function applyBreakdown(url){
  $("breakdown-page").value="";$("breakdown-suggestions").hidden=true;
  $("history-scope").value="breakdown";renderHistory();info();
 }
-function showBreakdownSuggestions(){
+function showBreakdownSuggestions(event){
  const input=$("breakdown-page"),root=$("breakdown-suggestions"),q=input.value.trim();
  if(!q){root.hidden=true;return;}
- if(availablePage(q)){applyBreakdown(q);return;}
- const items=suggestedPages(q,24).filter(([url])=>!breakdownPages.has(url)).slice(0,12);
+ const exact=availablePage(q),prefixConflict=exact&&([...byURL.keys()].some(url=>url!==q&&url.startsWith(q))||[...(analystData?.allPages.keys()||[])].some(url=>url!==q&&url.startsWith(q)));
+ // Do not auto-select a host or directory while the user is still typing a longer URL.
+ if(exact&&!breakdownPages.has(q)&&(!prefixConflict||event?.inputType==="insertFromPaste")){applyBreakdown(q);return;}
+ const items=suggestedPages(q,24).filter(([url])=>!breakdownPages.has(url)&&url!==q).slice(0,exact?11:12);
+ if(exact&&!breakdownPages.has(q))items.unshift([q,byId.get(byURL.get(q))?.title||""]);
  root.replaceChildren(...items.map(([url,title])=>{const b=rowButton(title?title+" · "+url:url,()=>applyBreakdown(url));b.title=url;return b;}));
  if(!items.length)root.append(text("small","Sin páginas coincidentes.","muted"));
  root.hidden=false;
 }
 function renderBreakdown(){
- const root=$("breakdown-terms"),pages=$("breakdown-pages"),rank=pageTermRanking();root.replaceChildren();pages.replaceChildren();
+ const root=$("breakdown-terms"),pages=$("breakdown-pages"),rank=pageTermRanking(),wasOpen=!!root.querySelector("details[open]");root.replaceChildren();pages.replaceChildren();
  for(const url of breakdownPages){const b=rowButton(url+" ×",()=>{breakdownPages.delete(url);resetBreakdownTerms();renderHistory();});b.title="Quitar "+url;pages.append(b);}
  if(!breakdownPages.size){root.append(text("span","Busca y selecciona una o varias páginas.","muted"));return;}
- const details=text("details",null,"query-details"),heading=text("summary","Consultas ("+breakdownTerms.size+"/7)");details.append(heading);
+ const details=text("details",null,"query-details"),heading=text("summary","Consultas ("+breakdownTerms.size+"/7)");details.open=wasOpen;details.append(heading);
  const search=text("input");search.type="search";search.value=breakdownSearch;search.placeholder="Buscar consulta";search.setAttribute("aria-label","Buscar consulta de las páginas");
  const results=text("div",null,"breakdown-options");
  function draw(){results.replaceChildren();const q=search.value.toLowerCase(),matches=rank.filter(([term])=>term.toLowerCase().includes(q)),items=matches.slice(0,40);

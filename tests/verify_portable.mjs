@@ -102,6 +102,7 @@ async function run(width,height){
   await upload("db-file",join(root,"demo","analytics.sqlite"));
   await check("!$('date-controls').hidden&&analytics!==null","SQLite enabled");
   await check("getComputedStyle(document.querySelector('header')).flexWrap==='nowrap'&&getComputedStyle(document.querySelector('.graph-tools')).flexWrap==='nowrap'","single-line toolbars");
+  await evaluate("$('graph-count-help').click()");await check("!$('graph-count-tip').hidden&&$('graph-count-tip').textContent.includes('páginas')","accessible map coverage");await evaluate("$('graph-count-help').click()");
   await evaluate("document.querySelector('[data-tab=analytics]').click()");
   await check("$('inspector').textContent.includes('example product')&&$('inspector').textContent.includes('350')","SQLite query and metrics");
   await evaluate("$('start').value='2026-11-02';$('apply').click()");
@@ -225,7 +226,9 @@ async function run(width,height){
   await evaluate("termScope.clear();renderHistory()");
   await check("calculate(db,analytics.property,'2025-10-01','2026-11-02').analytics.days>366","long viewer interval");
   await evaluate("$('history-clear').click()");
-  await change("history-scope","all");await input("breakdown-page","https://example.com/products");
+  await change("history-scope","all");await input("breakdown-page","https://example.com/");
+  await check("breakdownPages.size===0&&!$('breakdown-suggestions').hidden","typing a root prefix does not select prematurely");
+  await input("breakdown-page","https://example.com/products");
   await check("$('history-scope').value==='breakdown'&&breakdownPages.size===1","exact URL activates breakdown immediately");
   await check("selectedHistory().length===2&&selectedHistory()[0].rows[0].metrics.impressions===150&&selectedHistory()[1].rows[0].metrics.impressions===150","page breakdown total and exact query");
   await evaluate("$('breakdown-terms').querySelector('input[type=checkbox]').click()");

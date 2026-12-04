@@ -150,7 +150,9 @@ function edgeGeometry(e){
  const x1=a.x+(cx-a.x)*a.r/da,y1=a.y+(cy-a.y)*a.r/da,x2=b.x+(cx-b.x)*(b.r+6*mapUnit)/db,y2=b.y+(cy-b.y)*(b.r+6*mapUnit)/db;
  return "M"+x1+" "+y1+" Q"+cx+" "+cy+" "+x2+" "+y2;
 }
-function updateMapCount(){const drawn=edgeElements.filter(([el])=>!!el.getAttribute("d")).length;const message=mapCountPrefix+drawn+"/"+mapCountTotal+" enlaces internos al mapa"+mapCountSuffix;$("graph-count").textContent=message;$("graph-count-help").title=message;}
+$("graph-count-help").addEventListener("click",()=>{const tip=$("graph-count-tip");tip.hidden=!tip.hidden;$("graph-count-help").setAttribute("aria-expanded",String(!tip.hidden));});
+$("graph-count-help").addEventListener("keydown",e=>{if(e.key==="Escape"){$("graph-count-tip").hidden=true;$("graph-count-help").setAttribute("aria-expanded","false");}});
+function updateMapCount(){const drawn=edgeElements.filter(([el])=>!!el.getAttribute("d")).length;const message=mapCountPrefix+drawn+"/"+mapCountTotal+" enlaces internos al mapa"+mapCountSuffix;$("graph-count").textContent=message;$("graph-count-help").title=message;$("graph-count-tip").textContent=message;}
 let mapCountPrefix="",mapCountTotal=0,mapCountSuffix="";
 function updateNodePosition(id,x,y){
  const p=coords.get(id);if(!p||!Number.isFinite(x)||!Number.isFinite(y))return;
