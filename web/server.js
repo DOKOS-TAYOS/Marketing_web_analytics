@@ -1,5 +1,5 @@
 /* Same-origin server mode. Offline sources are unchanged. */
-let serverCatalog=[],serverCurrent=null,serverBusy=false,chatBusy=false,chatEpoch=0,chatCounter=0;
+let serverCatalog=[],serverCurrent=null,serverBusy=false;
 const serverError=e=>e instanceof Error?e.message:"Error de conexión";
 
 async function serverJSON(path,options={}){
@@ -9,20 +9,11 @@ async function serverJSON(path,options={}){
 }
 function serverPath(site,part){return "/api/v1/sites/"+encodeURIComponent(site.id)+"/"+part;}
 function setServerBusy(value){
- serverBusy=value;$("server-site").disabled=value;$("server-reload").disabled=value;$("apply").disabled=value;syncChat();
+ serverBusy=value;$("server-site").disabled=value;$("server-reload").disabled=value;$("apply").disabled=value;syncChat();if(typeof syncIntelligence==="function")syncIntelligence();
 }
 function invalidateChat(){
  if(typeof syncIntelligence==="function"){ $("intel-cloud").checked=false; syncIntelligence(); }
- chatEpoch++;$("chat-results").replaceChildren();$("chat-cloud").checked=false;syncChat();
-}
-function syncChat(){
- const cloud=$("chat-provider").value==="openai";
- const chatDays=analytics?analytics.days:1;
- $("chat-cloud-label").hidden=!cloud;
- $("chat-send").disabled=serverBusy||chatBusy||!serverCurrent||chatDays>366||(serverCurrent.has_analytics&&!analytics)||!$("chat-provider").value||!$("chat-question").value.trim()||(cloud&&!$("chat-cloud").checked);
- if(typeof syncIntelligence==="function")syncIntelligence();
- $("chat-scope").textContent=serverCurrent?serverCurrent.label+" · "+(analytics?analytics.start+" / "+analytics.end:"Sin intervalo Google aplicado; solo resumen estructural"):"Selecciona una web.";
- if(chatDays>366)$("chat-scope").textContent+=" · Reduce el intervalo a 366 días para consultar el chatbot.";
+ $("chat-cloud").checked=false;syncChat();
 }
 function ingestServerRecords(payload){
  const {property,start,end,days,coverage,records}=payload;
@@ -81,11 +72,6 @@ $("apply").addEventListener("click",async()=>{
  try{await applyServerDates();}catch(e){if(analytics){$("start").value=analytics.start;$("end").value=analytics.end;}status(serverError(e),true);}
  finally{setServerBusy(false);}
 });
-// The shared navigation knows the offline views; this extra panel follows it
-// without changing the original build.
-const sharedShowAnalysis=showAnalysis;
-showAnalysis=function(name){sharedShowAnalysis(name);$("analysis-chat").hidden=name!=="chat";syncChat();};
-
 async function updateChatBudget(){
  try{
   const result=await serverJSON("/api/v1/ai/usage");
@@ -93,43 +79,19 @@ async function updateChatBudget(){
   $("chat-budget").textContent=u?"OpenAI · contabilizado y reservado: $"+(u.committed_nanos/1e9).toFixed(4)+" / $"+(u.monthly_limit_nanos/1e9).toFixed(2):"Sin proveedor OpenAI configurado";
  }catch{$("chat-budget").textContent="Consumo no disponible";}
 }
-function renderChat(question,result){
- const root=text("article",null,"chat-turn");root.append(text("h3",question),text("p",result.answer));
- const data=result.data;
- if(data?.items){
-  const id="chat-table-"+(++chatCounter),target=text("div",null,"analysis-table");target.id=id;root.append(target);$("chat-results").append(root);
-  const isQuery=data.group==="query";
-  table(id,[...(isQuery?["Consulta","Longitud"]:["Grupo o página"]),"Clics","Impr.","CTR","Posición"],data.items.map(row=>[row.key,...(isQuery?[queryWordCount(row.key)]:[]),...metricCells(row)]));
-  root.append(text("p",data.property+" · "+data.start+" / "+data.end+" · "+data.coverage.length+"/"+data.requested_days+" días recogidos"+(data.has_next?" · Resultados limitados":""),"muted"));
- }else if(data?.current&&data?.previous){
-  const id="chat-table-"+(++chatCounter),target=text("div",null,"analysis-table");target.id=id;root.append(target);$("chat-results").append(root);
-  table(id,["Periodo","Clics","Impr.","CTR","Posición"],[data.previous,data.current].map(row=>[row.start+" / "+row.end,...metricCells(row)]));
-  root.append(text("p",data.comparable_coverage?"Cobertura comparable. Diferencias: "+JSON.stringify(data.delta):"Cobertura no comparable; diferencias omitidas.","muted"));
- }else if(data?.documents){
-  if(!data.documents.length)root.append(text("p","No hay coincidencias en las páginas almacenadas.","muted"));
-  for(const item of data.documents){const block=text("div",null,"notice");block.append(text("strong",item.url),text("p",item.excerpt),text("small",item.fetched_at+" · SHA-256 "+item.content_hash+(item.truncated?" · Texto truncado":"")));root.append(block);}
- }else if(data){root.append(text("pre",JSON.stringify(data,null,2)));}
- for(const warning of result.warnings||[])root.append(text("p",warning,"notice"));
- root.append(text("p",result.provider+" · "+result.model+" · "+(result.cached?"Caché":result.cost_nanos===null?"Coste desconocido":"Coste API estimado $"+(result.cost_nanos/1e9).toFixed(6)),"muted"));
- const details=text("details");details.append(text("summary","Plan interpretado"),text("pre",JSON.stringify(result.plan,null,2)));root.append(details);
- if(!root.isConnected)$("chat-results").append(root);
- while($("chat-results").children.length>20)$("chat-results").firstElementChild.remove();
-}
-$("chat-provider").addEventListener("change",()=>{$("chat-cloud").checked=false;syncChat();});
-$("chat-cloud").addEventListener("change",syncChat);$("chat-question").addEventListener("input",syncChat);
-$("chat-clear").addEventListener("click",invalidateChat);
-$("chat-send").addEventListener("click",async()=>{
- if($("chat-send").disabled)return;
- const provider=$("chat-provider").value,question=$("chat-question").value.trim(),epoch=chatEpoch;
- const fallback=new Date().toISOString().slice(0,10);
- const body={provider,site_id:serverCurrent.id,start:analytics?.start||fallback,end:analytics?.end||fallback,question,allow_cloud:provider==="openai"&&$("chat-cloud").checked};
- chatBusy=true;$("chat-cloud").checked=false;syncChat();
- try{
-  const result=await serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat"},body:JSON.stringify(body)});
-  if(epoch===chatEpoch)renderChat(question,result);
- }catch(e){if(epoch===chatEpoch){$("chat-results").append(text("p",serverError(e),"notice"));while($("chat-results").children.length>20)$("chat-results").firstElementChild.remove();}}
- finally{chatBusy=false;syncChat();await updateChatBudget();}
-});
+chatAdapter={
+ scope:()=>serverCurrent&&graph?["server",serverCurrent.id,graph.site,graph.crawl_id,analytics?.property??null,analytics?.start??null,analytics?.end??null]:null,
+ label:()=>serverCurrent?serverCurrent.label+" · "+(analytics?analytics.start+" / "+analytics.end:"Solo estructura"):"Selecciona una web.",
+ ready:()=>!serverBusy&&!!serverCurrent&&(!serverCurrent.has_analytics||!!analytics)&&(analytics?.days??1)<=366,
+ request:async(question,history,provider,allowCloud)=>{
+  const fallback=new Date().toISOString().slice(0,10);
+  const body={provider,site_id:serverCurrent.id,start:analytics?.start||fallback,end:analytics?.end||fallback,question,allow_cloud:allowCloud,history};
+  while(history.length&&new TextEncoder().encode(JSON.stringify(body)).length>16000){history.shift();pruneChatPlans(history);}
+  return serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat"},body:JSON.stringify(body)});
+ },
+ after:async()=>{await updateChatBudget();}
+};
+$("chat-mode-note").textContent="IA interpreta la pregunta; las métricas se calculan sobre los datos.";
 async function initializeServer(){
  try{
   serverCatalog=await serverJSON("/api/v1/sites");
@@ -138,6 +100,7 @@ async function initializeServer(){
   const profiles=await serverJSON("/api/v1/ai/providers");
   for(const p of profiles){const o=text("option",p.model+" ("+p.provider+")");o.value=p.provider;$("chat-provider").append(o);}
   if(profiles.length===1)$("chat-provider").value=profiles[0].provider;
+  syncChat();
   if(profiles.length)await updateChatBudget();else $("chat-budget").textContent="IA desactivada";
   if(serverCatalog.length)await selectServerSite();
  }catch(e){status(serverError(e),true);}

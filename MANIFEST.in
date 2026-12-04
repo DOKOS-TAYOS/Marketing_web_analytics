@@ -1,5 +1,5 @@
 include THIRD_PARTY_NOTICES.md
 include web/portable.html web/portable.css web/portable.js
-include web/analyst.js web/office.js web/hierarchy.js
+include web/analyst.js web/office.js web/hierarchy.js web/chat.js
 include web/server.js web/server.css web/server-chat.html
 include web/server-intelligence.html web/server-intelligence.js

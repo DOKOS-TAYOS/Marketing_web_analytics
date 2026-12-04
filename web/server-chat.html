@@ -1,10 +1,25 @@
-<section class="panel analysis-panel" id="analysis-chat" hidden>
- <div class="analysis-heading"><div><h2>Chatbot de datos</h2><p class="muted">Consulta la web y el intervalo seleccionados. Las cifras se calculan en el servidor.</p></div><div id="chat-budget" class="muted" role="status"></div></div>
- <div class="analysis-controls"><label>Proveedor de IA<select id="chat-provider"><option value="">Selecciona un proveedor</option></select></label>
- <label id="chat-cloud-label" hidden><span>Autorización de transferencia</span><span><input type="checkbox" id="chat-cloud"> Enviar esta pregunta a OpenAI</span></label></div>
- <div id="chat-scope" class="notice"></div>
- <div id="chat-results" aria-live="polite"></div>
- <label>Pregunta<textarea id="chat-question" maxlength="1500" rows="3" placeholder="¿Cuáles son las consultas con más clics?"></textarea></label>
- <div class="analysis-controls"><button id="chat-send" class="primary" disabled>Consultar</button><button id="chat-clear">Limpiar resultados</button></div>
- <p class="muted">Consulta de un turno. No se envían los datos de Search Console al modelo. No introduzcas secretos ni información personal.</p>
+<section class="panel analysis-panel chat-panel" id="analysis-chat" hidden aria-label="Chatbot">
+ <div class="chat-header">
+  <div class="chat-heading"><h2>Chatbot</h2><span id="chat-scope" class="muted"></span></div>
+  <div class="chat-header-actions">
+   <label class="chat-provider-label"><span class="sr-only">Proveedor de IA</span><select id="chat-provider" aria-label="Proveedor de IA"><option value="">Selecciona un proveedor</option></select></label>
+   <button id="chat-clear" class="icon-action" title="Nueva conversación (borra el historial del ámbito actual)" aria-label="Nueva conversación"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+   <details class="chat-settings"><summary title="Privacidad, historial y consumo" aria-label="Opciones del chatbot">···</summary><div class="chat-settings-popover"><strong>Conversación</strong><p id="chat-budget" class="muted" role="status"></p><p id="chat-history-status" class="muted"></p><label class="chat-checkbox"><input type="checkbox" id="chat-remember" checked> Recordar en este navegador</label><p class="muted">El historial local puede contener datos privados. No se guarda una conversación en el servidor. Borra el historial si compartes el navegador.</p><button id="chat-clear-all" class="danger-action">Borrar todos los historiales locales</button></div></details>
+  </div>
+ </div>
+ <div class="chat-main">
+  <div id="chat-scroll" class="chat-scroll" tabindex="0" aria-label="Conversación">
+   <div id="chat-empty" class="chat-empty"><span class="chat-brand" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg></span><h2>¿Qué quieres analizar?</h2><p class="muted">Pregunta por tu web, tus consultas o su evolución.</p><div id="chat-starters" class="chat-starters"></div></div>
+   <div id="chat-results" aria-live="polite"></div>
+  </div>
+  <div class="chat-composer">
+   <details id="chat-examples" class="chat-examples"><summary>Preguntas frecuentes</summary><div id="chat-more-starters" class="chat-starters"></div></details>
+   <div id="chat-message" class="chat-message muted" role="status" hidden></div>
+   <div class="chat-input-shell">
+    <label class="sr-only" for="chat-question">Pregunta</label><textarea id="chat-question" maxlength="1500" rows="2" placeholder="Pregunta sobre tus datos…"></textarea>
+    <div class="chat-compose-actions"><div class="chat-format"><button id="chat-bold" type="button" title="Negrita Markdown" aria-label="Negrita Markdown"><b>B</b></button><button id="chat-code" type="button" title="Código Markdown" aria-label="Código Markdown">&lt;/&gt;</button></div><label id="chat-cloud-label" class="chat-checkbox" hidden><input type="checkbox" id="chat-cloud"> Autorizar pregunta e historial a OpenAI</label><button id="chat-send" class="accept-action icon-action" title="Enviar (Enter)" aria-label="Enviar mensaje" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div>
+   </div>
+   <div class="chat-foot muted"><span id="chat-mode-note"></span><span>Enter para enviar · Mayús + Enter para nueva línea</span></div>
+  </div>
+ </div>
 </section>

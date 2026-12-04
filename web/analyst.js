@@ -45,8 +45,8 @@ function showAnalysis(name){
  if(!graph)return;analystView=name;$("workspace").hidden=name!=="explore";$("analysis").hidden=name==="explore";
  for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===name));
  const scopePicker=$("top-page-scope"),scopeTarget=name==="reports"?$("analysis-reports").querySelector(".report-secondary"):$("analysis-"+name)?.querySelector(".analysis-controls");if(["terms","history","reports"].includes(name)&&scopeTarget){scopeTarget.prepend(scopePicker);scopePicker.hidden=false;}else scopePicker.hidden=true;$("page-suggestions").hidden=true;
- for(const key of ["hierarchy","pages","terms","history","routes","audit","reports"])$("analysis-"+key).hidden=key!==name;
- if(name==="explore"){refresh();}else{hideHover();renderAnalysis();}
+ for(const key of ["hierarchy","pages","terms","history","routes","audit","reports","chat"])$("analysis-"+key).hidden=key!==name;
+ if(name==="explore"){refresh();}else{hideHover();renderAnalysis();}if(typeof syncChat==="function")syncChat();
 }
 function clearRouteMap(){routeMap=null;$("exit-route-map").hidden=true;}
 function resetAnalysisGraph(){
@@ -298,6 +298,7 @@ function renderReports(){
 let breakdownAnalytics=null;
 function renderAnalysis(){
  if(!graph)return;
+ if(typeof syncChat==="function")syncChat();
  if(breakdownAnalytics!==analystData){breakdownAnalytics=analystData;if(breakdownPages.size)resetBreakdownTerms();}
  refreshAnalysisOptions();renderScopeChips();
  if(analystView==="hierarchy")renderHierarchy();else if(analystView==="pages")renderPages();else if(analystView==="terms")renderTerms();else if(analystView==="history")renderHistory();else if(analystView==="audit")renderAudit();else if(analystView==="reports")renderReports();
