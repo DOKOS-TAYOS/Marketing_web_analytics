@@ -70,6 +70,7 @@ class InferenceEngine:
         reservation = None
         estimate = 0
         called = False
+        provider_ms = None
         usage = Usage(None, None)
         cost = 0 if self.provider.kind == "llama_cpp" else None
         outcome = "error"
@@ -115,8 +116,12 @@ class InferenceEngine:
                                     output_rate=self.rates.output if self.rates else None,
                                     cached_input_rate=self.rates.cached_input if self.rates else None)
             called = True
+            provider_started = monotonic()
             try:
-                value, usage = self.provider.generate(self.model, request)
+                try:
+                    value, usage = self.provider.generate(self.model, request)
+                finally:
+                    provider_ms = round((monotonic() - provider_started) * 1000, 2)
                 value = request.schema.model_validate(value.model_dump(), strict=True)
             except Exception:
                 if reservation is not None:
@@ -155,7 +160,7 @@ class InferenceEngine:
             if self.telemetry is not None:
                 self.telemetry.emit("ai_finished", **common, reservation_id=reservation,
                                     reserved_nanos=estimate, provider_called=called,
-                                    outcome=outcome, error=error, http_status=http_status,
+                                    outcome=outcome, error=error, http_status=http_status, provider_ms=provider_ms,
                                     elapsed_ms=round((monotonic() - started) * 1000, 2),
                                     input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
                                     cached_input_tokens=usage.cached_input_tokens, cost_nanos=cost)

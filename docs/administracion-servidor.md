@@ -20,10 +20,12 @@ y trabajos activos; no devuelve claves ni rutas locales.
 GET /api/v1/ai/usage permite revisar gasto liquidado y reservado; devuelve
 openai: null cuando no hay un perfil OpenAI habilitado.
 
-Los registros de HTTP incluyen método, plantilla de ruta, código de estado
-y duración; no contienen preguntas, consultas, URL solicitadas, cuerpo
-ni cabeceras de autorización. Los contadores se reinician con el proceso.
-Los trabajos y el presupuesto sí son persistentes. Si una operación falla,
+El panel Diagnóstico y las API autenticadas exponen métricas de proceso,
+latencia por ruta, consumo por modelo, presupuesto y eventos correlacionados.
+Consulta [observabilidad y estimación de costes](observabilidad.md).
+Los contadores de proceso se reinician; el historial de eventos es acotado
+y persistente cuando se configura un directorio de estado. No contiene
+preguntas, consultas, URL solicitadas, cuerpos ni cabeceras de autorización. Si una operación falla,
 consulta su estado y los registros sin compartir secretos. Un error 400
 suele indicar datos/configuración incompatibles; 401 credenciales, 403
 origen no autorizado, 429 concurrencia o presupuesto y 503 fuentes
@@ -37,6 +39,7 @@ Las carpetas de estado contienen:
 
 | Archivo | Función |
 | --- | --- |
+| telemetry.sqlite | Eventos operativos acotados, útiles para investigar fallos; no es el ledger |
 | ai-usage.sqlite | Reservas y liquidaciones de gasto; preservar siempre |
 | ai-cache.sqlite | Planes estructurados regenerables |
 | documents.sqlite | Texto web y procedencia, regenerable mediante adquisición autorizada |

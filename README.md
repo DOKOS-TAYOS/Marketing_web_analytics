@@ -51,7 +51,7 @@ Reports, trends and lexical grouping do not require generative inference.
 
 Start with [installation and deployment (Spanish)](docs/instalacion-servidor.md)
 and [operator quick start and credentials](docs/puesta-en-marcha.md).
-See [administration](docs/administracion-servidor.md),
+See [administration](docs/administracion-servidor.md), [observability and costs](docs/observabilidad.md),
 [AI configuration](docs/configuracion-ia.md), [chat](docs/manual-chatbot.md),
 [commercial intelligence](docs/inteligencia-comercial.md),
 [authorized page content](docs/contenido-web.md),

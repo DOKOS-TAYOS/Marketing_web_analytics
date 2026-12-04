@@ -12,6 +12,30 @@ from ..telemetry import Telemetry
 _BUCKETS_MS = (10, 50, 100, 250, 500, 1000, 5000, 30000)
 
 
+def _windows_memory() -> tuple[int | None, int | None]:
+    """Get process working-set counters using the native Windows API."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+    counters = Counters()
+    counters.cb = ctypes.sizeof(counters)
+    if psapi.GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        return counters.WorkingSetSize, counters.PeakWorkingSetSize
+    return None, None
+
+
 def process_resources(state: Path | None) -> dict:
     """Unavailable platform counters are null, not zero."""
     peak = current = free = None
@@ -21,6 +45,11 @@ def process_resources(state: Path | None) -> dict:
         peak = int(raw if sys.platform == "darwin" else raw * 1024)
     except (ImportError, OSError):
         pass
+    if sys.platform == "win32":
+        try:
+            current, peak = _windows_memory()
+        except (OSError, AttributeError):
+            pass
     if sys.platform.startswith("linux"):
         try:
             for line in Path("/proc/self/status").read_text(encoding="ascii").splitlines():

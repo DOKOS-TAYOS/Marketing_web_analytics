@@ -13,7 +13,9 @@ claves arbitrarios desde el cliente.
 | --- | --- |
 | GET /health | Estado del proceso |
 | GET /ready | Presencia de fuentes y recursos; sin comprobar la red |
-| GET /api/v1/status | Estado, contadores y perfiles |
+| GET /api/v1/status | Estado, contadores por ruta y perfiles |
+| GET /api/v1/diagnostics | Recursos del proceso, métricas HTTP, uso IA y presupuesto histórico |
+| GET /api/v1/diagnostics/events?limit=100 | Últimos eventos sanitizados; límite 1–500 |
 | GET /api/v1/sites | Catálogo registrado |
 | GET /api/v1/sites/{site_id}/graph | Grafo estructural validado |
 | GET /api/v1/sites/{site_id}/dates | Primera y última fecha registrada |
@@ -63,3 +65,7 @@ origen no permitido, 404 recurso ausente, 409 conflicto de estado/revisión,
 o presupuesto, 502 proveedor, 503 datos no disponibles. No reintentes
 automáticamente operaciones que puedan generar gasto. El texto y las
 métricas deben interpretarse con los avisos de cobertura y privacidad.
+
+Las respuestas HTTP gestionadas por la aplicación incluyen X-MWA-Request-ID,
+generado por el servidor, para correlacionar el error con sus eventos.
+Consulta [observabilidad](observabilidad.md) para interpretar los límites.

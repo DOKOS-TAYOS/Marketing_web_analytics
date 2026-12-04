@@ -24,7 +24,7 @@ _FIELDS = {
     "ai_finished": {"attempt_id", "provider", "model", "revision", "task", "reservation_id",
                     "outcome", "error", "elapsed_ms", "input_tokens", "output_tokens",
                     "cached_input_tokens", "cost_nanos", "reserved_nanos", "provider_called",
-                    "http_status"},
+                    "http_status", "provider_ms"},
 }
 
 
@@ -72,11 +72,16 @@ class Telemetry:
                    or (isinstance(value, str) and len(value) > 256)
                    for value in fields.values()):
                 raise ValueError("Invalid telemetry value")
-            event = {"timestamp": datetime.now(timezone.utc).isoformat(),
+            outcome = fields.get("outcome")
+            status = fields.get("status", 0)
+            warning = (isinstance(status, int) and status >= 400) or outcome in {
+                "failed", "interrupted", "provider_error", "validation_error", "budget_denied", "error", "unknown"}
+            severity = "warning" if warning else "info"
+            event = {"timestamp": datetime.now(timezone.utc).isoformat(), "severity": severity,
                      "instance": self.instance, "event": kind,
                      "request_id": REQUEST_ID.get(), "job_id": JOB_ID.get(), **fields}
             raw = json.dumps(event, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
-            _LOG.info("mwa_event %s", raw)
+            _LOG.log(logging.WARNING if warning else logging.INFO, "mwa_event %s", raw)
             if self.path is None:
                 with self.lock:
                     self.memory.append(event)
@@ -128,7 +133,8 @@ class Telemetry:
                 "requests": 0, "provider_calls": 0, "cache_hits": 0, "failures": 0,
                 "budget_denied": 0, "unknown_cost_calls": 0, "unknown_usage_calls": 0,
                 "input_tokens": 0, "output_tokens": 0, "cached_input_tokens": 0,
-                "known_cost_nanos": 0, "elapsed_ms": 0.0, "provider_elapsed_ms": 0.0,
+                "known_cost_nanos": 0, "known_cost_calls": 0, "elapsed_ms": 0.0,
+                "provider_elapsed_ms": 0.0, "provider_timed_calls": 0,
             })
             row["requests"] += 1
             called = bool(event.get("provider_called"))
@@ -155,12 +161,17 @@ class Telemetry:
             row["known_cost_nanos"] += event.get("cost_nanos") or 0
             row["elapsed_ms"] += event.get("elapsed_ms", 0)
             if called:
-                row["provider_elapsed_ms"] += event.get("elapsed_ms", 0)
+                row["known_cost_calls"] += int(event.get("cost_nanos") is not None)
+                if event.get("provider_ms") is not None:
+                    row["provider_elapsed_ms"] += event["provider_ms"]
+                    row["provider_timed_calls"] += 1
         for row in groups.values():
             row["mean_ms"] = round(row.pop("elapsed_ms") / row["requests"], 2)
             elapsed = row.pop("provider_elapsed_ms")
-            row["mean_provider_operation_ms"] = (round(elapsed / row["provider_calls"], 2)
-                                                 if row["provider_calls"] else None)
+            row["mean_provider_operation_ms"] = (round(elapsed / row["provider_timed_calls"], 2)
+                                                 if row["provider_timed_calls"] else None)
+            row["mean_known_cost_nanos"] = (round(row["known_cost_nanos"] / row["known_cost_calls"])
+                                             if row["known_cost_calls"] else None)
         with self.lock:
             failures = self.failures
         return {"persistent": self.path is not None, "retained_events": len(events),
