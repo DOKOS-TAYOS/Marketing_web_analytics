@@ -60,6 +60,13 @@ class CrawlResult:
     revalidated_pages: int = 0
     baseline_crawl_id: str | None = None
 
+    @property
+    def complete(self) -> bool:
+        incomplete = (self.omitted_links or self.omitted_urls or self.depth_limited_urls
+                      or self.sitemap.omitted or self.sitemap.errors
+                      or any(item.error for item in self.acquisitions))
+        return self.stop_reason == "frontier_exhausted" and not incomplete
+
     def graph(self, crawl_id: str) -> dict:
         graph = build_graph(self.seed, crawl_id, self.pages, self.links,
                             discovered=self.discoveries, allowed_hosts=self.allowed_hosts)
@@ -81,6 +88,7 @@ class CrawlResult:
             node["discovery_sources"] = sorted(sources.get(node["url"], ()))
         graph["crawl"] = {
             "stop_reason": self.stop_reason,
+            "complete": self.complete,
             "limits": asdict(self.limits) if self.limits is not None else None,
             "scope": asdict(self.scope) if self.scope is not None else None,
             "requests": self.requests,

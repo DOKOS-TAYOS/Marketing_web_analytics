@@ -1,0 +1,81 @@
+"""Daily revalidation retains exact metadata and discovers changes from fresh roots."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from marketing_web_analytics.config import Config, CrawlLimits
+from marketing_web_analytics.crawl import crawl_pages
+from marketing_web_analytics.discovery import SitemapDiscovery
+from marketing_web_analytics.network import NetworkPolicy
+from marketing_web_analytics.page_cache import PageCache
+from marketing_web_analytics.scope import Scope
+from marketing_web_analytics.transport import Response
+
+ROOT = "https://example.com/"
+
+
+def response(path: str, html: str, tag: str) -> Response:
+    return Response(ROOT + path, 200, "text/html", "utf-8", html.encode(), (), tag)
+
+
+def session(config: Config) -> Mock:
+    value = Mock()
+    value.transport.policy = NetworkPolicy(ROOT)
+    value.transport.limits = config.limits
+    value.transport.attempts = 0
+    value.transport.body_bytes = 0
+    value.may_fetch.return_value = True
+    value.in_scope.return_value = True
+    value.stopped = False
+    value.robots_revision = 1
+    value.scope = config.scope
+    return value
+
+
+class IncrementalCrawlTests(unittest.TestCase):
+    def test_revalidate_change_new_and_removed_page(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = Config(ROOT, CrawlLimits(), Path(directory))
+            first = session(config)
+            first.get.side_effect = [
+                response("", '<a href="/stable">A</a><a href="/changing">B</a><a href="/gone">G</a>', '"root1"'),
+                response("stable", '<title>Stable</title><a href="/">home</a><a href="/">home</a>', '"stable"'),
+                response("changing", '<title>Old</title>', '"changing1"'),
+                response("gone", '<title>Gone</title>', '"gone"'),
+            ]
+            sitemap = SitemapDiscovery((), 0, 0, 0, 0, (), None)
+            with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+                cache = PageCache(config)
+                original = crawl_pages(first, page_cache=cache)
+                original.export(config.output_directory / "graph.json", "first")
+                cache.save("first")
+                second = session(config)
+                second.get.side_effect = [
+                    response("", '<a href="/stable">A</a><a href="/changing">B</a><a href="/new">N</a>', '"root2"'),
+                    Response(ROOT + "stable", 304, None, None, None, (), '"stable"'),
+                    response("changing", '<title>Updated</title>', '"changing2"'),
+                    response("new", '<title>New</title>', '"new"'),
+                ]
+                reused = PageCache(config)
+                result = crawl_pages(second, page_cache=reused)
+            self.assertEqual(reused.baseline, "first")
+            self.assertEqual(result.revalidated_pages, 1)
+            self.assertEqual(result.acquisitions[1].status, 304)
+            self.assertEqual(second.get.call_args_list[1].kwargs["etag"], '"stable"')
+            self.assertEqual(second.get.call_args_list[2].kwargs["etag"], '"changing1"')
+            self.assertIsNone(second.get.call_args_list[3].kwargs["etag"])
+            graph = result.graph("second")
+            nodes = {node["url"]: node for node in graph["nodes"]}
+            self.assertEqual(nodes[ROOT + "stable"]["status"], 200)
+            self.assertEqual(nodes[ROOT + "stable"]["title"], "Stable")
+            self.assertEqual(nodes[ROOT + "changing"]["title"], "Updated")
+            self.assertNotIn(ROOT + "gone", nodes)
+            self.assertIn(ROOT + "new", nodes)
+            self.assertEqual(sorted(edge["count"] for edge in graph["edges"]), [1, 1, 1, 2])
+            self.assertEqual(graph["crawl"]["baseline_crawl_id"], "first")
+            self.assertIsNone(PageCache(config, reuse=False).get(ROOT))
+            self.assertIsNone(PageCache(Config(ROOT, config.limits, config.output_directory,
+                                                Scope(exclude_paths=("/new",)))).get(ROOT))
+            (config.output_directory / "crawl-cache.json").write_text("corrupt")
+            self.assertIsNone(PageCache(config).get(ROOT))

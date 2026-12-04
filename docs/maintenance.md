@@ -81,3 +81,11 @@ filter on builds without JSON support. Other performance changes require
 a comparable benchmark; do not weaken crawl pacing, input validation,
 privacy checks, budget transactions or source-data safeguards to improve
 timings.
+
+## Workspace acquisition
+
+`workspace.py` validates the permanent site catalog, path boundaries and rolling
+Search Console window; `workspace_runner.py` delegates to the existing isolated
+collector and bounded crawler. `page_cache.py` retains bounded extraction results
+for strong-ETag revalidation tied to the published graph ID and scope. See the
+[workspace guide](workspace.md) for commands, data lifecycle and limitations.

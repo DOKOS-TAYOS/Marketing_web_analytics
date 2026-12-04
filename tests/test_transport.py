@@ -286,3 +286,44 @@ class TransportTests(unittest.TestCase):
         self.assertAlmostEqual(transport.pacing_seconds, 0.1)
         self.assertAlmostEqual(transport.hop_seconds, 1.0)
         self.assertAlmostEqual(transport.max_hop_seconds, 0.7)
+
+
+    def test_conditional_revalidation_and_redirect_isolation(self) -> None:
+        tag = '"abc"'
+        response_304 = fake_socket(wire("304 Not Modified", b'ETag: "abc"\r\n'))
+        with patch.object(NetworkPolicy, "connect", return_value=response_304):
+            result = self.transport.get(self.root, allow=permit, capture_etag=True, etag=tag)
+        self.assertEqual(result.status, 304)
+        self.assertEqual(result.etag, tag)
+        self.assertIsNone(result.body)
+        self.assertEqual(self.transport.body_bytes, 0)
+        self.assertIn(b'If-None-Match: "abc"\r\n', response_304.sendall.call_args.args[0])
+        first = fake_socket(wire("302 Found", b"Location: /new\r\n"))
+        second = fake_socket(wire(headers=b'Content-Type: text/html\r\nContent-Length: 2\r\nETag: "new"\r\n',
+                                  body=b"ok"))
+        with patch.object(NetworkPolicy, "connect", side_effect=[first, second]):
+            result = self.transport.get(self.root, allow=permit, capture_etag=True, etag=tag)
+        self.assertEqual(result.etag, '"new"')
+        self.assertIn(b"If-None-Match:", first.sendall.call_args.args[0])
+        self.assertNotIn(b"If-None-Match:", second.sendall.call_args.args[0])
+
+    def test_invalid_304_requires_unconditional_retry(self) -> None:
+        bad = fake_socket(wire("304 Not Modified", b'ETag: "different"\r\n'))
+        fresh = fake_socket(wire(headers=b'Content-Type: text/html\r\nContent-Length: 2\r\nETag: "new"\r\n',
+                                 body=b"ok"))
+        with patch.object(NetworkPolicy, "connect", side_effect=[bad, fresh]):
+            result = self.transport.get(self.root, allow=permit, capture_etag=True, etag='"old"')
+        self.assertEqual((result.status, result.body, result.etag), (200, b"ok", '"new"'))
+        self.assertNotIn(b"If-None-Match:", fresh.sendall.call_args.args[0])
+        self.assertEqual(self.transport.attempts, 2)
+
+    def test_weak_private_and_unsafe_validators_not_reused(self) -> None:
+        for headers in (b'ETag: W/"weak"\r\n', b'ETag: "valid"\r\nCache-Control: no-store\r\n',
+                        b'ETag: "valid"\r\nVary: Cookie\r\n'):
+            stream = fake_socket(wire(headers=b"Content-Type: text/html\r\nContent-Length: 2\r\n"
+                                      + headers, body=b"ok"))
+            with patch.object(NetworkPolicy, "connect", return_value=stream):
+                result = self.transport.get(self.root, allow=permit, capture_etag=True)
+            self.assertIsNone(result.etag)
+        with self.assertRaises(ValueError):
+            self.transport.get(self.root, allow=permit, capture_etag=True, etag='"x"\r\nHost: other')

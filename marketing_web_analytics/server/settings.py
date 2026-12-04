@@ -50,8 +50,12 @@ def load_settings(path: Path) -> Settings:
     if "sites" in config:
         from ..workspace import load_secrets, load_workspace
         workspace = load_workspace(path, config)
-        load_secrets(workspace.env_file)
-        config = workspace.server_config()
+        with load_secrets(workspace.env_file):
+            return _load_settings(path, workspace.server_config())
+    return _load_settings(path, config)
+
+
+def _load_settings(path: Path, config: dict) -> Settings:
     if not {"server", "datasets"} <= set(config) <= {"server", "datasets", "ai", "intelligence", "observability"}:
         raise ValueError("Expected server and datasets tables")
     server = config["server"]

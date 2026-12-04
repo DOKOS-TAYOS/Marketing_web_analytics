@@ -111,20 +111,26 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
               max(0.0, total_elapsed - acquisition_elapsed))
     if result.stop_reason == "cancelled":
         return 130
-    incomplete = (result.omitted_links or result.omitted_urls or result.depth_limited_urls
-                  or result.sitemap.omitted
-                  or result.sitemap.errors or any(item.error for item in result.acquisitions))
-    complete = result.stop_reason == "frontier_exhausted" and not incomplete
-    if complete and publish_current:
+    if publish_current:
         from .graph import write_snapshot
-        write_snapshot(config.output_directory / "graph.json", load_snapshot(graph))
-        if page_cache is not None:
-            page_cache.save(crawl_id)
-        _LOG.info("Published current graph: %s; %d pages revalidated; %d accepted body bytes",
-                  graph.name, result.revalidated_pages, result.body_bytes)
-    elif publish_current:
-        _LOG.warning("Partial snapshot retained; current graph unchanged")
-    return 0 if complete else 1
+        alias = config.output_directory / "graph.json"
+        promote = result.complete or not alias.exists()
+        if not promote:
+            # Until a complete snapshot exists, keep the newest usable partial one.
+            # An unreadable or legacy current graph is never replaced by a partial run.
+            try:
+                promote = load_snapshot(alias).get("crawl", {}).get("complete") is False
+            except (OSError, ValueError):
+                promote = False
+        if promote:
+            write_snapshot(alias, load_snapshot(graph))
+            if page_cache is not None:
+                page_cache.save(crawl_id)
+            _LOG.info("Published current graph: %s; complete=%s; %d pages revalidated; %d accepted body bytes",
+                      graph.name, result.complete, result.revalidated_pages, result.body_bytes)
+        else:
+            _LOG.warning("Partial snapshot retained; current graph unchanged")
+    return 0 if result.complete else 1
 
 
 def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> int:

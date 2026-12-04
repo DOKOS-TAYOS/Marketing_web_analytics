@@ -500,8 +500,12 @@ class HttpTransport:
                 status, media_type, charset, body, location, response_tag = hop
                 if status == 304 and (sent_tag is None or response_tag != sent_tag):
                     # An ambiguous or unsolicited 304 cannot validate cached data.
+                    if not allow(url):
+                        raise RequestDenied("URL denied by caller authorization")
                     hop = self._get_once(url, media_types, capture_etag=True)
                     status, media_type, charset, body, location, response_tag = hop
+                    if status == 304:
+                        raise TransportError("Unsolicited not-modified response")
             else:
                 status, media_type, charset, body, location = self._get_once(url, media_types)
                 response_tag = None

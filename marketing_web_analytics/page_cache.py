@@ -79,7 +79,8 @@ class PageCache:
                 return None
             raw = entry["page"]
             if (set(raw) != {field.name for field in fields(Page)}
-                    or raw["url"] != url or raw["status"] != 200 or raw["error"] is not None
+                    or raw["url"] != url or type(raw["status"]) is not int
+                    or raw["status"] != 200 or raw["error"] is not None
                     or not isinstance(raw["h1"], list)
                     or any(not isinstance(value, str) for value in raw["h1"])
                     or any(raw[key] is not None and not isinstance(raw[key], str)
@@ -101,7 +102,10 @@ class PageCache:
                 or len(entry.targets) > 5000 or not strong_etag(entry.etag)):
             return
         data = asdict(entry)
-        size = len(json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")) + 4
+        try:
+            size = len(json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")) + 4
+        except (ValueError, UnicodeError):
+            return
         if size > MAX_ENTRY_BYTES or self.size + size > MAX_BYTES:
             return
         self.entries[entry.page.url] = data

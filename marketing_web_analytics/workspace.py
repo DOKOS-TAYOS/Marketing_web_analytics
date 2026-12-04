@@ -5,9 +5,11 @@ import logging
 import os
 import re
 import tomllib
+from contextlib import contextmanager
 from dataclasses import dataclass, fields
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from collections.abc import Iterator
 
 from .config import Config, CrawlLimits, parse_config
 from .gsc import validate_property
@@ -185,6 +187,11 @@ def load_workspace(path: Path, raw: dict | None = None) -> Workspace:
     directories = set()
     properties = set()
     protected = {path, env_file, google.client_secrets if google else None}
+    if "intelligence" in data:
+        section = data["intelligence"]
+        if not isinstance(section, dict):
+            raise ValueError("Invalid intelligence configuration")
+        protected.add(_path(path.parent, section.get("taxonomy")))
     for entry in entries:
         _table(entry, {"id", "label", "start_url"},
                {"directory", "property", "database", "scope", "crawler"})
@@ -195,6 +202,8 @@ def load_workspace(path: Path, raw: dict | None = None) -> Workspace:
             raise ValueError("Invalid or repeated site identifier/label")
         ids.add(identifier)
         directory = _inside(root, entry.get("directory", identifier))
+        if directory.exists() and not directory.is_dir():
+            raise ValueError("Site output must be a directory")
         if any(directory.is_relative_to(other) or other.is_relative_to(directory)
                for other in directories):
             raise ValueError("Site directories must be distinct and non-nested")
@@ -209,7 +218,7 @@ def load_workspace(path: Path, raw: dict | None = None) -> Workspace:
                 raise ValueError("Duplicate Search Console property")
             properties.add(prop)
             database = _inside(directory, entry.get("database", "analytics.sqlite"))
-            if database.suffix != ".sqlite":
+            if database.suffix != ".sqlite" or (database.exists() and not database.is_file()):
                 raise ValueError("Expected a SQLite destination")
         elif "database" in entry:
             raise ValueError("A database requires a property")
@@ -238,9 +247,11 @@ def load_workspace(path: Path, raw: dict | None = None) -> Workspace:
     return Workspace(path, root, tuple(sites), google, env_file, port, data)
 
 
-def load_secrets(path: Path | None) -> None:
-    """Load only named application secrets; existing environment wins."""
+@contextmanager
+def load_secrets(path: Path | None) -> Iterator[None]:
+    """Temporarily load only named application secrets; existing environment wins."""
     if path is None:
+        yield
         return
     with path.open("rb") as stream:
         raw = stream.read(16 * 1024 + 1)
@@ -255,5 +266,15 @@ def load_secrets(path: Path | None) -> None:
                 ord(char) < 33 or ord(char) > 126 for char in value):
             raise ValueError("Invalid application secrets file")
         values[key] = value
-    for key, value in values.items():
-        os.environ.setdefault(key, value)
+    injected = []
+    try:
+        for key, value in values.items():
+            if key not in os.environ:
+                if value.startswith("REPLACE_WITH_"):
+                    raise ValueError("Replace placeholder credentials")
+                os.environ[key] = value
+                injected.append(key)
+        yield
+    finally:
+        for key in injected:
+            os.environ.pop(key, None)

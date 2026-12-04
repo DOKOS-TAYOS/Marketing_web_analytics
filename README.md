@@ -6,6 +6,14 @@ Local-first website structure and organic search analytics for authorized websit
 
 **[Guía de usuario en español: instalación, web propia, Google Search Console e informes](docs/guia-usuario.md).** Step-by-step native workflow for beginners on Windows and Linux, including Google Cloud setup, private credential paths, recurring updates and troubleshooting. No CrawlSEO or server is needed.
 
+## Recurring multi-site acquisition
+
+For a single permanent configuration covering the website catalog, historical
+Search Console collection, incremental crawls, serving and optional AI, start
+with [the workspace guide](docs/workspace.md) and
+[config.workspace.example.toml](config.workspace.example.toml). The earlier
+single-site and server-only configuration formats remain supported.
+
 ## Reusable portable viewer
 
 [Visor portátil: descarga y uso](docs/portable-viewer.md). The new reusable HTML accepts a local graph JSON and an application-produced SQLite database directly in the browser. Open or download the committed [dist/viewer.html](dist/viewer.html) directly from the checkout (on GitHub, use Download raw file). No Python or Google authorization is required for viewing. The site hierarchy offers an expandable outline and a lazy, card-based visual sitemap with parent-child connectors, keyboard/hover details and bounded rendering. The analyst views include fixed-width tables, scoped query rankings, page/query timelines and local Word, Excel and PDF exports. CI rebuilds the viewer and rejects stale or missing committed output; an Actions artifact is also available as a convenience. Use `crawl` for routine JSON-only acquisition or `pilot-crawl --data-only` for a small test. The previous report commands remain supported.
