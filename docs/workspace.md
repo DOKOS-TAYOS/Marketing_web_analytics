@@ -42,6 +42,13 @@ son cero para evitar llamadas pagadas involuntarias. USD nanos = USD * 1e9;
 tarifa USD/millón de tokens * 1000 = nanos/token. Configura límites positivos
 solo después de aprobar el gasto. El chatbot mantiene el consentimiento
 explícito por operación. La taxonomía de ejemplo funciona sin editarla.
+Para habilitar también llama.cpp en Windows con GPU NVIDIA, ejecuta una
+vez `.\scripts\install_llama_wsl.ps1` y descomenta [ai.llama_cpp] y
+[ai.llama_cpp.launch] del ejemplo; consulta la
+[guía WSL/CUDA](instalacion-llama-wsl.md). No sobrescribas el TOML privado.
+Cloud es el modo inicial si están configurados ambos; la primera consulta
+local inicia el servidor automáticamente. Si no usas OpenAI, elimina
+[ai.openai] y no necesitas OPENAI_API_KEY.
 
 ~~~powershell
 .\.venv\Scripts\python.exe -m marketing_web_analytics check-config
