@@ -45,6 +45,7 @@ async function run(width,height){
   await evaluate(product+".dispatchEvent(new MouseEvent('click'))");
   await check("$('selected').textContent.includes('Products')","graph selection");
   await check("$('selected').querySelector('a.external-page').href==='https://example.com/products'&&$('selected').querySelector('a.inspector-open').target==='_blank'","inspector external URL and action");
+  await check("!$('theme-toggle').closest('.file-actions')","theme independent of file controls");
   await evaluate("$('theme-toggle').click()");await check("document.documentElement.dataset.theme==='dark'&&$('theme-toggle').getAttribute('aria-pressed')==='true'","dark theme");
   await evaluate("$('theme-toggle').click()");await check("document.documentElement.dataset.theme==='light'","light theme");
   // Real pointer input through CDP, including coordinate conversion and capture.
@@ -90,7 +91,7 @@ async function run(width,height){
   await check("Math.abs(view[2]-homeView[2]/2)<.01","slider controls zoom");
   await evaluate("$('layout-mode').value='force';$('layout-mode').dispatchEvent(new Event('change'));$('layout-mode').value='clusters';$('layout-mode').dispatchEvent(new Event('change'))");
   await check("$('graph-count').textContent.includes('comunidades de ruta')&&$('clusters').children.length===new Set(visible.map(sectionKey)).size","hierarchical layout groups");
-  await check("JSON.stringify([...clusterSeeds(visible,[]).seeds])===JSON.stringify([...clusterSeeds(visible,[...edgeElements].map(x=>x[1])).seeds])","URL layout deterministic regardless of navigation edges");
+  await check("JSON.stringify([...clusterSeeds(visible).seeds])===JSON.stringify([...clusterSeeds([...visible].reverse()).seeds])","URL layout deterministic regardless of node ordering");
   await evaluate("$('hide-downloads').click()");
   await check("hideDownloads&&downloadURL('https://example.com/file.PDF?x=1')&&!downloadURL('https://example.com/news')","download toggle and URL classification");
   await evaluate("$('hide-downloads').click();$('fit').click()");
