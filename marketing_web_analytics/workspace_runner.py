@@ -48,32 +48,7 @@ def run_workspace(workspace: Workspace, args: argparse.Namespace,
     status = 0
     for site in sites:
         codes = []
-        try:
-            if args.command in ("collect", "plan", "acquire-all") and site.property is not None:
-                assert google is not None and site.database is not None
-                start, end = google.dates()
-                params = ["--database", str(site.database), "--property", site.property,
-                          "--start", start.isoformat(), "--end", end.isoformat()]
-                if args.command == "plan":
-                    codes.append(cli(["plan-gsc", *params]))
-                else:
-                    site.crawl.output_directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-                    site.database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-                    command = ["collect-gsc", *params, "--client-secrets", str(google.client_secrets),
-                               "--max-requests", str(google.max_requests), "--confirm-authorized",
-                               "--log-file", str(site.crawl.output_directory / ("gsc-" + _stamp() + ".log"))]
-                    if not args.refresh:
-                        command.append("--resume")
-                    if args.verbose:
-                        command.append("--verbose")
-                    codes.append(cli(command))
-            elif args.command in ("collect", "plan"):
-                _LOG.info("Site %s: no Search Console property configured; skipped", site.id)
-            if 130 in codes:
-                return 130
-        except (OSError, ValueError, sqlite3.Error) as exc:
-            _LOG.error("Site %s collection failed (%s)", site.id, type(exc).__name__)
-            codes.append(2)
+        # Publish the current graph before collecting the independent historical metrics.
         if args.command in ("crawl", "acquire-all"):
             try:
                 config = operational_config(site.crawl)
@@ -110,6 +85,32 @@ def run_workspace(workspace: Workspace, args: argparse.Namespace,
             except (OSError, ValueError, sqlite3.Error, TransportError) as exc:
                 _LOG.error("Site %s crawl failed (%s); see latest local crawl log", site.id, type(exc).__name__)
                 codes.append(2)
+        if 130 in codes:
+            return 130
+        try:
+            if args.command in ("collect", "plan", "acquire-all") and site.property is not None:
+                assert google is not None and site.database is not None
+                start, end = google.dates()
+                params = ["--database", str(site.database), "--property", site.property,
+                          "--start", start.isoformat(), "--end", end.isoformat()]
+                if args.command == "plan":
+                    codes.append(cli(["plan-gsc", *params]))
+                else:
+                    site.crawl.output_directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+                    site.database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                    command = ["collect-gsc", *params, "--client-secrets", str(google.client_secrets),
+                               "--max-requests", str(google.max_requests), "--confirm-authorized",
+                               "--log-file", str(site.crawl.output_directory / ("gsc-" + _stamp() + ".log"))]
+                    if not args.refresh:
+                        command.append("--resume")
+                    if args.verbose:
+                        command.append("--verbose")
+                    codes.append(cli(command))
+            elif args.command in ("collect", "plan"):
+                _LOG.info("Site %s: no Search Console property configured; skipped", site.id)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            _LOG.error("Site %s collection failed (%s)", site.id, type(exc).__name__)
+            codes.append(2)
         if 130 in codes:
             return 130
         site_status = max(codes, default=0)
