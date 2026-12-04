@@ -161,6 +161,7 @@ function renderDiagnostics(data,events){
   text("h3","Consumo y presupuesto OpenAI"));
  if(b)root.append(text("p","Mes UTC "+b.month+" · Liquidado "+diagMoney(b.settled_nanos)+" · Retenido "+diagMoney(b.held_nanos)+" · Límite "+diagMoney(b.monthly_limit_nanos)));
  else root.append(text("p","OpenAI no configurado"));
+ if(b)diagTable(root,"diag-months",["Mes UTC","Liquidado","Retenido","Reservas","Desconocidas","Pendientes"],b.history.map(m=>[m.month,diagMoney(m.settled_nanos),diagMoney(m.held_nanos),m.requests,m.unknown,m.pending]));
  root.append(text("h3","IA por modelo y operación"),text("p","Ventana retenida: "+t.retained_events+"/"+t.event_limit+" eventos · "+(t.persistent?"Persistente":"Memoria del proceso")+" · Fallos de escritura "+t.write_failures_current_process+" · Inicios sin final en ventana "+t.unmatched_ai_starts_in_retained_window));
  diagTable(root,"diag-ai",["Proveedor / modelo / revisión","Operación","Llamadas","Caché","Fallos","Bloqueadas","Tokens entrada","Tokens salida","Tokens caché","Coste conocido","Coste desconocido","Media ms"],t.ai.map(a=>[a.provider+" / "+a.model+" / "+a.revision,a.task,a.provider_calls,a.cache_hits,a.failures,a.budget_denied,a.input_tokens,a.output_tokens,a.cached_input_tokens,diagMoney(a.known_cost_nanos),a.unknown_cost_calls,diagValue(a.mean_provider_operation_ms)]));
  root.append(text("p","Costes calculados según tarifas configuradas, no factura. Las llamadas locales no incluyen coste de energía ni hardware."));
@@ -169,7 +170,7 @@ function renderDiagnostics(data,events){
  root.append(text("h3","Rutas HTTP (proceso actual)"));
  diagTable(root,"diag-routes",["Ruta","Peticiones","Errores 4xx/5xx","Media ms","Máximo ms"],p.routes.map(r=>[r.route,r.count,r.errors,r.mean_ms,r.max_ms]));
  root.append(text("h3","Últimos eventos"));
- diagTable(root,"diag-events",["UTC","Evento","Resultado","Petición / trabajo / intento","Duración ms"],events.map(e=>[e.timestamp,e.event,e.outcome??e.status??"",[e.request_id,e.job_id,e.attempt_id].filter(Boolean).join(" / "),diagValue(e.elapsed_ms)]));
+ diagTable(root,"diag-events",["UTC","Evento","Resultado / error","Petición / trabajo / intento","Duración ms"],events.map(e=>[e.timestamp,e.event,[e.outcome??e.status,e.error,e.http_status].filter(v=>v!=null).join(" · "),[e.request_id,e.job_id,e.attempt_id].filter(Boolean).join(" / "),diagValue(e.elapsed_ms)]));
 }
 async function refreshDiagnostics(){
  if(diagnosticPending)return;

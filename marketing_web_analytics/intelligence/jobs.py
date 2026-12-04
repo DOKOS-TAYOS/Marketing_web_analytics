@@ -88,6 +88,12 @@ class JobStore:
             row = db.execute("SELECT * FROM analysis_job WHERE id=?", (identifier,)).fetchone()
         return self._row(row, True) if row else None
 
+    def metadata(self, identifier: str) -> dict | None:
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT id,created,updated,spec,state,cancel,done,total,error "
+                             "FROM analysis_job WHERE id=?", (identifier,)).fetchone()
+        return self._row(row, False) if row else None
+
     def recent(self) -> list[dict]:
         with closing(self.connect()) as db:
             rows = db.execute("SELECT id,created,updated,spec,state,cancel,done,total,error "
@@ -164,7 +170,7 @@ class JobRunner:
             finally:
                 if self.telemetry:
                     try:
-                        row = self.store.get(identifier)
+                        row = self.store.metadata(identifier)
                     except sqlite3.Error:
                         row = None
                     self.telemetry.emit("job", task=task, outcome=row["state"] if row else "unknown",

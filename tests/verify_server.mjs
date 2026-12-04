@@ -46,6 +46,12 @@ try{
  await check("!$('intel-download').disabled","result export");
  await evaluate("document.querySelector('[data-view=pages]').click()");
  await check("$('analysis-intelligence').hidden&&!$('analysis-pages').hidden","commercial navigation");
+ await evaluate("$('diagnostics-toggle').click()");
+ await wait("!diagnosticPending&&diagnosticSnapshot!==null","diagnostics load");
+ await check("!$('diagnostics-panel').hidden&&$('diag-ai').textContent.includes('llama_cpp')","inference diagnostics");
+ await check("$('diag-events').querySelector('table')!==null&&!$('diagnostics-export').disabled","event table and export");
+ await evaluate("$('diagnostics-toggle').click()");
+ await check("$('diagnostics-panel').hidden","close diagnostics");
  if(errors.length)throw Error(errors.join("; "));
  console.log("Server browser smoke passed");
 }finally{ws?.close();chrome.kill();}

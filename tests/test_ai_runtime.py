@@ -147,3 +147,50 @@ class RuntimeTests(unittest.TestCase):
             config["openai"]["api_key"] = "do-not-read"
             with self.assertRaises(ValueError):
                 load_ai_config(config, Path(self.temp.name))
+
+
+    def test_telemetry_cost_correlation_and_privacy(self) -> None:
+        import json
+        from fastapi.testclient import TestClient
+        from marketing_web_analytics.ai.providers import ProviderError, Usage
+        from marketing_web_analytics.server.app import create_app
+
+        with patch("marketing_web_analytics.ai.providers.StructuredProvider.generate",
+                   return_value=(self.plan(), Usage(100, 20, 0))) as generate:
+            with TestClient(create_app(self.settings)) as client:
+                self.assertEqual(client.get("/api/v1/diagnostics").status_code, 401)
+                self.assertEqual(client.get("/api/v1/diagnostics/events").status_code, 401)
+                body = {**self.body, "question": "Compare with previous period private phrase"}
+                first = client.post("/api/v1/chat", json=body, auth=self.auth, headers=self.headers)
+                self.assertEqual(first.status_code, 200, first.text)
+                identifier = first.headers["X-MWA-Request-ID"]
+                second = client.post("/api/v1/chat", json=body, auth=self.auth, headers=self.headers)
+                self.assertEqual(second.status_code, 200)
+                self.assertNotEqual(identifier, second.headers["X-MWA-Request-ID"])
+                generate.side_effect = ProviderError("secret upstream body", code="timeout")
+                failed = client.post("/api/v1/chat", json={**body, "question": "Other question"},
+                                     auth=self.auth, headers=self.headers)
+                self.assertEqual(failed.status_code, 502)
+                events = client.get("/api/v1/diagnostics/events", auth=self.auth).json()["events"]
+                related = [e for e in events if e["request_id"] == identifier]
+                self.assertEqual({e["event"] for e in related}, {"http", "ai_started", "ai_finished"})
+                finished = next(e for e in related if e["event"] == "ai_finished")
+                self.assertEqual(finished["cost_nanos"], 20_000)
+                self.assertEqual(finished["input_tokens"], 100)
+                self.assertIsNotNone(finished["reservation_id"])
+                self.assertNotIn("private phrase", json.dumps(events))
+                self.assertNotIn("secret upstream body", json.dumps(events))
+                self.assertNotIn("example product", json.dumps(events))
+                stats = client.get("/api/v1/diagnostics", auth=self.auth).json()
+                row = stats["telemetry"]["ai"][0]
+                self.assertEqual(row["provider_calls"], 2)
+                self.assertEqual(row["cache_hits"], 1)
+                self.assertEqual(row["failures"], 1)
+                self.assertEqual(row["unknown_cost_calls"], 1)
+                self.assertEqual(row["known_cost_nanos"], 20_000)
+                self.assertEqual(stats["openai_budget"]["settled_nanos"], 20_000)
+                self.assertGreater(stats["openai_budget"]["held_nanos"], 0)
+                self.assertEqual(stats["openai_budget"]["history"][0]["unknown"], 1)
+            with TestClient(create_app(self.settings)) as restarted:
+                stats = restarted.get("/api/v1/diagnostics", auth=self.auth).json()
+                self.assertEqual(stats["telemetry"]["ai"][0]["provider_calls"], 2)

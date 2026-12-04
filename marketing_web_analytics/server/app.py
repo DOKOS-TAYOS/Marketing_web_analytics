@@ -131,7 +131,8 @@ def create_app(settings: Settings) -> FastAPI:
         if engine is not None and engine.ledger is not None:
             budget = {**engine.ledger.summary(), "monthly_limit_nanos": engine.monthly_limit,
                       "per_call_limit_nanos": engine.per_call_limit,
-                      "reservation_states": engine.ledger.diagnostics()["states"]}
+                      "reservation_states": engine.ledger.diagnostics()["states"],
+                      "history": engine.ledger.history()}
         return {"process": observation.summary(), "resources": process_resources(state),
                 "telemetry": telemetry.summary(), "openai_budget": budget,
                 "instance": telemetry.instance}
