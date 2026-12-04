@@ -2,6 +2,21 @@
 let analystView="explore",activeTerm=null,rankOffset=0,termOffset=0,auditOffset=0,lastRoute=null,routeMap=null;
 let rankDirection=null,termDirection=null,termScope=new Set(),comparisonSeries=[];
 let breakdownPages=new Set(),breakdownTerms=new Set(),breakdownSearch="";
+let viewerMode="map",routePick="from";
+const workspaceAnchor=document.createComment("workspace location");
+$("workspace").before(workspaceAnchor);
+document.querySelector(".graph").append($("analysis-hierarchy"));
+function setViewerMode(mode){
+ viewerMode=mode;const isMap=mode==="map";
+ for(const [id,value] of [["viewer-map","map"],["viewer-tree","list"],["viewer-visual","visual"]])$(id).setAttribute("aria-pressed",String(mode===value));
+ document.querySelector(".graph-tools").hidden=!isMap;$("graph-wrap").hidden=!isMap;document.querySelector(".graph-bottom").hidden=!isMap;$("analysis-hierarchy").hidden=isMap;
+ if(!graph)return;if(isMap){renderMap(filtered());}else{hierarchyMode=mode;renderHierarchy();}
+}
+for(const [id,mode] of [["viewer-map","map"],["viewer-tree","list"],["viewer-visual","visual"]])$(id).addEventListener("click",()=>setViewerMode(mode));
+function setRoutePick(which){routePick=which;for(const value of ["from","to"])$("route-pick-"+value).setAttribute("aria-pressed",String(value===which));$("route-pick-status").textContent=which==="from"?"Selecciona el origen en el visualizador. Verde: origen; ámbar discontinuo: destino.":"Selecciona el destino en el visualizador. Verde: origen; ámbar discontinuo: destino.";}
+function markRouteEndpoints(){for(const [id,el] of nodeElements){const url=byId.get(id)?.url,from=analystView==="routes"&&url===$("route-from").value.trim(),to=analystView==="routes"&&url===$("route-to").value.trim();el.classList.toggle("route-origin",from);el.classList.toggle("route-destination",to);el.setAttribute("aria-label",(from?"Origen: ":"")+(to?"Destino: ":"")+url);}}
+for(const value of ["from","to"])$("route-pick-"+value).addEventListener("click",()=>setRoutePick(value));
+function selectVisualPage(id,reveal,locate=true){choose(id,reveal);if(!byId.has(id))return;for(const button of $("analysis-hierarchy").querySelectorAll("[data-page-id]"))button.setAttribute("aria-current",String(button.dataset.pageId===id));if(viewerMode==="visual"&&locate){const node=byId.get(id),parts=hierarchyParts(node.url);if(hierarchyPrefix.some((part,i)=>parts[i]!==part))resetHierarchy();locateSitemap(node);}if(analystView==="routes"){selectRouteEndpoint("route-"+routePick,byId.get(id).url);if(routePick==="from")setRoutePick("to");}}
 const TABLE_SIZE=50,metricLabels={clicks:"Clics",impressions:"Impresiones",ctr:"CTR",position:"Posición media"};
 function finalize(v){return v?{clicks:v.clicks,impressions:v.impressions,ctr:v.impressions?v.clicks/v.impressions:null,position:v.impressions?v.weighted/v.impressions:null}:null;}
 function metricValue(key,value){return key==="ctr"?ctr(value):fmt(value);}
@@ -36,23 +51,23 @@ function table(target,headers,rows,empty="No hay resultados para esta selección
  const body=text("tbody");for(const row of ordered){const line=text("tr");for(const value of row){const cell=text("td");cell.append(value instanceof Node?value:document.createTextNode(String(value??"—")));line.append(cell);}body.append(line);}t.append(body);root.append(t);
 }
 function rowButton(value,fn){const b=text("button",value,"table-link");b.type="button";b.addEventListener("click",fn);return b;}
-function pageLink(url){const root=text("span",null,"page-links"),id=byURL.get(url);root.append(externalPageLink(url));if(id){const b=actionIconButton("map","Localizar en el mapa",()=>{showAnalysis("explore");choose(id,true);});b.classList.add("inspect-page-icon");b.title="Localizar en el mapa";b.setAttribute("aria-label","Localizar en el mapa: "+url);root.append(b);}return root;}
+function pageLink(url){const root=text("span",null,"page-links"),id=byURL.get(url);root.append(externalPageLink(url));if(id){const b=actionIconButton("map","Localizar en el mapa",()=>{showAnalysis("explore");setViewerMode("map");choose(id,true);});b.classList.add("inspect-page-icon");b.title="Localizar en el mapa";b.setAttribute("aria-label","Localizar en el mapa: "+url);root.append(b);}return root;}
 function actionIconButton(symbol,title,fn,kind=""){const b=rowButton("",fn);b.append(controlIcon(symbol));b.classList.add("icon-action","mini-action");if(kind)b.classList.add(kind);b.title=title;b.setAttribute("aria-label",title);return b;}
 function historyPageButton(url){const b=actionIconButton("history","Ver evolución de esta página",()=>openPageHistory(url));b.classList.add("inspect-page-icon","history-page-icon");b.title="Ver evolución de esta página";b.setAttribute("aria-label","Ver evolución de "+url);return b;}
 function openPageHistory(url){breakdownPages.clear();applyBreakdown(url);showAnalysis("history");}
-function rankedPageLink(url){const root=text("div",null,"ranked-page-url");root.append(pageLink(url),historyPageButton(url));if(redirectHops(url).length)root.append(redirectDetails(url));else if([301,302,303,307,308].includes(byId.get(byURL.get(url))?.status))root.append(text("small","Destino no registrado","muted"));return root;}
+function rankedPageLink(url){const root=text("div",null,"ranked-page-url"),actions=text("span",null,"ranked-page-actions"),id=byURL.get(url);if(id){const button=actionIconButton("map","Localizar en el mapa: "+url,()=>{showAnalysis("explore");setViewerMode("map");choose(id,true);});actions.append(button);}else actions.append(text("span",null,"ranked-action-placeholder"));actions.append(historyPageButton(url));const content=text("div",null,"ranked-page-content");content.append(externalPageLink(url));if(redirectHops(url).length)content.append(redirectDetails(url));else if([301,302,303,307,308].includes(byId.get(id)?.status))content.append(text("small","Destino no registrado","muted"));root.append(actions,content);return root;}
 function showAnalysis(name){
- if(!graph)return;analystView=name;$("workspace").hidden=name!=="explore";$("analysis").hidden=name==="explore";
+ if(!graph)return;if(name==="hierarchy"){name="explore";setViewerMode("list");}analystView=name;const visual=name==="explore"||name==="routes";if(name==="routes")$("route-viewer-slot").append($("workspace"));else workspaceAnchor.after($("workspace"));$("workspace").hidden=!visual;$("analysis").hidden=name==="explore";
  for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===name));
  const scopePicker=$("top-page-scope"),scopeTarget=name==="reports"?$("analysis-reports").querySelector(".report-secondary"):$("analysis-"+name)?.querySelector(".analysis-controls");if(["terms","history","reports"].includes(name)&&scopeTarget){scopeTarget.prepend(scopePicker);scopePicker.hidden=false;}else scopePicker.hidden=true;$("page-suggestions").hidden=true;
- for(const key of ["hierarchy","pages","terms","history","routes","audit","reports","chat"])$("analysis-"+key).hidden=key!==name;
- if(name==="explore"){refresh();}else{hideHover();renderAnalysis();}if(typeof syncChat==="function")syncChat();
+ for(const key of ["pages","terms","history","routes","audit","reports","chat"])$("analysis-"+key).hidden=key!==name;
+ if(visual){refresh({layout:false});setViewerMode(viewerMode);}if(name!=="explore"){hideHover();renderAnalysis();}if(typeof syncChat==="function")syncChat();
 }
 function clearRouteMap(){routeMap=null;$("exit-route-map").hidden=true;}
 function resetAnalysisGraph(){
- clearRouteMap();resetHierarchy();
+ clearRouteMap();resetHierarchy();viewerMode="map";
  analystView="explore";rankOffset=termOffset=auditOffset=0;lastRoute=null;activeTerm=null;clearSeriesSelections();
- $("analysis-nav").hidden=false;$("route-from").value=graph.site;$("route-to").value="";
+ $("analysis-nav").hidden=false;$("route-from").value="";$("route-to").value="";setRoutePick("from");
  $("route-result").replaceChildren();for(const id of ["route-from","route-to"])$(id+"-suggestions").hidden=true;
  showAnalysis("explore");
 }
@@ -253,9 +268,9 @@ function route(){
  if(!from||!to){root.append(text("p","Introduce dos URL exactas presentes en el JSON.","notice"));return;}
  const path=shortestPath(from,to,undirected);if(!path){root.append(text("p","No existe una ruta en los enlaces observados con esta dirección. La cobertura puede ser incompleta.","notice"));return;}
  lastRoute={from:$("route-from").value.trim(),to:$("route-to").value.trim(),mode:undirected?"undirected":"directed",distance:path.distance,steps:path.steps.map(s=>({source:byId.get(s.edge.source).url,target:byId.get(s.edge.target).url,forward:s.forward}))};
+ if(path.nodes.length<=MAP_LIMIT){clearRouteMap();routeMap=path;$("exit-route-map").hidden=false;coords=new Map();setViewerMode("map");}else root.append(text("p","La ruta supera el límite del mapa; consulta sus pasos a continuación.","notice"));
  root.append(metricGrid([["Distancia mínima",path.distance+" enlaces"],["Modo",undirected?"Conectividad":"Dirigido"]]));
- if(path.nodes.length<=MAP_LIMIT)root.append(rowButton("Mostrar ruta en el mapa",()=>{clearRouteMap();$("search").value="";$("state").value="all";selected=from;routeMap=path;$("exit-route-map").hidden=false;coords=new Map();showAnalysis("explore");}));
- const list=text("ol",null,"route-chain");for(let i=0;i<Math.min(path.nodes.length,200);i++){const n=byId.get(path.nodes[i]),li=text("li");if(i){const s=path.steps[i-1];li.append(text("span",s.forward?"↓ enlace observado":"↑ enlace recorrido al revés","route-arrow"));}li.append(pageLink(n.url));list.append(li);}root.append(list);if(path.nodes.length>200)root.append(text("p","Primeros 200 nodos; la distancia y los pasos del informe son completos.","notice"));
+ const details=text("details",null,"route-details");details.append(text("summary","Ver pasos de la ruta"));const list=text("ol",null,"route-chain");for(let i=0;i<Math.min(path.nodes.length,200);i++){const n=byId.get(path.nodes[i]),li=text("li");if(i){const s=path.steps[i-1];li.append(text("span",s.forward?"↓ enlace observado":"↑ enlace recorrido al revés","route-arrow"));}li.append(pageLink(n.url));list.append(li);}details.append(list);root.append(details);if(path.nodes.length>200)details.append(text("p","Primeros 200 nodos; la distancia y los pasos del informe son completos.","notice"));
 }
 const auditLabels={http:"HTTP de error enlazado",unreachable:"No alcanzada desde raíz","no-incoming":"Sin entrantes observados",deep:"Profundidad ≥ 4",title:"Sin título",description:"Sin descripción",h1:"Sin H1",ctr:"CTR para revisar"};
 function auditRows(){
@@ -323,8 +338,8 @@ function exportCSV(kind){
 for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>showAnalysis(b.dataset.view));
 for(const [ids,fn] of [[["rank-search","rank-sort","rank-state","rank-http","rank-query-search"],()=>{rankDirection=null;rankOffset=0;renderPages();}],[["term-search","term-sort","term-overlap"],()=>{termDirection=null;termOffset=0;renderTerms();}],[["audit-kind","audit-hide-downloads","audit-hide-wp-content"],()=>{auditOffset=0;renderAudit();}],[["history-scope","history-metric"],renderHistory]])for(const id of ids)$(id).addEventListener(id.endsWith("search")?"input":"change",fn);
 for(const [key,move] of [["rank",d=>{rankOffset+=d;renderPages();}],["term",d=>{termOffset+=d;renderTerms();}],["audit",d=>{auditOffset+=d;renderAudit();}]])for(const [direction,d] of [["prev",-TABLE_SIZE],["next",TABLE_SIZE]])$(key+"-"+direction).addEventListener("click",()=>move(d));
-function clearRouteResult(){lastRoute=null;$("route-result").replaceChildren();}
-function selectRouteEndpoint(id,url){$(id).value=url;$(id+"-suggestions").hidden=true;clearRouteResult();}
+function clearRouteResult(){lastRoute=null;$("route-result").replaceChildren();if(routeMap){clearRouteMap();coords=new Map();if(viewerMode==="map"&&!$("workspace").hidden)renderMap(filtered());}}
+function selectRouteEndpoint(id,url){$(id).value=url;$(id+"-suggestions").hidden=true;clearRouteResult();markRouteEndpoints();}
 function routeSuggestions(id){
  const input=$(id),root=$(id+"-suggestions"),q=input.value.trim(),items=suggestedPages(q,12,new Set(),true);
  if(byURL.has(q)){const i=items.findIndex(([url])=>url===q);if(i>=0)items.splice(i,1);items.unshift([q,byId.get(byURL.get(q))?.title||""]);items.length=Math.min(12,items.length);}
@@ -339,8 +354,9 @@ for(const [id,button] of [["route-from","route-use-from"],["route-to","route-use
 }
 document.addEventListener("click",e=>{for(const id of ["route-from","route-to"])if(!$(id).closest(".route-picker").contains(e.target))$(id+"-suggestions").hidden=true;});
 $("route-mode").addEventListener("input",clearRouteResult);
+$("route-swap").addEventListener("click",()=>{const from=$("route-from").value,to=$("route-to").value;selectRouteEndpoint("route-from",to);selectRouteEndpoint("route-to",from);});
 $("exit-route-map").addEventListener("click",()=>{clearRouteMap();coords=new Map();refresh();});
-$("route-run").addEventListener("click",()=>{for(const id of ["route-from","route-to"])$(id+"-suggestions").hidden=true;route();});$("route-clear").addEventListener("click",()=>{selectRouteEndpoint("route-from",graph.site);selectRouteEndpoint("route-to","");});
+$("route-run").addEventListener("click",()=>{for(const id of ["route-from","route-to"])$(id+"-suggestions").hidden=true;route();});$("route-clear").addEventListener("click",()=>{selectRouteEndpoint("route-from","");selectRouteEndpoint("route-to","");clearRouteMap();coords=new Map();setRoutePick("from");setViewerMode(viewerMode);});
 for(const [id,kind] of [["pages-export","pages"],["terms-export","terms"],["history-export","history"],["audit-export","audit"],["report-pages","pages"],["report-terms","terms"],["report-history","history"],["report-audit","audit"]])$(id).addEventListener("click",()=>exportCSV(kind));
 $("report-json").addEventListener("click",()=>download("seo-summary.json",JSON.stringify(reportData(),null,2),"application/json"));
 

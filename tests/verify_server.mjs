@@ -25,6 +25,14 @@ try{
  await send("Page.navigate",{url});
  await wait("typeof serverCurrent!=='undefined'&&serverCurrent!==null&&!serverBusy&&analytics!==null","server data not loaded");
  await check("$('nodes').querySelectorAll('circle').length===6","graph");
+ for(const width of [1440,900,600]){
+  await send("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
+  await check("(()=>{const controls=['server-site','server-reload','diagnostics-toggle','ai-provider-toggle','theme-toggle'].map(id=>$(id).getBoundingClientRect());const sameRow=innerWidth<700||Math.max(...controls.map(r=>r.top))-Math.min(...controls.map(r=>r.top))<2;return sameRow&&Math.max(...controls.map(r=>r.height))-Math.min(...controls.map(r=>r.height))<2&&controls.every(r=>r.left>=0&&r.right<=innerWidth)&&document.documentElement.scrollWidth<=innerWidth+2})()","aligned responsive header "+width);
+ }
+ await evaluate("$('diagnostics-toggle').click()");
+ await check("!$('diagnostics-panel').hidden&&$('diagnostics-panel').getBoundingClientRect().height<=innerHeight*.65+2","bounded diagnostics panel");
+ await evaluate("$('diagnostics-toggle').click()");
+ await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
  await check("activeAiProvider==='openai'&&$('chat-provider').value==='openai'&&!$('ai-provider-toggle').disabled","cloud preferred regardless of catalog ordering");
  await evaluate("document.querySelector('[data-view=chat]').click();$('chat-question').value='Test';$('chat-question').dispatchEvent(new Event('input'))");
  await check("$('chat-send').disabled&&!$('chat-cloud-label').hidden","cloud requires consent");
@@ -38,7 +46,7 @@ try{
  await check("$('term-table').textContent.includes('example product')","query ranking");
  await evaluate("$('term-table').querySelectorAll('th button')[1].click()");
  await check("$('term-table').querySelectorAll('th')[1].getAttribute('aria-sort')==='descending'&&termRows().every((r,i,rows)=>i===0||rows[i-1].length>=r.length)","server query length descending");
- await evaluate("document.querySelector('[data-view=hierarchy]').click()");
+ await evaluate("document.querySelector('[data-view=explore]').click();$('viewer-tree').click()");
  await check("!$('analysis-hierarchy').hidden","hierarchy");
  await evaluate("$('start').value='2026-11-02';$('apply').click()");
  await wait("!serverBusy&&analytics.start==='2026-11-02'","date application");
