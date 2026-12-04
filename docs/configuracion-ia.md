@@ -91,3 +91,5 @@ autorizado por el administrador y corresponder al hostname del endpoint.
 Se valida TLS y el nombre del servidor; no existe un modo de ignorar
 errores de certificado. No incluyas claves privadas en ca_file. La
 configuración personalizada no se aplica a OpenAI.
+
+El modo avanzado del chatbot utiliza el mismo proveedor estructurado y las mismas reservas, pero aplica además el límite acumulado de una respuesta, no usa la caché de planes y solicita autorización explícita de transferencia de resultados si se elige OpenAI. Véase [manual](manual-chatbot.md#análisis-avanzado). No se necesitan nuevas dependencias para las gráficas SVG ni el subconjunto MathML.

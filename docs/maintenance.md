@@ -89,3 +89,7 @@ Search Console window; `workspace_runner.py` delegates to the existing isolated
 collector and bounded crawler. `page_cache.py` retains bounded extraction results
 for strong-ETag revalidation tied to the published graph ID and scope. See the
 [workspace guide](workspace.md) for commands, data lifecycle and limitations.
+
+The advanced chat implementation is in `marketing_web_analytics/ai/agent.py` (bounded structured tool loop) and `ai/read_sql.py` (isolated SQL). `web/chat.js` renders typed results in both viewers. Run `python -m unittest discover -s tests -p test_agent.py -v` after installing the server and AI extras; synthetic API, SQL-denial and numerical contracts are covered, and `tests/verify_server.py` exercises the browser with mocked providers. See [chat manual](manual-chatbot.md#análisis-avanzado) for limits and privacy. No schema migration is required.
+
+Temporary compatibility constraint: FastAPI 0.165.1 failed the HTTP tests with opentelemetry-api 1.46.0 (logger signature mismatch); the previous green main used 1.45.3. The server extra constrains OpenTelemetry until the upstream compatibility issue is resolved. Re-evaluate the bound with the complete HTTP/browser matrix when upgrading dependencies.

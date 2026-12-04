@@ -85,7 +85,8 @@ chatAdapter={
  ready:()=>!serverBusy&&!!serverCurrent&&(!serverCurrent.has_analytics||!!analytics)&&(analytics?.days??1)<=366,
  request:async(question,history,provider,allowCloud)=>{
   const fallback=new Date().toISOString().slice(0,10);
-  const body={provider,site_id:serverCurrent.id,start:analytics?.start||fallback,end:analytics?.end||fallback,question,allow_cloud:allowCloud,history};
+  const advanced=$("chat-advanced").checked;
+  const body={provider,site_id:serverCurrent.id,start:analytics?.start||fallback,end:analytics?.end||fallback,question,allow_cloud:allowCloud,history,advanced,allow_cloud_results:advanced&&allowCloud};
   while(history.length&&new TextEncoder().encode(JSON.stringify(body)).length>16000){history.shift();pruneChatPlans(history);}
   return serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat"},body:JSON.stringify(body)});
  },

@@ -74,6 +74,8 @@ class ChatRequest(BaseModel):
     question: str
     allow_cloud: bool = False
     history: list[ChatHistoryTurn] = []
+    advanced: bool = False
+    allow_cloud_results: bool = False
 
     @model_validator(mode="after")
     def check_request(self) -> Self:
