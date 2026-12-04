@@ -9,9 +9,9 @@ from urllib.parse import urlsplit
 from .graph import normalize_url, page_id
 
 
-MAX_SNAPSHOT_BYTES = 64 * 1024**2
-MAX_NODES = 100_000
-MAX_EDGES = 500_000
+MAX_SNAPSHOT_BYTES = 512 * 1024**2
+MAX_NODES = 1_000_000
+MAX_EDGES = 2_000_000
 
 
 def _object(value: object) -> dict:

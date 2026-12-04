@@ -78,9 +78,8 @@ async function selectServerSite(){
  setServerBusy(true);let switched=false;
  try{
   const [g,dates]=await Promise.all([serverJSON(serverPath(next,"graph")),next.has_analytics?serverJSON(serverPath(next,"dates")):null]);
-  validateGraph(g);
   if(dates&&dates.property!==next.property)throw Error("Propiedad incompatible.");
-  await loadGraph(new File([JSON.stringify(g)],next.label+".json",{type:"application/json"}));
+  installGraph(g,next.label+".json");
   serverCurrent=next;switched=true;invalidateChat();
   $("property").replaceChildren();$("start").value=$("end").value="";$("date-controls").hidden=true;dbName="";
   if(dates?.start&&dates?.end){
