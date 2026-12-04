@@ -94,11 +94,11 @@ function termRows(){
 }
 function clearSeriesSelections(){termScope.clear();comparisonSeries=[];breakdownPages.clear();breakdownTerms.clear();breakdownSearch="";$("breakdown-page").value="";$("breakdown-suggestions").hidden=true;renderScopeChips();}
 function availablePage(url){return byURL.has(url)||!!analystData?.allPages.has(url);}
-function suggestedPages(input,limit=12){
+function suggestedPages(input,limit=12,excluded=new Set()){
  if(!graph)return [];
  const q=input.trim().toLowerCase(),items=new Map(graph.nodes.map(n=>[n.url,n.title||""]));
  for(const url of analystData?.allPages.keys()||[])if(!items.has(url))items.set(url,"");
- return [...items].filter(([url,title])=>(url+" "+title).toLowerCase().includes(q))
+ return [...items].filter(([url,title])=>!excluded.has(url)&&(url+" "+title).toLowerCase().includes(q))
  .sort((a,b)=>(analystData?.allPages.get(b[0])?.impressions??0)-(analystData?.allPages.get(a[0])?.impressions??0)||a[0].localeCompare(b[0])).slice(0,limit);
 }
 function showPageSuggestions(){
@@ -170,7 +170,7 @@ function showBreakdownSuggestions(event){
  const exact=availablePage(q),prefixConflict=exact&&([...byURL.keys()].some(url=>url!==q&&url.startsWith(q))||[...(analystData?.allPages.keys()||[])].some(url=>url!==q&&url.startsWith(q)));
  // Do not auto-select a host or directory while the user is still typing a longer URL.
  if(exact&&!breakdownPages.has(q)&&(!prefixConflict||event?.inputType==="insertFromPaste")){applyBreakdown(q);return;}
- const items=suggestedPages(q,24).filter(([url])=>!breakdownPages.has(url)&&url!==q).slice(0,exact?11:12);
+ const items=suggestedPages(q,exact?11:12,new Set([...breakdownPages,q]));
  if(exact&&!breakdownPages.has(q))items.unshift([q,byId.get(byURL.get(q))?.title||""]);
  root.replaceChildren(...items.map(([url,title])=>{const b=rowButton(title?title+" · "+url:url,()=>applyBreakdown(url));b.title=url;return b;}));
  if(!items.length)root.append(text("small","Sin páginas coincidentes.","muted"));

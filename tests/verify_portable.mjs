@@ -237,6 +237,7 @@ async function run(width,height){
   await check("selectedHistory().length===2&&selectedHistory()[0].rows[0].metrics.impressions===150&&selectedHistory()[1].rows[0].metrics.impressions===150","page breakdown total and exact query");
   await evaluate("$('breakdown-terms').querySelector('input[type=checkbox]').click()");
   await check("selectedHistory().length===1","breakdown query toggles");
+  await check("suggestedPages('',1,new Set([suggestedPages('',1)[0][0]]))[0][0]!==suggestedPages('',1)[0][0]","exclude selected pages before suggestion limit");
   await input("breakdown-page","guide");
   await check("!$('breakdown-suggestions').hidden&&$('breakdown-suggestions').textContent.includes('/guide')","history page suggestions");
   await evaluate("$('breakdown-suggestions').querySelector('button').click()");
