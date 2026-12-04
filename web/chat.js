@@ -150,13 +150,13 @@ function renderChatTurn(question,result){
 }
 function scrollChat(){const sc=$("chat-scroll");sc.scrollTop=sc.scrollHeight;}
 function drawChat(){const root=$("chat-results");root.replaceChildren();for(const t of chatTurns){try{renderChatTurn(t.question,t.result);}catch{root.append(text("p","No se pudo recuperar una respuesta local.","muted"));}}
- if(chatPending){const pending=text("article",null,"chat-turn"),q=text("div",null,"chat-user");q.append(chatMarkdown(chatPending));pending.append(q,text("p","Analizando…","chat-thinking"));root.append(pending);}
+ if(chatPending){const pending=text("article",null,"chat-turn"),q=text("div",null,"chat-user"),thinking=text("p",null,"chat-thinking"),spinner=text("span",null,"chat-spinner");spinner.setAttribute("aria-hidden","true");thinking.setAttribute("role","status");thinking.append(spinner,text("span","Analizando…"));q.append(chatMarkdown(chatPending));pending.append(q,thinking);root.append(pending);}
  $("chat-empty").hidden=!!(chatTurns.length||chatPending);$("chat-examples").hidden=!chatTurns.length;scrollChat();
 }
 function chatNotice(value){$("chat-message").textContent=value;$("chat-message").hidden=!value;}
 function syncChat(){
  const scope=chatAdapter.scope(),key=scope?JSON.stringify(scope):null;
- if(key!==chatScopeKey){chatEpoch++;chatScopeKey=key;chatPending=null;chatTurns=chatStoredTurns(key?chatMemory[key]?.turns:null);$("chat-cloud").checked=false;$("chat-question").value="";chatNotice("");drawChat();}
+ if(key!==chatScopeKey){chatEpoch++;chatScopeKey=key;chatPending=null;chatTurns=chatStoredTurns(key?chatMemory[key]?.turns:null);$("chat-question").value="";chatNotice("");drawChat();}
  $("chat-scope").textContent=chatAdapter.label();const cloud=$("chat-provider").value==="openai";
  $("chat-cloud-label").hidden=!cloud;$("chat-advanced-label").hidden=!chatIsServer;
  $("chat-use-page").hidden=!chatIsServer;$("chat-use-page").disabled=chatBusy||!byId.get(selected);$("chat-character-count").textContent=$("chat-question").value.length+" / 1500";
@@ -182,10 +182,10 @@ let chatAdapter={scope:()=>graph?["offline",graph.site,graph.crawl_id,analytics?
 if(!chatIsServer){const opt=text("option","Local · sin IA");opt.value="offline";$("chat-provider").replaceChildren(opt);$("chat-budget").textContent="Sin llamadas a modelos";$("chat-mode-note").textContent="Modo autónomo: consultas locales predefinidas, sin modelo de IA.";}
 const chatPrompts=["¿Cuáles son las consultas con más clics?","¿Qué páginas tienen más impresiones?","Muestra la evolución diaria","Resume la estructura del grafo",...(chatIsServer?["Compara el rendimiento con el periodo anterior"]:["Muestra una gráfica de la evolución diaria"])];
 for(const id of ["chat-starters","chat-more-starters"]){for(const prompt of chatPrompts){const b=text("button",prompt);b.type="button";b.addEventListener("click",()=>{$("chat-question").value=prompt;$("chat-question").focus();syncChat();});$(id).append(b);}}
-$("chat-advanced").addEventListener("change",()=>{$("chat-cloud").checked=false;syncChat();});
-$("chat-provider").addEventListener("change",()=>{$("chat-cloud").checked=false;syncChat();});$("chat-cloud").addEventListener("change",syncChat);$("chat-question").addEventListener("input",syncChat);
+$("chat-advanced").addEventListener("change",syncChat);
+$("chat-provider").addEventListener("change",syncChat);$("chat-cloud").addEventListener("change",syncChat);$("chat-question").addEventListener("input",syncChat);
 $("chat-use-page").addEventListener("click",()=>{const t=$("chat-question"),url=byId.get(selected)?.url;if(!url)return;const insertion=(t.selectionStart>0&&!/\s/.test(t.value[t.selectionStart-1])?" ":"")+url;if(t.value.length-(t.selectionEnd-t.selectionStart)+insertion.length>t.maxLength){chatNotice("La URL no cabe en la pregunta. Acorta el texto e inténtalo de nuevo.");return;}t.setRangeText(insertion,t.selectionStart,t.selectionEnd,"end");chatNotice("");t.focus();syncChat();});
-$("chat-clear").addEventListener("click",()=>{chatEpoch++;chatTurns=[];chatPending=null;$("chat-question").value="";$("chat-cloud").checked=false;chatNotice("");persistChat();drawChat();syncChat();});
+$("chat-clear").addEventListener("click",()=>{chatEpoch++;chatTurns=[];chatPending=null;$("chat-question").value="";chatNotice("");persistChat();drawChat();syncChat();});
 $("chat-clear-all").addEventListener("click",()=>{$("chat-clear").click();chatMemory={};try{localStorage.removeItem(CHAT_STORE);}catch{}chatNotice("Historiales locales eliminados.");});
 $("chat-remember").addEventListener("change",()=>{chatRemember=$("chat-remember").checked;try{localStorage.setItem(CHAT_PREF,String(chatRemember));if(!chatRemember)localStorage.removeItem(CHAT_STORE);}catch{chatStorageOK=false;}persistChat();syncChat();});
 for(const [id,marker] of [["chat-bold","**"],["chat-code","\x60"]])$(id).addEventListener("click",()=>{const t=$("chat-question"),start=t.selectionStart,end=t.selectionEnd;if(t.value.length+2*marker.length>1500)return;t.setRangeText(marker+t.value.slice(start,end)+marker,start,end,"select");t.setSelectionRange(start+marker.length,end+marker.length);t.focus();syncChat();});
@@ -193,7 +193,7 @@ $("chat-question").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKe
 $("chat-send").addEventListener("click",async()=>{
  if($("chat-send").disabled)return;
  const q=$("chat-question").value.trim(),history=chatContext(),provider=$("chat-provider").value,cloud=$("chat-cloud").checked,epoch=chatEpoch;
- chatBusy=true;chatPending=q;$("chat-question").value="";$("chat-cloud").checked=false;chatNotice("");drawChat();syncChat();
+ chatBusy=true;chatPending=q;$("chat-question").value="";chatNotice("");drawChat();syncChat();
  try{const result=await chatAdapter.request(q,history,provider,cloud);if(epoch===chatEpoch){const saved={...result,plan:compactChatPlan(result.plan)};if(chatBytes(saved)>CHAT_ENTRY_BYTES){saved.data=null;if(Array.isArray(saved.blocks))saved.blocks=[{type:"markdown",content:"Resultado extenso no conservado en el historial local."}];saved.warnings=[...(saved.warnings||[]),"Resultado extenso: datos no conservados en el historial local."];}chatTurns.push({question:q,result:saved});chatTurns=chatTurns.slice(-CHAT_TURNS);chatPending=null;persistChat();drawChat();if((saved.data===null&&result.data)||(saved.blocks!==result.blocks&&result.blocks)){$("chat-results").lastElementChild.remove();renderChatTurn(q,result);scrollChat();}}}
  catch(e){if(epoch===chatEpoch){$("chat-question").value=q;chatPending=null;drawChat();chatNotice(e instanceof Error?e.message:"No se pudo consultar.");}}
  finally{chatBusy=false;syncChat();await chatAdapter.after();}

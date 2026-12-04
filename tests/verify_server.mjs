@@ -35,14 +35,16 @@ try{
  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
  await check("activeAiProvider==='openai'&&$('chat-provider').value==='openai'&&!$('ai-provider-toggle').disabled","cloud preferred regardless of catalog ordering");
  await evaluate("document.querySelector('[data-view=chat]').click();$('chat-question').value='Página: ';$('chat-question').setSelectionRange(8,8);$('chat-use-page').click()");
- await check("$('chat-question').value==='Página: '+graph.site&&$('chat-character-count').textContent===$('chat-question').value.length+' / 1500'&&!$('chat-cloud').checked&&$('chat-send').disabled","insert selected page preserves cloud consent");
+ await check("$('chat-question').value==='Página: '+graph.site&&$('chat-character-count').textContent===$('chat-question').value.length+' / 1500'&&$('chat-cloud').checked&&$('chat-advanced').checked&&!$('chat-send').disabled","default advanced and cloud consent");
+ await evaluate("$('chat-cloud').click()");
  await evaluate("document.querySelector('[data-view=chat]').click();$('chat-question').value='Test';$('chat-question').dispatchEvent(new Event('input'))");
  await check("$('chat-send').disabled&&!$('chat-cloud-label').hidden","cloud requires consent");
- await evaluate("$('chat-cloud').checked=true;$('chat-cloud').dispatchEvent(new Event('change'));$('ai-provider-toggle').click()");
+ await evaluate("$('ai-provider-toggle').click()");
  await check("activeAiProvider==='llama_cpp'&&$('chat-provider').value==='llama_cpp'&&$('intel-provider').value==='llama_cpp'&&!$('chat-cloud').checked&&$('chat-cloud-label').hidden","local selection resets consent");
  await evaluate("$('ai-provider-toggle').click()");
- await check("$('chat-send').disabled&&!$('chat-cloud').checked","switching back never grants cloud consent");
+ await check("$('chat-send').disabled&&!$('chat-cloud').checked&&$('chat-advanced').checked","switching back preserves manual opt-out");
  await evaluate("$('ai-provider-toggle').click()");
+ await evaluate("$('chat-advanced').click()");
 
  await evaluate("document.querySelector('[data-view=terms]').click()");
  await check("$('term-table').textContent.includes('example product')","query ranking");

@@ -298,6 +298,11 @@ async function run(width,height){
   await evaluate("$('audit-hide-downloads').click();$('audit-hide-wp-content').click()");
   for(const k of ["unreachable","no-incoming","deep","title","description","h1","ctr","all"])await change("audit-kind",k);
   await show("chat");await check("!$('analysis-chat').hidden&&$('chat-provider').value==='offline'&&$('chat-use-page').hidden","offline chat view");
+  await evaluate("chatPending='Pregunta de prueba';drawChat()");
+  await check("$('chat-results').querySelector('.chat-thinking[role=status] .chat-spinner[aria-hidden=true]')!==null&&$('chat-results').textContent.includes('Analizando')","accessible pending indicator");
+  if(width===1440){const {data}=await send("Page.captureScreenshot",{format:"png"});await writeFile(join(screenshots,"chat-pending.png"),Buffer.from(data,"base64"));}
+  await evaluate("chatPending=null;drawChat()");
+  await check("!$('chat-results').querySelector('.chat-spinner')","pending indicator clears");
   await evaluate("$('chat-question').value='Consultas por clics';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
   await check("chatTurns.length===1&&$('chat-results').textContent.includes('example guide')","offline deterministic chat");
   await evaluate("$('chat-clear').click()");await check("!$('chat-empty').hidden&&chatTurns.length===0","offline new conversation");

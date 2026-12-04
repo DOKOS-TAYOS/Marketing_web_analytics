@@ -225,3 +225,8 @@ header #diagnostics-panel{max-height:min(65dvh,700px);overflow:auto;overscroll-b
 .chat-consent input{margin-top:2px;flex:none}
 .chat-starters{max-width:780px}
 @media(max-width:760px){.chat-scroll:has(.chat-empty:not([hidden])){height:clamp(200px,28dvh,300px)}#chat-character-count{margin-left:0}.chat-compose-actions #chat-send{margin-left:auto}}
+
+.chat-thinking{display:flex;align-items:center;gap:8px}
+.chat-spinner{width:16px;height:16px;flex:none;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:chat-spin .8s linear infinite}
+@keyframes chat-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.chat-spinner{animation:none;border-color:var(--accent);border-right-color:transparent}}
