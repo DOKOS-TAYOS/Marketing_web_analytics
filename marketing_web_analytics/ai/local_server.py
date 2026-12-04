@@ -12,8 +12,8 @@ import socket
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
-from threading import RLock, Timer
-from time import monotonic, sleep
+from threading import Event, RLock, Timer
+from time import monotonic
 from urllib.parse import urlsplit
 
 import httpx
@@ -121,6 +121,7 @@ class ManagedLlama:
         self._generation = 0
         self._timer: Timer | None = None
         self._closed = False
+        self._closing = Event()
         atexit.register(self.close)
 
     def _cancel_timer(self) -> None:
@@ -175,7 +176,7 @@ class ManagedLlama:
             return False
 
     def _ensure(self, deadline: float | None) -> str:
-        if self._closed:
+        if self._closed or self._closing.is_set():
             raise LocalServerError("Local inference manager is closed")
         if self._process is not None and self._process.poll() is None:
             return self._key
@@ -201,17 +202,21 @@ class ManagedLlama:
             assert self._process.stdin is not None
             self._process.stdin.write((key + "\n").encode("ascii"))
             self._process.stdin.flush()
-            while monotonic() < until:
+            while monotonic() < until and not self._closing.is_set():
                 if self._process.poll() is not None:
                     raise LocalServerError("WSL llama.cpp exited during startup")
                 remaining = until - monotonic()
                 if remaining > 0 and self._ready(key, min(1.0, remaining)):
+                    if self._closing.is_set():
+                        raise LocalServerError("Local startup cancelled by shutdown")
                     if self._process.poll() is None:
                         self._key = key
                         _LOG.info("Managed WSL llama.cpp ready in %.1fs", monotonic() - started)
                         return key
                     raise LocalServerError("WSL llama.cpp exited during startup")
-                sleep(min(0.25, max(0.0, until - monotonic())))
+                self._closing.wait(min(0.25, max(0.0, until - monotonic())))
+            if self._closing.is_set():
+                raise LocalServerError("Local startup cancelled by shutdown")
             raise LocalServerError("WSL llama.cpp did not become ready before the startup deadline")
         except (OSError, LocalServerError) as exc:
             self._stop()
@@ -246,6 +251,8 @@ class ManagedLlama:
                     self._timer.start()
 
     def close(self) -> None:
+        # Interrupt an in-progress readiness loop before waiting for its lock.
+        self._closing.set()
         with self._lock:
             self._closed = True
             self._cancel_timer()

@@ -67,9 +67,10 @@ class ManagedServerTests(unittest.TestCase):
     def test_command_is_argv_and_explicitly_loopback(self):
         cmd = self.module.launch_command(self.config, "qwen3.5-4b", 8080)
         self.assertEqual(cmd[:5], ["wsl.exe", "--distribution", "Ubuntu", "--exec", "python3"])
+        server_args = cmd[7:]  # skip the WSL Python supervisor's own -c
         for flag, value in (("--host", "127.0.0.1"), ("--port", "8080"),
                             ("-ngl", "99"), ("-np", "1"), ("-c", "16384")):
-            self.assertEqual(cmd[cmd.index(flag) + 1], value)
+            self.assertEqual(server_args[server_args.index(flag) + 1], value)
         self.assertIn("--no-mmproj", cmd)
         self.assertNotIn("--api-key", cmd)
 
@@ -116,6 +117,22 @@ class ManagedServerTests(unittest.TestCase):
                 self.module.subprocess, "Popen", return_value=self.process):
             platform.name = "nt"
             with self.assertRaises(self.module.LocalServerError):
+                with self.manager.session():
+                    self.fail("unexpected lease")
+        self.process.stdin.close.assert_called_once()
+        self.assertIsNone(self.manager._process)
+
+    def test_shutdown_interrupts_startup_wait(self):
+        def starting(_key, _timeout):
+            self.manager._closing.set()
+            return False
+
+        with patch.object(self.module, "os") as platform, patch.object(
+                self.manager, "_port_in_use", return_value=False), patch.object(
+                self.module.subprocess, "Popen", return_value=self.process), patch.object(
+                self.manager, "_ready", side_effect=starting):
+            platform.name = "nt"
+            with self.assertRaisesRegex(self.module.LocalServerError, "shutdown"):
                 with self.manager.session():
                     self.fail("unexpected lease")
         self.process.stdin.close.assert_called_once()
