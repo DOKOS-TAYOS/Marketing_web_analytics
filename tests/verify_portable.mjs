@@ -165,6 +165,9 @@ async function run(width,height){
   await check("$('rank-table').textContent.includes('301 →')&&$('rank-table').querySelector('.redirect-line a').href==='https://example.com/guide'&&redirectTargets('https://example.com/guide').length===0&&tableExportData('pages').rows.some(r=>r.at(-1)==='https://example.com/guide')","observed redirect targets and export");
   await evaluate("redirectIndex=buildRedirectIndex(graph);renderPages()");
   await check("$('rank-table').querySelector('tbody tr').textContent.includes('/guide')","ranked by clicks");
+  await evaluate("$('rank-table').querySelector('.history-page-icon').click()");
+  await check("!$('analysis-history').hidden&&breakdownPages.size===1&&breakdownPages.has('https://example.com/guide')&&selectedHistory()[0].rows.some(r=>r.metrics)","direct single-page evolution from ranking");
+  await evaluate("$('breakdown-clear').click()");await show("pages");
   await evaluate("$('rank-table').querySelectorAll('th button')[5].click()");
   await check("$('rank-table').querySelectorAll('th')[5].getAttribute('aria-sort')==='ascending'","rank header ascending");
   await evaluate("$('rank-table').querySelectorAll('th button')[5].click()");
@@ -172,6 +175,7 @@ async function run(width,height){
   await change("rank-sort","impressions");
   await check("$('rank-table').querySelector('tbody tr').textContent.includes('/products')","ranked by impressions");
   for(const order of ["ctr","position","incoming","outgoing","depth","url"])await change("rank-sort",order);
+  await check("$('rank-table').querySelector('table').getBoundingClientRect().width>=$('rank-table').clientWidth-1","ranking fills available width");
   const pageWidths=await evaluate("Array.from($('rank-table').querySelectorAll('th'),n=>n.getBoundingClientRect().width)");
   await change("rank-state","unmatched");
   await check("JSON.stringify(Array.from($('rank-table').querySelectorAll('th'),n=>n.getBoundingClientRect().width))==="+JSON.stringify(JSON.stringify(pageWidths)),"page column widths stable after filtering");
@@ -233,7 +237,9 @@ async function run(width,height){
   await change("history-scope","all");await input("breakdown-page","https://example.com/");
   await check("breakdownPages.size===0&&!$('breakdown-suggestions').hidden","typing a root prefix does not select prematurely");
   await input("breakdown-page","https://example.com/products");
-  await check("$('history-scope').value==='breakdown'&&breakdownPages.size===1","exact URL activates breakdown immediately");
+  await check("breakdownPages.size===0&&!$('breakdown-suggestions').hidden","typing preserves URL until confirmed");
+  await evaluate("$('breakdown-page').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))");
+  await check("$('history-scope').value==='breakdown'&&breakdownPages.size===1&&!$('top-page-scope').hidden===false","confirmed URL activates breakdown immediately");
   await check("selectedHistory().length===2&&selectedHistory()[0].rows[0].metrics.impressions===150&&selectedHistory()[1].rows[0].metrics.impressions===150","page breakdown total and exact query");
   await evaluate("$('breakdown-terms').querySelector('input[type=checkbox]').click()");
   await check("selectedHistory().length===1","breakdown query toggles");
@@ -248,7 +254,10 @@ async function run(width,height){
   await check("comparisonSeries.length===0","clear series");
   await change("history-scope","term");
   await show("routes");
-  await input("route-from","https://example.com/");await input("route-to","https://example.com/guide");
+  await input("route-from","https://example.com/");await input("route-to","guide");
+  await check("!$('route-to-suggestions').hidden&&$('route-to-suggestions').textContent.includes('/guide')","route destination suggestions");
+  await evaluate("$('route-to-suggestions').querySelector('button').click()");
+  await check("$('route-to').value==='https://example.com/guide'&&$('route-to-suggestions').hidden","route suggestion selects exact URL");
   await evaluate("$('route-run').click()");
   await check("lastRoute.distance===2&&$('route-result').querySelectorAll('li').length===3","minimum directed route");
   await evaluate("$('route-result').querySelector('button').click()");

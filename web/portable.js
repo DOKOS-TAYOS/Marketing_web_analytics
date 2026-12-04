@@ -106,7 +106,7 @@ function choose(id,reveal){
 function renderInspector(){
  const n=byId.get(selected),head=$("selected"),target=$("inspector");head.replaceChildren();target.replaceChildren();
  if(!n){head.append(text("p","Selecciona una página.","muted"));return;}
- const urlLine=text("p",null,"selection-url");urlLine.append(externalPageLink(n.url));head.append(text("div",label(n),"selection-title"),urlLine);
+ const urlLine=text("p",null,"selection-url");urlLine.append(externalPageLink(n.url));head.append(text("div",label(n),"selection-title"),urlLine);urlLine.append(historyPageButton(n.url));
  for(const b of document.querySelectorAll("[data-tab]"))b.setAttribute("aria-pressed",String(b.dataset.tab===tab));
  const m=metrics.get(n.id);
  if(tab==="detail"){
