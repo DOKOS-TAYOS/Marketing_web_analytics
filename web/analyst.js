@@ -187,7 +187,6 @@ function buildHistoryChart(series,key){
  for(const i of new Set([0,Math.floor((rows.length-1)/2),rows.length-1])){const label=svg("text",{x:x(i),y:h-15,"text-anchor":i===0?"start":i===rows.length-1?"end":"middle",class:"axis-label"});label.textContent=rows[i].day;chart.append(label);}return chart;
 }
 function seriesLegend(series){const el=text("div",null,"series-legend");for(const [j,s] of series.entries()){const item=text("span");const dot=text("i",null,"section-dot");dot.style.backgroundColor=SERIES_COLORS[j%SERIES_COLORS.length];item.append(dot,document.createTextNode(s.label));el.append(item);}return el;}
-function historyChart(rows,key){$("history-chart").replaceChildren(buildHistoryChart([{label:historyLabel(),rows}],key));}
 function renderHistory(){
  const series=selectedHistory(),key=$("history-metric").value,breakdown=$("history-scope").value==="breakdown",compare=$("history-scope").value==="compare"||breakdown;
  $("history-breakdown").hidden=!breakdown;if(breakdown)renderBreakdown();
