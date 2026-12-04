@@ -5,6 +5,7 @@ or model invocation occurs at construction. Only trusted TOML controls launch.
 """
 
 import atexit
+import logging
 import os
 import secrets
 import socket
@@ -18,6 +19,8 @@ from urllib.parse import urlsplit
 import httpx
 
 from .config import LocalLaunch
+
+_LOG = logging.getLogger(__name__)
 
 
 class LocalServerError(RuntimeError):
@@ -37,9 +40,22 @@ import threading
 key = sys.stdin.readline().strip()
 if not key:
     sys.exit(2)
+# Prefer the isolated build made by the optional repository installer.
+if sys.argv[1] == "llama-server":
+    managed = os.path.expanduser("~/.local/share/mwa/llama.cpp/build-mwa/bin/llama-server")
+    if os.access(managed, os.X_OK):
+        sys.argv[1] = managed
 env = {k: v for k, v in os.environ.items()
-       if not k.startswith("LLAMA_ARG_") and k != "LLAMA_API_KEY"}
+       if not k.startswith(("LLAMA_ARG_", "MWA_"))
+       and k not in {"LLAMA_API_KEY", "OPENAI_API_KEY"}}
 env["LLAMA_API_KEY"] = key
+layers = int(sys.argv[sys.argv.index("-ngl") + 1])
+if layers > 0:
+    import re
+    result = subprocess.run([sys.argv[1], "--list-devices"], env=env,
+                            stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    if result.returncode or not re.search(rb"CUDA[0-9]+:", result.stdout + result.stderr):
+        sys.exit(3)
 child = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL,
                          start_new_session=True, env=env)
 
@@ -174,6 +190,8 @@ class ManagedLlama:
         if until <= monotonic():
             raise LocalServerError("Local startup deadline exhausted")
         key = secrets.token_urlsafe(32)
+        started = monotonic()
+        _LOG.info("Starting managed WSL llama.cpp (GPU layers=%d)", self.config.gpu_layers)
         try:
             self._process = subprocess.Popen(
                 launch_command(self.config, self.model, self.port),
@@ -190,6 +208,7 @@ class ManagedLlama:
                 if remaining > 0 and self._ready(key, min(1.0, remaining)):
                     if self._process.poll() is None:
                         self._key = key
+                        _LOG.info("Managed WSL llama.cpp ready in %.1fs", monotonic() - started)
                         return key
                     raise LocalServerError("WSL llama.cpp exited during startup")
                 sleep(min(0.25, max(0.0, until - monotonic())))
