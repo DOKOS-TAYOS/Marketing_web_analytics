@@ -99,11 +99,19 @@ def main() -> None:
         pages.append(Page(seed+"sin-enlaces", 200, title="Página sin enlaces"))
         edges.append((seed, seed+"pendiente"))
         write_snapshot(root/"dense.json", build_graph(seed, "dense-preview", pages, edges))
+        # Representative large-site graph; no real network or corporate data.
+        count = 15_000
+        urls = [seed] + [seed + f"section-{i % 20}/page-{i}" for i in range(1, count)]
+        large_pages = [Page(url, 200, title=f"Page {i}") for i, url in enumerate(urls)]
+        large_edges = [(url, urls[(i + step) % count])
+                       for i, url in enumerate(urls) for step in range(1, 21)]
+        write_snapshot(root / "large.json", build_graph(seed, "large", large_pages, large_edges),
+                       indent=None)
         screenshot_directory.mkdir(parents=True, exist_ok=True)
         driver = Path(__file__).with_name("verify_portable.mjs")
         subprocess.run(["node", str(driver), browser, str(Path(sys.argv[1]).resolve()),
                         str(root), str(screenshot_directory.resolve())],
-                       timeout=160, check=True)
+                       timeout=240, check=True)
         verify_office(screenshot_directory)
 
 
