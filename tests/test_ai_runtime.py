@@ -104,6 +104,37 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(client.get("/api/v1/ai/usage", auth=self.auth).json()["openai"],
                                  usage)
 
+    def test_conversation_context_and_privacy(self) -> None:
+        from fastapi.testclient import TestClient
+        from marketing_web_analytics.ai.providers import Usage
+        from marketing_web_analytics.server.app import create_app
+
+        plan = self.plan("metrics", "query", "example product")
+        history = [{"question": "Metrics for example product", "plan": plan.model_dump()}]
+        body = {**self.body, "question": "Now by clicks", "history": history}
+        with patch("marketing_web_analytics.ai.providers.StructuredProvider.generate",
+                   return_value=(plan, Usage(10, 5))) as generate:
+            with TestClient(create_app(self.settings)) as client:
+                def post(payload: dict):
+                    return client.post("/api/v1/chat", json=payload, auth=self.auth,
+                                       headers=self.headers)
+                response = post(body)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["data"]["items"][0]["clicks"], 6)
+                self.assertEqual(generate.call_args.args[1].data["history"], history)
+                self.assertTrue(post(body).json()["cached"])
+                self.assertEqual(generate.call_count, 1)
+                for invalid in (
+                    {**body, "history": history * 5},
+                    {**body, "history": [{"question": "Invented", "plan": plan.model_dump()}]},
+                    {**body, "history": [{"question": "Email a@b.com", "plan": None}]},
+                    {**body, "history": [{"question": "Valid", "plan": None, "data": {"clicks": 6}}]},
+                    {**body, "allow_cloud": False},
+                ):
+                    self.assertIn(post(invalid).status_code, (400, 422))
+                self.assertEqual(generate.call_count, 1)
+                self.assertEqual(post({**body, "history": []}).status_code, 400)
+
     def test_budget_denial_failure_and_invented_filter(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient

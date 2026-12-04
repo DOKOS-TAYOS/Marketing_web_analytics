@@ -102,3 +102,5 @@ La CI no verifica las capacidades reales del proveedor ni su precio.
 El operador debe conservar la revisión del modelo, los resultados y
 la configuración aprobada. No confundas el coste local de API igual a
 cero con el coste energético o de infraestructura del servidor.
+
+El historial del chatbot es responsabilidad del navegador, no de la carpeta de estado del servidor. En equipos compartidos desactiva la persistencia o borra todos los historiales desde las opciones del chat. Conserva los registros de presupuesto y las etiquetas comerciales según sus políticas independientes.

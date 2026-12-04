@@ -4,7 +4,15 @@ Local-first website structure and organic search analytics for authorized websit
 
 ## Start here
 
-**[Guía de usuario en español: instalación, web propia, Google Search Console e informes](docs/guia-usuario.md).** Step-by-step native workflow for beginners on Windows and Linux, including Google Cloud setup, private credential paths, recurring updates and troubleshooting. No CrawlSEO or server is needed.
+| Goal | Start here |
+| --- | --- |
+| View existing JSON / SQLite without installation | [Portable HTML viewer](docs/portable-viewer.md) |
+| Install and collect authorized website and Google data | [Guía de usuario](docs/guia-usuario.md) |
+| Configure recurring multi-site collection | [Workspace](docs/workspace.md) |
+| Deploy the authenticated web application (native or Docker) | [Operator quick start](docs/puesta-en-marcha.md) · [Installation](docs/instalacion-servidor.md) |
+| Configure local or OpenAI inference | [AI setup](docs/configuracion-ia.md) · [Chatbot manual](docs/manual-chatbot.md) |
+
+Python 3.11+ is required for acquisition or server mode. No CrawlSEO or server is needed for the portable viewer.
 
 ## Recurring multi-site acquisition
 
@@ -52,7 +60,7 @@ Only crawl websites you are authorized to analyze. Never publish collected corpo
 ## Optional web and AI platform (internal preview)
 
 The optional authenticated web server adds a registered-site catalog, the
-shared analyst viewer, structured analytics chat and commercial intelligence.
+shared analyst viewer, structured conversational analytics chat and commercial intelligence. The browser retains at most ten messages per site and date scope, with bounded context sent for follow-ups. The standalone viewer uses the same chat layout with deterministic local queries, not a language model.
 The standalone HTML and acquisition commands remain independent. Choose
 either llama.cpp or an authorized OpenAI model, or disable AI entirely.
 Reports, trends and lexical grouping do not require generative inference.
