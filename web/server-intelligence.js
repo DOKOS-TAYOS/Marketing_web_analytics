@@ -99,8 +99,7 @@ async function initializeIntelligence(){
   intelConfig=await serverJSON("/api/v1/analysis/config");
   $("intel-taxonomy").textContent=intelConfig.enabled?"Taxonomía "+intelConfig.taxonomy:"Inteligencia comercial no configurada";
   if(intelConfig.enabled){
-   intelProviders=await serverJSON("/api/v1/ai/providers");
-   for(const p of intelProviders){const o=text("option",p.model+" (etiquetas "+p.provider+")");o.value=p.provider;$("intel-provider").append(o);}
+   intelProviders=await getServerProfiles();
    await refreshIntelJobs();
   }
  }catch(e){intelStatus(serverError(e));}

@@ -1,5 +1,35 @@
 /* Same-origin server mode. Offline sources are unchanged. */
 let serverCatalog=[],serverCurrent=null,serverBusy=false;
+let serverProfiles=[],serverProviderPromise=null,activeAiProvider="";
+function chooseAiProvider(provider){
+ const p=serverProfiles.find(profile=>profile.provider===provider);
+ activeAiProvider=p?.provider||"";
+ const toggle=$("ai-provider-toggle"),local=activeAiProvider==="llama_cpp",cloud=activeAiProvider==="openai";
+ const name=cloud?"Cloud":local?"Local":"IA apagada";
+ toggle.disabled=serverProfiles.length<2;
+ toggle.setAttribute("aria-label",name+(p?" · "+p.model:"")+(toggle.disabled?"":"; cambiar proveedor"));
+ toggle.title=toggle.getAttribute("aria-label");
+ $("ai-provider-label").textContent=name;
+ const icon=svg("svg",{viewBox:"0 0 24 24",width:20,height:20,fill:"none",stroke:"currentColor","stroke-width":1.7,"aria-hidden":"true"});
+ const path=cloud?"M7 18h11a4 4 0 0 0 0-8 6 6 0 0 0-11-2 5 5 0 0 0 0 10Z":local?"M4 5h16v12H4zM8 21h8M12 17v4":"M5 5l14 14M12 3v7M7 6a8 8 0 1 0 11 11";
+ icon.append(svg("path",{d:path}));$("ai-provider-icon").replaceChildren(icon);
+ for(const id of ["chat-provider","intel-provider"]){
+  const control=$(id);if(!control)continue;
+  control.replaceChildren(...(id==="intel-provider"?[Object.assign(text("option","Solo reglas léxicas"),{value:""})]:[Object.assign(text("option","IA desactivada"),{value:""})]),...serverProfiles.map(profile=>Object.assign(text("option",profile.model+" ("+profile.provider+")"),{value:profile.provider})));
+  control.value=activeAiProvider;
+  control.dispatchEvent(new Event("change"));
+ }
+}
+function getServerProfiles(){
+ if(!serverProviderPromise)serverProviderPromise=serverJSON("/api/v1/ai/providers").then(profiles=>{
+  serverProfiles=profiles;chooseAiProvider(profiles.find(p=>p.provider==="openai")?.provider||profiles[0]?.provider||"");return profiles;
+ });
+ return serverProviderPromise;
+}
+$("ai-provider-toggle").addEventListener("click",()=>{
+ if(serverProfiles.length<2)return;
+ chooseAiProvider(activeAiProvider==="openai"?"llama_cpp":"openai");
+});
 const serverError=e=>e instanceof Error?e.message:"Error de conexión";
 
 async function serverJSON(path,options={}){
@@ -98,9 +128,7 @@ async function initializeServer(){
   serverCatalog=await serverJSON("/api/v1/sites");
   $("server-site").replaceChildren(...serverCatalog.map(item=>{const o=text("option",item.label);o.value=item.id;return o;}));
   $("server-site").disabled=$("server-reload").disabled=!serverCatalog.length;
-  const profiles=await serverJSON("/api/v1/ai/providers");
-  for(const p of profiles){const o=text("option",p.model+" ("+p.provider+")");o.value=p.provider;$("chat-provider").append(o);}
-  if(profiles.length===1)$("chat-provider").value=profiles[0].provider;
+  const profiles=await getServerProfiles();
   syncChat();
   if(profiles.length)await updateChatBudget();else $("chat-budget").textContent="IA desactivada";
   if(serverCatalog.length)await selectServerSite();
