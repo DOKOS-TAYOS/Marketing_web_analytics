@@ -47,6 +47,11 @@ def load_settings(path: Path) -> Settings:
     if len(raw) > 256 * 1024:
         raise ValueError("Server configuration too large")
     config = tomllib.loads(raw.decode("utf-8"))
+    if "sites" in config:
+        from ..workspace import load_secrets, load_workspace
+        workspace = load_workspace(path, config)
+        load_secrets(workspace.env_file)
+        config = workspace.server_config()
     if not {"server", "datasets"} <= set(config) <= {"server", "datasets", "ai", "intelligence", "observability"}:
         raise ValueError("Expected server and datasets tables")
     server = config["server"]
