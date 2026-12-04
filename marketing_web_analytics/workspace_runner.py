@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from .config import Config
 from .workspace import Workspace
+from .transport import CrawlCancelled, TransportError
 
 _LOG = logging.getLogger(__name__)
 
@@ -82,11 +83,14 @@ def run_workspace(workspace: Workspace, args: argparse.Namespace,
                 handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
                 logger.addHandler(handler)
                 try:
-                    codes.append(crawl(config, Event(), publish_current=True))
+                    codes.append(crawl(config, Event(), publish_current=True,
+                                       reuse_previous=not args.full))
                 finally:
                     logger.removeHandler(handler)
                     handler.close()
-            except (OSError, ValueError, sqlite3.Error) as exc:
+            except CrawlCancelled:
+                return 130
+            except (OSError, ValueError, sqlite3.Error, TransportError) as exc:
                 _LOG.error("Site %s crawl failed (%s)", site.id, type(exc).__name__)
                 codes.append(2)
         if 130 in codes:

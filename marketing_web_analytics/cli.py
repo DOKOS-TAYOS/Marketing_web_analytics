@@ -72,16 +72,19 @@ def _operational_config(config: Config) -> Config:
 
 
 def run_crawl(config: Config, cancellation: Event | None = None, *,
-              render_report: bool = False, publish_current: bool = False) -> int:
+              render_report: bool = False, publish_current: bool = False,
+              reuse_previous: bool = True) -> int:
     """Run the existing acquisition pipeline and retain partial snapshots."""
     # Reject unusable output directories before issuing any request.
     config.output_directory.mkdir(parents=True, exist_ok=True)
+    from .page_cache import PageCache
+    page_cache = PageCache(config, reuse=reuse_previous) if publish_current else None
     started = perf_counter()
     with CrawlProgress(config.limits.max_pages, config.limits.max_requests,
                        stream=sys.stderr if sys.stderr.isatty() else None) as progress:
         session = SiteSession(config, cancellation=cancellation, on_attempt=progress.request_started)
         result = crawl_pages(session, on_acquisition=progress.acquisition_finished,
-                             on_phase=progress.set_phase)
+                             on_phase=progress.set_phase, page_cache=page_cache)
         acquisition_elapsed = perf_counter() - started
         progress.set_phase("export")
         config.output_directory.mkdir(parents=True, exist_ok=True)
@@ -115,7 +118,10 @@ def run_crawl(config: Config, cancellation: Event | None = None, *,
     if complete and publish_current:
         from .graph import write_snapshot
         write_snapshot(config.output_directory / "graph.json", load_snapshot(graph))
-        _LOG.info("Published current graph: %s", graph.name)
+        if page_cache is not None:
+            page_cache.save(crawl_id)
+        _LOG.info("Published current graph: %s; %d pages revalidated; %d accepted body bytes",
+                  graph.name, result.revalidated_pages, result.body_bytes)
     elif publish_current:
         _LOG.warning("Partial snapshot retained; current graph unchanged")
     return 0 if complete else 1

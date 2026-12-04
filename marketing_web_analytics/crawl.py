@@ -9,6 +9,7 @@ from .config import CrawlLimits
 from .discovery import SitemapDiscovery, SitemapTraversal, discover_sitemaps
 from .graph import Page, build_graph, write_snapshot
 from .html import parse_html
+from .page_cache import CachedPage, PageCache
 from .site import SiteSession
 from .scope import Scope
 from .transport import (
@@ -56,6 +57,8 @@ class CrawlResult:
     limits: CrawlLimits | None = None
     scope: Scope | None = None
     body_bytes: int = 0
+    revalidated_pages: int = 0
+    baseline_crawl_id: str | None = None
 
     def graph(self, crawl_id: str) -> dict:
         graph = build_graph(self.seed, crawl_id, self.pages, self.links,
@@ -82,6 +85,8 @@ class CrawlResult:
             "scope": asdict(self.scope) if self.scope is not None else None,
             "requests": self.requests,
             "accepted_body_bytes": self.body_bytes,
+            "revalidated_pages": self.revalidated_pages,
+            "baseline_crawl_id": self.baseline_crawl_id,
             "page_attempts": len(self.acquisitions),
             "rejected_links": self.rejected_links,
             "omitted_links": self.omitted_links,
@@ -103,7 +108,8 @@ class CrawlResult:
 
 def crawl_pages(session: SiteSession, *,
                 on_acquisition: Callable[[Acquisition], None] | None = None,
-                on_phase: Callable[[str], None] | None = None) -> CrawlResult:
+                on_phase: Callable[[str], None] | None = None,
+                page_cache: PageCache | None = None) -> CrawlResult:
     """Explore a preauthorized session with independent page and link budgets.
 
     Depth here is frontier distance from seed or sitemap roots, not graph depth.
@@ -131,7 +137,7 @@ def crawl_pages(session: SiteSession, *,
         if on_acquisition is not None:
             on_acquisition(acquisition)
 
-    rejected_links = omitted_links = omitted_urls = 0
+    rejected_links = omitted_links = omitted_urls = revalidated = 0
     blocked: set[str] = set()
     depth_limited: set[str] = set()
 
@@ -199,7 +205,10 @@ def crawl_pages(session: SiteSession, *,
         attempts_before = transport.attempts
         try:
             transport.check_deadline()
-            response = session.get(url, media_types=_HTML_TYPES, on_redirect=trace.append)
+            cached = page_cache.get(url) if page_cache is not None else None
+            options = ({"capture_etag": True, "etag": cached.etag if cached else None}
+                       if page_cache is not None else {})
+            response = session.get(url, media_types=_HTML_TYPES, on_redirect=trace.append, **options)
         except (TransportError, ValueError) as exc:
             if isinstance(exc, (CrawlCancelled, RequestBudgetExceeded, ResponseBudgetExceeded, SessionDeadlineExceeded, ServerThrottled)):
                 stop = ("cancelled" if isinstance(exc, CrawlCancelled) else
@@ -230,7 +239,15 @@ def crawl_pages(session: SiteSession, *,
         error = None
         page = Page(final, response.status)
         targets: tuple[str, ...] = ()
-        if response.body is not None and response.media_type in _HTML_TYPES:
+        if response.status == 304 and page_cache is not None:
+            if (cached is not None and final == url and not response.redirects
+                    and response.etag == cached.etag):
+                page, targets = cached.page, cached.targets
+                revalidated += 1
+                page_cache.remember(cached)
+            else:
+                error = "invalid_not_modified"
+        elif response.body is not None and response.media_type in _HTML_TYPES:
             encoding = _ENCODINGS.get((response.charset or "utf-8").lower())
             if encoding is None:
                 error = "unsupported_charset"
@@ -245,6 +262,10 @@ def crawl_pages(session: SiteSession, *,
                     error = stop
                 except (UnicodeError, ValueError):
                     error = "html_decode_or_parse_failed"
+        if (page_cache is not None and error is None and response.status == 200
+                and response.body is not None and response.media_type in _HTML_TYPES
+                and final == url and not response.redirects and response.etag is not None):
+            page_cache.remember(CachedPage(page, targets, response.etag, len(response.body)))
         if error is not None:
             page = Page(final, response.status, error=error)
         record(Acquisition(url, final, response.status, error, response.redirects))
@@ -285,4 +306,5 @@ def crawl_pages(session: SiteSession, *,
                        omitted_urls, pending_count, transport.attempts,
                        stop or "frontier_exhausted",
                        len(blocked - pages.keys()), len(depth_limited - pages.keys()),
-                       tuple(sorted(policy.allowed_hosts)), limits, session.scope, transport.body_bytes)
+                       tuple(sorted(policy.allowed_hosts)), limits, session.scope, transport.body_bytes,
+                       revalidated, page_cache.baseline if page_cache is not None else None)

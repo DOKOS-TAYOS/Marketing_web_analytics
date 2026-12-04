@@ -6,6 +6,7 @@ import http.client
 import io
 import json
 import math
+import re
 import socket
 import subprocess
 import sys
@@ -74,6 +75,27 @@ class Response:
     charset: str | None
     body: bytes | None
     redirects: tuple[Redirect, ...]
+    etag: str | None = None
+
+
+HopResult = tuple[int, str | None, str | None, bytes | None, str | None]
+TaggedHop = tuple[int, str | None, str | None, bytes | None, str | None, str | None]
+
+
+def strong_etag(value: object) -> bool:
+    """Only bounded ASCII strong entity tags; never accept arbitrary headers."""
+    return isinstance(value, str) and re.fullmatch(r'"[!#-~]{0,254}"', value) is not None
+
+
+def _response_etag(headers: http.client.HTTPMessage) -> str | None:
+    tags = headers.get_all("ETag", [])
+    controls = {part.strip().lower().partition("=")[0]
+                for line in headers.get_all("Cache-Control", []) for part in line.split(",")}
+    vary = {part.strip().lower() for line in headers.get_all("Vary", []) for part in line.split(",")}
+    if (len(tags) != 1 or not strong_etag(tags[0]) or controls & {"no-store", "private"}
+            or not vary <= {"host", "user-agent", "accept-encoding", "accept"}):
+        return None
+    return tags[0]
 
 
 class _LimitedReader(io.RawIOBase):
@@ -265,12 +287,16 @@ class HttpTransport:
         return min(self._last_start + self.limits.timeout_seconds, self._session_deadline)
 
     def _get_once(
-        self, url: str, media_types: frozenset[str]
-    ) -> tuple[int, str | None, str | None, bytes | None, str | None]:
+        self, url: str, media_types: frozenset[str], *,
+        capture_etag: bool = False, etag: str | None = None,
+    ) -> HopResult | TaggedHop:
         deadline = self._begin_attempt()
         started = perf_counter()
         try:
-            result = self._run_hop(url, media_types, deadline)
+            if capture_etag:
+                result = self._run_hop(url, media_types, deadline, capture_etag=True, etag=etag)
+            else:
+                result = self._run_hop(url, media_types, deadline)
         finally:
             elapsed = perf_counter() - started
             self._hop_seconds += elapsed
@@ -283,18 +309,23 @@ class HttpTransport:
         return result
 
     def _run_hop(
-        self, url: str, media_types: frozenset[str], deadline: float,
-    ) -> tuple[int, str | None, str | None, bytes | None, str | None]:
+        self, url: str, media_types: frozenset[str], deadline: float, *,
+        capture_etag: bool = False, etag: str | None = None,
+    ) -> HopResult | TaggedHop:
         """Run one authorized hop in a child that can be killed on timeout."""
         body_limit = min(self.limits.max_response_bytes, self.remaining_body_bytes)
         if body_limit < 1024:
             raise ResponseBudgetExceeded("Accepted document byte budget exhausted")
+        if etag is not None and (not capture_etag or not strong_etag(etag)):
+            raise ValueError("Invalid conditional entity tag")
         payload = json.dumps({
             "seed": self.policy.start_url, "url": url,
             "additional_hosts": self.policy.additional_hosts,
             "media_types": sorted(media_types),
             "max_response_bytes": body_limit,
             "timeout_seconds": self.limits.timeout_seconds,
+            "capture_etag": capture_etag,
+            "etag": etag,
         }).encode("utf-8")
         remaining = deadline - monotonic()
         if remaining <= 0:
@@ -318,9 +349,12 @@ class HttpTransport:
             if message == {"error": "transport"}:
                 raise TransportError("HTTP worker could not acquire response")
             result = message["result"]
-            if not isinstance(result, list) or len(result) != 5:
+            if not isinstance(result, list) or len(result) != (6 if capture_etag else 5):
                 raise TransportError("Invalid HTTP worker response")
-            status, media_type, charset, encoded, location = result
+            status, media_type, charset, encoded, location = result[:5]
+            response_tag = result[5] if capture_etag else None
+            if response_tag is not None and not strong_etag(response_tag):
+                raise TransportError("Invalid HTTP worker entity tag")
             if type(status) is not int or not 100 <= status <= 599:
                 raise TransportError("Invalid HTTP worker status")
             if any(value is not None and not isinstance(value, str)
@@ -339,7 +373,8 @@ class HttpTransport:
         if monotonic() >= deadline:
             self.check_deadline()
             raise AttemptDeadlineExceeded("HTTP attempt deadline exceeded")
-        return status, media_type, charset, body, location
+        hop = (status, media_type, charset, body, location)
+        return (*hop, response_tag) if capture_etag else hop
 
     def _communicate_worker(self, payload: bytes, deadline: float, remaining: float) -> bytes:
         command = [sys.executable, "-m", "marketing_web_analytics._http_worker"]
@@ -378,8 +413,9 @@ class HttpTransport:
                     child.communicate()
 
     def _fetch_once(
-        self, url: str, media_types: frozenset[str], deadline: float,
-    ) -> tuple[int, str | None, str | None, bytes | None, str | None]:
+        self, url: str, media_types: frozenset[str], deadline: float, *,
+        capture_etag: bool = False, etag: str | None = None,
+    ) -> HopResult | TaggedHop:
         """Perform the actual HTTP I/O inside the isolated worker."""
         parts = urlsplit(url)
         connection = http.client.HTTPConnection(
@@ -397,15 +433,17 @@ class HttpTransport:
             )
             if monotonic() >= deadline:
                 raise TransportError("HTTP connection deadline exceeded")
-            connection.request(
-                "GET", _request_target(url),
-                headers={
-                    "Host": parts.hostname or "",
-                    "User-Agent": USER_AGENT,
-                    "Accept-Encoding": "identity",
-                    "Connection": "close",
-                },
-            )
+            request_headers = {
+                "Host": parts.hostname or "",
+                "User-Agent": USER_AGENT,
+                "Accept-Encoding": "identity",
+                "Connection": "close",
+            }
+            if etag is not None:
+                if not capture_etag or not strong_etag(etag):
+                    raise TransportError("Invalid conditional entity tag")
+                request_headers["If-None-Match"] = etag
+            connection.request("GET", _request_target(url), headers=request_headers)
             response = connection.getresponse()
             if monotonic() >= deadline:
                 raise TransportError("HTTP header deadline exceeded")
@@ -418,7 +456,8 @@ class HttpTransport:
                 if (len(locations) != 1 or not locations[0].strip()
                         or any(ord(char) < 32 or ord(char) == 127 for char in locations[0])):
                     raise TransportError("Missing or ambiguous redirect Location")
-                return status, None, None, None, locations[0]
+                hop = (status, None, None, None, locations[0])
+                return (*hop, None) if capture_etag else hop
             content_types = headers.get_all("Content-Type", [])
             if len(content_types) > 1:
                 raise TransportError("Ambiguous Content-Type")
@@ -427,7 +466,8 @@ class HttpTransport:
             body = None
             if 200 <= status < 300 and status not in (204, 205, 206) and media_type in media_types:
                 body = _body(response, self.limits.max_response_bytes, deadline)
-            return status, media_type, charset, body, None
+            hop = (status, media_type, charset, body, None)
+            return (*hop, _response_etag(headers)) if capture_etag else hop
         except (OSError, http.client.HTTPException) as exc:
             raise TransportError("HTTP connection or response failed") from exc
         finally:
@@ -442,20 +482,34 @@ class HttpTransport:
         allow: Callable[[str], bool],
         media_types: frozenset[str] = _TEXT_TYPES,
         on_redirect: Callable[[Redirect], None] | None = None,
+        capture_etag: bool = False, etag: str | None = None,
     ) -> Response:
         """Fetch text resources, checking scope and caller authorization per hop."""
         url = self.policy.validate_url(url)
+        if etag is not None and (not capture_etag or not strong_etag(etag)):
+            raise ValueError("Invalid conditional entity tag")
         seen = {url}
         redirects: list[Redirect] = []
         while True:
             if not allow(url):
                 raise RequestDenied("URL denied by caller authorization")
-            status, media_type, charset, body, location = self._get_once(url, media_types)
+            if capture_etag:
+                # A validator belongs only to the exact initial URL, never a redirect.
+                sent_tag = etag if not redirects else None
+                hop = self._get_once(url, media_types, capture_etag=True, etag=sent_tag)
+                status, media_type, charset, body, location, response_tag = hop
+                if status == 304 and (sent_tag is None or response_tag != sent_tag):
+                    # An ambiguous or unsolicited 304 cannot validate cached data.
+                    hop = self._get_once(url, media_types, capture_etag=True)
+                    status, media_type, charset, body, location, response_tag = hop
+            else:
+                status, media_type, charset, body, location = self._get_once(url, media_types)
+                response_tag = None
             if status in (429, 503):
                 self.server_throttled = True
             self.check_deadline()
             if location is None:
-                return Response(url, status, media_type, charset, body, tuple(redirects))
+                return Response(url, status, media_type, charset, body, tuple(redirects), response_tag)
             target = resolve_reference(url, location)
             # Record an observed redirect before attempting or authorizing its target.
             # Invalid targets remain null; an out-of-scope target is never fetched.
