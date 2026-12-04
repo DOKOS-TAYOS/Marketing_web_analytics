@@ -6,6 +6,7 @@ import re
 import tomllib
 import unicodedata
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 MAX_CATEGORIES = 200
@@ -32,11 +33,42 @@ class Taxonomy:
     revision: str
     categories: tuple[Category, ...]
 
+    @cached_property
+    def _phrase_index(self) -> tuple[dict[tuple[str, ...], set[int]], tuple[int, ...], tuple[tuple[int, str], ...]]:
+        """Build once per taxonomy; preserve the order of the original categories."""
+        index: dict[tuple[str, ...], set[int]] = {}
+        literal: list[tuple[int, str]] = []
+        for position, category in enumerate(self.categories):
+            for alias in category.aliases:
+                words = tuple(alias.split())
+                if not words or " ".join(words) != alias:
+                    # Preserve literal semantics for unusual programmatic aliases.
+                    literal.append((position, alias))
+                else:
+                    index.setdefault(words, set()).add(position)
+        return index, tuple(sorted({len(words) for words in index})), tuple(literal)
+
     def classify(self, term: str) -> tuple[str, ...]:
         """Whole-token phrase matches, not substring matching or inferred intent."""
-        normalized = " " + normalize(term) + " "
-        return tuple(category.id for category in self.categories
-                     if any(" " + alias + " " in normalized for alias in category.aliases))
+        normalized = normalize(term)
+        words = normalized.split()
+        # Exceptionally long inputs can make enumerating token windows more
+        # expensive than scanning aliases. Preserve the bounded literal path.
+        if len(words) > 64:
+            padded = " " + normalized + " "
+            return tuple(category.id for category in self.categories
+                         if any(" " + alias + " " in padded for alias in category.aliases))
+        index, lengths, literal = self._phrase_index
+        matched: set[int] = set()
+        for start in range(len(words)):
+            for length in lengths:
+                if start + length <= len(words):
+                    matched.update(index.get(tuple(words[start:start + length]), ()))
+        if literal:
+            padded = " " + normalized + " "
+            matched.update(position for position, alias in literal
+                           if " " + alias + " " in padded)
+        return tuple(self.categories[position].id for position in sorted(matched))
 
 
 def load_taxonomy(path: Path) -> Taxonomy:

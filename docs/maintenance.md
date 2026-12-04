@@ -63,3 +63,21 @@ The reusable analyst viewer source is in `web/`, with its deterministic packager
 El modo visual de jerarquía se implementa en `web/hierarchy.js` y `web/portable.css`: agrupación exacta por host y segmentos de ruta, expansión bajo demanda (10 hijos por lote, 180 tarjetas visibles como máximo), conectores CSS padre-hijo y métricas de las URL coincidentes del grafo. Cada expansión utiliza la agrupación existente O(V+E); no ejecuta un rastreo ni dibuja aristas cruzadas. Las ayudas contextuales se inicializan en el mismo módulo. Las pruebas de Chromium verifican expansión, contracción, cambio de modo, foco, tamaño y ausencia de desbordamiento de la página. El usuario dispone de [guía de adquisición por propiedades](guia-usuario.md#10-obtener-el-máximo-disponible-de-varias-webs-autorizadas).
 
 For routine internal acquisition, `config.production.example.toml` defines the expanded profile. `cli.py` clamps its upper bounds, then uses the existing acquisition pipeline; see [limits and exit semantics](pilot.md#routine-authorized-acquisition). For large sites retain separate private snapshots and SQLite files. Distribution licensing and independent security acceptance remain separate from internal functional acceptance.
+
+
+## Targeted performance checks
+
+Run `python -m scripts.benchmark_hotpaths` from the checkout root to
+compare lexical phrase matching and retained-event correlation lookup
+against their previous implementations using synthetic data. The harness
+checks exact result equality, records median latency and traced Python
+allocation peaks for the lookup, and makes no live requests. CI reports
+the measurements without machine-specific timing thresholds. Traced Python
+allocations do not include SQLite-native allocations or process RSS.
+The lexical index is lazy and local to the immutable taxonomy; its
+revision and category order are unchanged. Correlation queries filter the
+same retained window in SQLite and fall back to the original Python
+filter on builds without JSON support. Other performance changes require
+a comparable benchmark; do not weaken crawl pacing, input validation,
+privacy checks, budget transactions or source-data safeguards to improve
+timings.

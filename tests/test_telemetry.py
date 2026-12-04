@@ -67,3 +67,42 @@ class TelemetryTests(unittest.TestCase):
             self.assertEqual({e["request_id"] for e in events}, {"request-test"})
             self.assertEqual({e["outcome"] for e in events}, {"queued", "running", "test", "completed"})
             self.assertNotIn("never in event", json.dumps(events))
+
+
+    def test_correlation_filter_window_order_and_fallback(self) -> None:
+        identifier = "a" * 32
+        other = "b" * 32
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "telemetry.sqlite"
+            telemetry = Telemetry(path, max_events=20)
+            # All four identifier fields, duplicates in one event, and nonmatches.
+            with correlation(request_id=identifier):
+                telemetry.emit("service", outcome="started")
+            with correlation(job_id=identifier):
+                telemetry.emit("job", outcome="queued")
+            telemetry.emit("ai_started", attempt_id=identifier, reservation_id=identifier)
+            telemetry.emit("ai_finished", attempt_id=other, reservation_id=identifier)
+            with correlation(request_id=other):
+                telemetry.emit("http", method="GET", route="/health", status=200)
+            expected = [e for e in telemetry.recent(20) if identifier in
+                        (e.get("request_id"), e.get("job_id"),
+                         e.get("attempt_id"), e.get("reservation_id"))]
+            self.assertEqual(len(expected), 4)
+            self.assertEqual(telemetry.recent(20, identifier=identifier), expected)
+            self.assertEqual(telemetry.recent(2, identifier=identifier), expected[:2])
+            self.assertEqual(telemetry.recent(20, identifier="c" * 32), [])
+            self.assertEqual(Telemetry(path, max_events=2).recent(2, identifier=identifier), expected[:1])
+
+            # Simulate a runtime without SQLite JSON functions.
+            class NoJSONConnection(sqlite3.Connection):
+                def execute(self, sql, parameters=(), /):
+                    if "json_extract(" in sql:
+                        raise sqlite3.OperationalError("no such function: json_extract")
+                    return super().execute(sql, parameters)
+
+            with patch.object(telemetry, "connect",
+                              side_effect=lambda: sqlite3.connect(path, factory=NoJSONConnection)):
+                self.assertEqual(telemetry.recent(2, identifier=identifier), expected[:2])
+
+            with self.assertRaises(ValueError):
+                telemetry.recent(2, identifier="invalid")
