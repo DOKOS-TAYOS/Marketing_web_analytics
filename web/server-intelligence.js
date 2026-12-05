@@ -21,14 +21,17 @@ function renderIntel(job){
  intelJob=job;const root=$("intel-result");root.replaceChildren();
  const scope=job.spec,active=serverCurrent?.id===scope.site_id&&analytics?.start===scope.start&&analytics?.end===scope.end;
  const names={queued:"Pendiente",running:"En ejecución",completed:"Completado",failed:"Error",cancelled:"Cancelado",interrupted:"Interrumpido"};
- intelStatus((names[job.state]||job.state)+" · "+scope.site_id+" · "+scope.start+" / "+scope.end+(job.error?" · "+job.error:"")+(job.cancel_requested?" · Cancelación solicitada":""));
+ intelStatus((names[job.state]||job.state)+" · "+scope.site_id+" · "+scope.start+" / "+scope.end+(job.error?" · "+job.error:"")+(job.cancel_requested?" · Cancelación solicitada":"")+(job.total>0?" · "+job.done+"/"+job.total+" ("+(100*job.done/job.total).toFixed(1)+" %)":" · Preparando datos"));
  $("intel-progress").hidden=!["queued","running"].includes(job.state);
  $("intel-progress").max=job.total||1;$("intel-progress").value=job.done;
  if(!active)root.append(text("p","El trabajo corresponde a otro ámbito; sus resultados conservan las fechas y web originales.","notice"));
  const data=job.result;
  if(data&&scope.kind==="classify"){
   root.append(text("h3","Clasificación incremental"));
-  if(data.stopped==="budget_limit")root.append(text("p","Presupuesto alcanzado: se conservan los lotes completados.","notice"));
+  const stops={budget_limit:"Presupuesto alcanzado",term_limit:"Límite de términos nuevos alcanzado",invalid_labels:"El modelo devolvió etiquetas inválidas",provider_error:"El proveedor no pudo completar la clasificación"};
+  if(data.stopped)root.append(text("p",(stops[data.stopped]||"Clasificación parcial")+": se conservan los lotes completados. Revisa los términos pendientes antes de continuar.","notice"));
+  if(data.eligible>0)root.append(text("p","Cobertura de clasificación: "+(data.reused+data.classified)+"/"+data.eligible+" ("+(100*(data.reused+data.classified)/data.eligible).toFixed(1)+" %).","muted"));
+  if(data.failed_batches)root.append(text("p",data.failed_batches+" lotes fallidos; último tamaño de lote: "+data.batch_size+".","notice"));
   if(data.budget_limit_nanos!=null)root.append(text("p","Presupuesto del trabajo: $"+(data.committed_nanos/1e9).toFixed(6)+" contabilizados o retenidos / $"+(data.budget_limit_nanos/1e9).toFixed(6),"muted"));
   appendServerTable(root,"intel-classification",["Indicador","Valor"],[["Términos elegibles",data.eligible],["Reutilizados",data.reused],["Clasificados",data.classified],["Pendientes",data.remaining],["Omitidos",data.skipped],["Llamadas",data.model_calls],["Coste API estimado",data.cost_nanos===null?"Desconocido":"$"+(data.cost_nanos/1e9).toFixed(6)]]);
   root.append(text("p","Genera un informe seleccionando el mismo proveedor para consultar las etiquetas guardadas.","muted"));
@@ -63,13 +66,18 @@ async function refreshIntelJobs(){
 async function watchIntel(id){
  const generation=++intelGeneration;clearTimeout(intelTimer);
  if(!id){intelJob=null;$("intel-result").replaceChildren();intelStatus("");syncIntelligence();return;}
+ let failures=0;
  async function poll(){
+  if(generation!==intelGeneration)return;
   try{
    const job=await serverJSON("/api/v1/jobs/"+encodeURIComponent(id));
-   if(generation!==intelGeneration)return;renderIntel(job);
+   if(generation!==intelGeneration)return;failures=0;renderIntel(job);
    if(["queued","running"].includes(job.state))intelTimer=setTimeout(poll,1200);
    else {await refreshIntelJobs();await updateChatBudget();}
-  }catch(e){if(generation===intelGeneration)intelStatus(serverError(e));}
+  }catch(e){if(generation===intelGeneration){
+   failures++;intelStatus(serverError(e)+" · No se pudo consultar el progreso; el trabajo puede seguir activo.");
+   if(failures<=5)intelTimer=setTimeout(poll,Math.min(15000,1200*2**failures));
+  }}
  }
  await poll();
 }

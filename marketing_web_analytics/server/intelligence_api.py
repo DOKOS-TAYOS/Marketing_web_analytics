@@ -25,14 +25,14 @@ class JobRequest(BaseModel):
     provider: Literal["openai", "llama_cpp"] | None = None
     allow_cloud: bool = False
     clusters: bool = False
-    max_new: int = 120
+    max_new: int = 1200
     max_cost_nanos: int | None = None
 
     @model_validator(mode="after")
     def check(self) -> Self:
         days = (self.end - self.start).days + 1
         if (not 1 <= days <= 250 or self.start.toordinal() <= days
-                or not 1 <= len(self.site_id) <= 64 or not 1 <= self.max_new <= 1200):
+                or not 1 <= len(self.site_id) <= 64 or not 1 <= self.max_new <= 10000):
             raise ValueError("Invalid analysis scope")
         if self.kind == "classify" and (self.provider is None or self.clusters):
             raise ValueError("Classification requires a provider; no clustering")

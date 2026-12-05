@@ -42,6 +42,43 @@ class SemanticTests(unittest.TestCase):
                 self.assertEqual(third["model_calls"], 0)
                 self.assertEqual(third["reused"], 2)
 
+    def test_adaptive_batches_and_cumulative_progress(self) -> None:
+        from marketing_web_analytics.ai.pipeline import InferenceEngine
+        from marketing_web_analytics.ai.providers import ProviderError, StructuredProvider, Usage
+        from marketing_web_analytics.intelligence.semantic import LabelStore, LabelBatch, LabelItem, classify_terms
+        from marketing_web_analytics.intelligence.taxonomy import Taxonomy, Category
+
+        with TemporaryDirectory() as directory:
+            taxonomy = Taxonomy("v1", "hash", (Category("ai", "technology", "AI", ("ai",)),))
+            provider = StructuredProvider("llama_cpp", "http://127.0.0.1:8080/v1", "")
+            engine = InferenceEngine(provider, "model", "revision")
+            store = LabelStore(Path(directory) / "labels.sqlite")
+            terms = [f"AI term {i}" for i in range(15)]
+            progress = []
+            def generate(model: str, request: object) -> tuple:
+                batch = request.data["terms"]
+                if len(batch) > 6:
+                    raise ProviderError("truncated", code="incomplete")
+                return LabelBatch(items=[LabelItem(index=item["index"], labels=["ai"])
+                                         for item in batch]), Usage(10, 5)
+            with patch.object(StructuredProvider, "generate", side_effect=generate):
+                first = classify_terms("demo", terms, taxonomy, engine, store, max_new=12,
+                                       checkpoint=lambda done, total: progress.append((done, total)))
+                self.assertEqual(first["classified"], 12)
+                self.assertEqual(first["remaining"], 3)
+                self.assertEqual(first["stopped"], "term_limit")
+                self.assertEqual(first["failed_batches"], 1)
+                self.assertEqual(first["batch_size"], 6)
+                self.assertEqual(progress[-1], (12, 15))
+                progress.clear()
+                second = classify_terms("demo", terms, taxonomy, engine, store,
+                                        checkpoint=lambda done, total: progress.append((done, total)))
+                self.assertEqual(second["reused"], 12)
+                self.assertEqual(second["classified"], 3)
+                self.assertEqual(progress[0], (12, 15))
+                self.assertEqual(progress[-1], (15, 15))
+                self.assertIsNone(second["stopped"])
+
     def test_document_search_only_registered_and_no_document_transfer(self):
         from datetime import date
         from marketing_web_analytics.ai.chat import ChatPlan, ChatRequest, answer

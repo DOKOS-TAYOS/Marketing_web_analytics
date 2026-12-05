@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel
 
+from .config import MAX_OUTPUT_TOKENS, REASONING_EFFORTS
 from .local_server import LocalServerError, ManagedLlama
 
 MAX_REQUEST_BYTES = 512 * 1024
@@ -91,6 +92,7 @@ class StructuredProvider:
     ca_file: Path | None = None
     deadline: float | None = None
     managed: ManagedLlama | None = field(default=None, repr=False, compare=False)
+    reasoning_effort: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "base_url", _endpoint(self.kind, self.base_url))
@@ -100,8 +102,12 @@ class StructuredProvider:
             ssl.create_default_context(cafile=str(self.ca_file))
         if self.kind == "openai" and not self.api_key:
             raise ValueError("OpenAI key required")
-        if type(self.max_output_tokens) is not int or not 1 <= self.max_output_tokens <= 8192:
+        if type(self.max_output_tokens) is not int or not 1 <= self.max_output_tokens <= MAX_OUTPUT_TOKENS:
             raise ValueError("Invalid output token limit")
+        if self.reasoning_effort is not None and (
+                self.kind != "openai" or not isinstance(self.reasoning_effort, str)
+                or self.reasoning_effort not in REASONING_EFFORTS):
+            raise ValueError("Invalid provider reasoning effort")
         if not 1 <= self.timeout_seconds <= 600:
             raise ValueError("Invalid provider timeout")
 
@@ -115,6 +121,8 @@ class StructuredProvider:
                     "input": data, "max_output_tokens": self.max_output_tokens,
                     "text": {"format": {"type": "json_schema", "name": request.name,
                                        "strict": True, "schema": schema}}}
+            if self.reasoning_effort is not None:
+                body["reasoning"] = {"effort": self.reasoning_effort}
         else:
             route = "/chat/completions"
             body = {"model": model, "messages": [

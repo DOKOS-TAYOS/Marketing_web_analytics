@@ -54,6 +54,34 @@ class RuntimeTests(unittest.TestCase):
         return ChatPlan(operation=operation, group=group, sort="impressions",
                         page=None, query=query, limit=10)
 
+    def test_agent_settings_and_reasoning_payload(self) -> None:
+        import json
+        from marketing_web_analytics.ai.config import load_ai_config
+        from marketing_web_analytics.ai.providers import StructuredRequest
+        from marketing_web_analytics.ai.chat import ChatPlan
+        from marketing_web_analytics.ai.runtime import build_engines
+        config = {"state_directory": ".", "monthly_budget_nanos": 10_000_000,
+                  "per_call_budget_nanos": 1_000_000, "cache": False,
+                  "agent_budget_nanos": 5_000_000, "agent_max_calls": 16,
+                  "agent_timeout_seconds": 400,
+                  "openai": {"model": "synthetic", "revision": "v1", "max_output_tokens": 16384,
+                             "timeout_seconds": 120, "input_rate": 1, "output_rate": 1,
+                             "reasoning_effort": "low"}}
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "synthetic"}):
+            ai = load_ai_config(config, Path(self.temp.name))
+            engine = build_engines(ai)["openai"]
+            self.assertEqual((engine.agent_budget_nanos, engine.agent_max_calls,
+                              engine.agent_timeout_seconds), (5_000_000, 16, 400))
+            _, encoded = engine.provider.encode(engine.model, StructuredRequest("test", {}, ChatPlan, "chat_plan"))
+            self.assertEqual(json.loads(encoded)["reasoning"], {"effort": "low"})
+            for invalid in ({"agent_budget_nanos": 10_000_001}, {"agent_max_calls": 25},
+                            {"agent_timeout_seconds": 601}):
+                with self.assertRaises(ValueError):
+                    load_ai_config({**config, **invalid}, Path(self.temp.name))
+            with self.assertRaises(ValueError):
+                load_ai_config({**config, "openai": {**config["openai"], "reasoning_effort": "invalid"}},
+                               Path(self.temp.name))
+
     def test_api_comparison_and_exact_cache(self):
         from fastapi.testclient import TestClient
         from marketing_web_analytics.ai.providers import Usage

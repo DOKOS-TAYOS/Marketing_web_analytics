@@ -57,6 +57,9 @@ class InferenceEngine:
     monthly_limit: int = 0
     per_call_limit: int = 0
     telemetry: Telemetry | None = None
+    agent_budget_nanos: int | None = None
+    agent_max_calls: int = 12
+    agent_timeout_seconds: int = 300
 
     def run(self, request: StructuredRequest, *, scope: str,
             cloud_allowed: bool = False,

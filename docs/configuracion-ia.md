@@ -96,12 +96,16 @@ Se valida TLS y el nombre del servidor; no existe un modo de ignorar
 errores de certificado. No incluyas claves privadas en ca_file. La
 configuración personalizada no se aplica a OpenAI.
 
-El modo avanzado del chatbot utiliza el mismo proveedor estructurado y las mismas reservas, pero aplica además el límite acumulado de una respuesta, no usa la caché de planes y solicita autorización explícita de transferencia de resultados si se elige OpenAI. Véase [manual](manual-chatbot.md#análisis-avanzado). No se necesitan nuevas dependencias para las gráficas SVG ni el subconjunto MathML.
+El modo avanzado del chatbot utiliza el mismo proveedor estructurado y las mismas reservas, pero aplica además el límite acumulado de una respuesta, no usa la caché de planes y solicita autorización explícita de transferencia de resultados si se elige OpenAI.
+
+En `[ai]`, `agent_budget_nanos` permite separar el presupuesto acumulado de una respuesta avanzada del presupuesto por llamada. Si se omite, conserva el límite anterior (`per_call_budget_nanos`); no incrementa el gasto sin configuración explícita. Debe estar entre cero y el límite mensual. `agent_max_calls` (2–24, por defecto 12) y `agent_timeout_seconds` (30–600, por defecto 300) regulan la profundidad y el plazo cooperativo del agente.
+
+En `[ai.openai]`, `reasoning_effort` es opcional; usa un valor admitido por el modelo de tu cuenta (por ejemplo, `low` para operaciones estructuradas o `medium` para preguntas más difíciles). `max_output_tokens` admite hasta 32768 y en modelos de razonamiento incluye los tokens internos, no solo el JSON visible. Los ejemplos suben a 8192; los archivos privados existentes no se modifican. Ajusta también el presupuesto por llamada y el timeout, porque reservar más tokens requiere mayor presupuesto. Comprueba el modelo, tarifas y esfuerzos admitidos en https://developers.openai.com/api/docs/guides/reasoning. No se cambia automáticamente de modelo ni de proveedor. Véase [manual](manual-chatbot.md#análisis-avanzado). No se necesitan nuevas dependencias para las gráficas SVG ni el subconjunto MathML.
 
 ## Perfil para modelos locales pequeños
 
 El prompt del plan básico es `chat-plan-v4` y el del agente avanzado
-`agent-v2`. Ambos incluyen ejemplos JSON específicos para llama.cpp.
+`agent-v3`. Ambos incluyen ejemplos JSON específicos para llama.cpp.
 El adaptador solicita temperatura 0 para las salidas estructuradas locales;
 la reproducibilidad exacta no está garantizada por el runtime. Para un GGUF
 pequeño, empieza con modo básico y comprueba la evaluación avanzada antes
@@ -109,11 +113,11 @@ de habilitarlo en uso habitual. Ajusta la ventana de contexto del servidor
 para que quepan el esquema, instrucciones, historial y resultados, y
 `max_output_tokens` para el tamaño real de salida. No hay un número de
 tokens equivalente garantizado al límite de bytes.
-Las reparaciones locales por formato, truncación o cierre inválido consumen
-el mismo máximo total de siete llamadas, con hasta dos reintentos de
-reparación; nunca cambian de proveedor ni reintentan transporte o rechazo.
-No se añaden reintentos de formato para OpenAI.
-El plazo temporal de 120 segundos es cooperativo: limita la admisión,
+Las reparaciones por formato, truncación o cierre inválido de ambos proveedores consumen
+el mismo máximo total configurado, con hasta dos reintentos de reparación;
+nunca cambian de proveedor ni reintentan transporte o rechazo. Cada intento
+cloud se reserva y contabiliza individualmente, incluso si falla.
+El plazo temporal configurado es cooperativo: limita la admisión,
 la materialización y ejecución SQL y el timeout de inferencia restante;
 se comprueba durante lectura HTTP y tras las herramientas. No es una
 cancelación estricta de operaciones síncronas ni un límite de tiempo

@@ -6,11 +6,12 @@
  <button id="intel-report" class="primary" disabled>Generar informe sin llamadas IA</button>
  </div>
  <div class="analysis-controls">
- <label>Máximo de términos nuevos<input id="intel-max-new" type="number" min="1" max="1200" value="120"></label>
+ <label>Máximo de términos nuevos<input id="intel-max-new" type="number" min="1" max="10000" value="1200"></label>
  <label id="intel-cloud-label" hidden><span>Transferencia a OpenAI</span><span><input id="intel-cloud" type="checkbox"> Autorizo términos y gasto</span></label>
  <label id="intel-budget-label" hidden>Presupuesto máximo estimado (USD)<input id="intel-budget" type="number" min="0" max="1000000" step="0.01" value="0.10"></label>
  <button id="intel-classify" disabled>Clasificar términos con IA</button>
  </div>
+ <p class="muted">La clasificación reutiliza etiquetas anteriores. El límite de términos nuevos y el presupuesto pueden dejar trabajo pendiente; puedes continuar con otro trabajo sin repetir los lotes guardados.</p>
  <p class="notice">Las categorías pueden solaparse. Las señales reflejan visibilidad orgánica, no demanda total. Selecciona hasta 250 días; se compara con el periodo anterior de igual duración.</p>
  <div class="analysis-controls"><label>Trabajos recientes<select id="intel-jobs"><option value="">Selecciona un trabajo</option></select></label><button id="intel-refresh">Actualizar</button><button id="intel-cancel" disabled>Cancelar trabajo</button><button id="intel-download" disabled>Exportar JSON</button></div>
  <p id="intel-status" role="status" aria-live="polite"></p><progress id="intel-progress" hidden max="1" value="0"></progress>

@@ -9,6 +9,9 @@ from typing import Literal
 
 from .usage import MAX_NANOS, Rates
 
+REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"})
+MAX_OUTPUT_TOKENS = 32768
+
 
 @dataclass(frozen=True)
 class LocalLaunch:
@@ -36,6 +39,7 @@ class Profile:
     rates: Rates | None = None
     ca_file: Path | None = None
     launch: LocalLaunch | None = None
+    reasoning_effort: str | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,9 @@ class AIConfig:
     monthly_limit: int
     per_call_limit: int
     cache: bool
+    agent_budget_nanos: int | None = None
+    agent_max_calls: int = 12
+    agent_timeout_seconds: int = 300
 
 
 def _integer(value: object, minimum: int, maximum: int) -> int:
@@ -106,7 +113,8 @@ def load_ai_config(value: object, config_directory: Path) -> AIConfig:
     if not isinstance(value, dict):
         raise ValueError("Invalid ai table")
     required = {"state_directory", "monthly_budget_nanos", "per_call_budget_nanos", "cache"}
-    allowed = required | {"openai", "llama_cpp"}
+    allowed = required | {"openai", "llama_cpp", "agent_budget_nanos",
+                          "agent_max_calls", "agent_timeout_seconds"}
     if not required <= set(value) <= allowed or type(value["cache"]) is not bool:
         raise ValueError("Invalid AI configuration keys")
     root_value = value["state_directory"]
@@ -117,24 +125,33 @@ def load_ai_config(value: object, config_directory: Path) -> AIConfig:
         raise ValueError("AI state directory must already exist and be private")
     monthly = _integer(value["monthly_budget_nanos"], 0, MAX_NANOS)
     per_call = _integer(value["per_call_budget_nanos"], 0, monthly)
+    agent_budget = (_integer(value["agent_budget_nanos"], 0, monthly)
+                    if "agent_budget_nanos" in value else None)
+    agent_calls = _integer(value.get("agent_max_calls", 12), 2, 24)
+    agent_timeout = _integer(value.get("agent_timeout_seconds", 300), 30, 600)
     profiles = []
     common = {"model", "revision", "max_output_tokens", "timeout_seconds"}
     for kind in ("openai", "llama_cpp"):
         if kind not in value:
             continue
         entry = value[kind]
-        extra = ({"input_rate", "output_rate", "cached_input_rate"} if kind == "openai"
+        extra = ({"input_rate", "output_rate", "cached_input_rate", "reasoning_effort"} if kind == "openai"
                  else {"base_url", "ca_file", "launch"})
         needed = common | ({"input_rate", "output_rate"} if kind == "openai" else {"base_url"})
         if not isinstance(entry, dict) or not needed <= set(entry) <= common | extra:
             raise ValueError("Invalid AI profile keys")
         model, revision = _string(entry["model"]), _string(entry["revision"])
-        output = _integer(entry["max_output_tokens"], 1, 8192)
+        output = _integer(entry["max_output_tokens"], 1, MAX_OUTPUT_TOKENS)
         timeout = _integer(entry["timeout_seconds"], 1, 600)
         rates = None
         ca_file = None
         launch = None
+        effort = None
         if kind == "openai":
+            if "reasoning_effort" in entry:
+                effort = entry["reasoning_effort"]
+                if not isinstance(effort, str) or effort not in REASONING_EFFORTS:
+                    raise ValueError("Invalid OpenAI reasoning effort")
             key = os.environ.get("OPENAI_API_KEY", "")
             if not key:
                 raise ValueError("OPENAI_API_KEY required for configured OpenAI profile")
@@ -155,8 +172,9 @@ def load_ai_config(value: object, config_directory: Path) -> AIConfig:
             if "launch" in entry:
                 launch = _local_launch(entry["launch"], endpoint, model, key)
         profiles.append(Profile(kind, model, revision, endpoint, key, output, timeout, rates,
-                                ca_file, launch))
-    return AIConfig(root, tuple(profiles), monthly, per_call, value["cache"])
+                                ca_file, launch, effort))
+    return AIConfig(root, tuple(profiles), monthly, per_call, value["cache"],
+                    agent_budget, agent_calls, agent_timeout)
 
 
 def private_database(root: Path, name: str) -> Path:
