@@ -51,6 +51,18 @@ class SnapshotTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_snapshot(graph)
 
+    def test_shortest_depths_with_cycles_and_alternative_paths(self) -> None:
+        a, b, target, orphan = (ROOT + name for name in ("a", "b", "target", "orphan"))
+        graph = build_graph(ROOT, "paths", [Page(url, 200) for url in (ROOT, a, b, target, orphan)],
+                            [(ROOT, a), (a, b), (b, target), (ROOT, target),
+                             (target, ROOT), (orphan, b)])
+        self.assertEqual(validate_snapshot(graph), graph)
+        depths = {node["url"]: node["depth"] for node in graph["nodes"]}
+        self.assertEqual(depths, {ROOT: 0, a: 1, b: 2, target: 1, orphan: None})
+        next(node for node in graph["nodes"] if node["url"] == target)["depth"] = 3
+        with self.assertRaisesRegex(ValueError, "Graph depth does not match"):
+            validate_snapshot(graph)
+
     def test_json_limits_and_duplicate_keys(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "graph.json"
@@ -58,6 +70,9 @@ class SnapshotTests(unittest.TestCase):
                 path.write_text(content, encoding="utf-8")
                 with self.assertRaises(ValueError):
                     load_snapshot(path)
+            path.write_bytes(b"\xff")
+            with self.assertRaisesRegex(ValueError, "Invalid snapshot encoding or nesting"):
+                load_snapshot(path)
             path.write_bytes(b"x" * 100)
             with patch("marketing_web_analytics.snapshot.MAX_SNAPSHOT_BYTES", 10):
                 with self.assertRaises(ValueError):

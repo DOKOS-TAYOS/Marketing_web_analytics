@@ -4,9 +4,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from marketing_web_analytics.cli import main
-from marketing_web_analytics.crawlseo import UPSTREAM_COMMIT, import_bundle
+from marketing_web_analytics.crawlseo import UPSTREAM_COMMIT, import_bundle, import_file
 from marketing_web_analytics.snapshot import load_snapshot
 
 
@@ -87,6 +88,27 @@ class CrawlSEOTests(unittest.TestCase):
         graph = import_bundle(data)
         self.assertTrue(graph["crawl"]["upstream_link_cap_reached"])
         self.assertEqual(graph["edges"][0]["count"], 10000)
+
+    def test_strict_json_input_preserves_destination(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "export.json", root / "graph.json"
+            output.write_bytes(b"previous")
+            cases = (
+                (b'{"x":1,"x":2}', "Duplicate JSON member"),
+                (b'{"x":NaN}', "Non-finite JSON number"),
+                (b"\xff", "Invalid CrawlSEO export encoding or nesting"),
+            )
+            for content, message in cases:
+                source.write_bytes(content)
+                with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                    import_file(source, output)
+                self.assertEqual(output.read_bytes(), b"previous")
+            source.write_bytes(b"{}")
+            with patch("marketing_web_analytics.crawlseo.MAX_BUNDLE_BYTES", 1):
+                with self.assertRaisesRegex(ValueError, "CrawlSEO export exceeds byte limit"):
+                    import_file(source, output)
+            self.assertEqual(output.read_bytes(), b"previous")
 
     def test_cli_atomic_import_and_render(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

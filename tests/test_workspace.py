@@ -9,12 +9,11 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch, Mock
 
-from marketing_web_analytics.cli import main, run_crawl
-from marketing_web_analytics.config import Config, CrawlLimits
+from marketing_web_analytics.cli import main
+from marketing_web_analytics.config import Config
 from marketing_web_analytics.crawl import CrawlResult
 from marketing_web_analytics.discovery import SitemapDiscovery
 from marketing_web_analytics.graph import Page
-from marketing_web_analytics.scope import Scope
 from marketing_web_analytics.snapshot import load_snapshot
 from marketing_web_analytics.server.settings import load_settings
 from marketing_web_analytics.workspace import load_workspace, load_secrets

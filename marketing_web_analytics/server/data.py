@@ -138,9 +138,9 @@ def viewer_dates(dataset: Dataset) -> dict:
         start, end = connection.execute(
             "SELECT MIN(day), MAX(day) FROM collection WHERE property=?", (prop,)
         ).fetchone()
-    if start is not None:
-        if date.fromisoformat(start).isoformat() != start or date.fromisoformat(end).isoformat() != end:
-            raise ValueError("Invalid stored dates")
+    if start is not None and (date.fromisoformat(start).isoformat() != start
+                              or date.fromisoformat(end).isoformat() != end):
+        raise ValueError("Invalid stored dates")
     return {"property": prop, "start": start, "end": end}
 
 
