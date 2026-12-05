@@ -6,7 +6,7 @@ from setuptools.command.build_py import build_py
 
 WEB_FILES = (
     "portable.html", "portable.css", "portable.js", "analyst.js", "office.js",
-    "hierarchy.js", "chat.js", "server.js", "server.css", "server-chat.html",
+    "hierarchy.js", "chat.js", "links.js", "server.js", "server.css", "server-chat.html",
     "server-intelligence.html", "server-intelligence.js",
 )
 

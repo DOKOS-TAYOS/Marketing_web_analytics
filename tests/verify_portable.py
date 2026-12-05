@@ -78,6 +78,41 @@ def main() -> None:
         root = Path(directory)
         create_demo(root / "demo")
         create_history(root / "history.sqlite")
+        (root / "backlinks.csv").write_text(
+            'URL,Last crawled\nhttps://external.example/reference,2026-12-01\n'
+            '"https://other.example/path?q=a,b",2026-11-30\n'
+            'https://example.com/products,2026-11-29\n', encoding="utf-8")
+        (root / "backlinks-detailed.csv").write_text(
+            'Página con enlaces,URL de destino (si es diferente)\n'
+            'https://external.example/news,https://example.com/gone\n', encoding="utf-8")
+        seed = "https://example.com/"
+        history_graph = build_graph(seed, "historical-fixture",
+            [Page(seed, 200), Page(seed + "old", 301), Page(seed + "new", 200),
+             Page(seed + "gone", 410), Page(seed + "orphan", 200)],
+            [(seed, seed + "gone")], discovered=[seed + "pending"])
+        for node in history_graph["nodes"]:
+            if node["url"] == seed + "orphan":
+                node["discovery_sources"] = ["collected"]
+        history_graph["crawl"] = {"acquisitions": [{"requested": seed + "old",
+            "final": seed + "new", "status": 200, "redirects": [
+                {"source": seed + "old", "target": seed + "new", "status": 301}]}]}
+        write_snapshot(root / "history-graph.json", history_graph)
+        candidates = [
+            {"source": "search_console", "url": seed + "old", "normalized_url": seed + "old",
+             "state": "redirect", "http_status": 301, "redirect_target": seed + "new",
+             "final_url": seed + "new", "in_navigation": False, "in_expanded": True,
+             "observed": True, "historical_clicks": 42, "historical_impressions": 100,
+             "last_impression": "2026-12-01", "last_click": "2026-11-30"},
+            {"source": "search_console", "url": seed + "pending", "normalized_url": seed + "pending",
+             "state": "not_attempted", "in_navigation": False, "in_expanded": True,
+             "observed": False, "historical_clicks": 0, "historical_impressions": 5},
+            {"source": "search_console", "url": "http://example.com/legacy",
+             "normalized_url": "http://example.com/legacy", "state": "outside_scope_or_network_policy",
+             "in_navigation": False, "in_expanded": False, "observed": False},
+        ]
+        write_snapshot(root / "reconciliation.json", {"schema_version": 1,
+            "crawl_id": "historical-fixture", "site": seed, "candidate_count": len(candidates),
+            "candidates": candidates})
         replacement = root / "replacement.json"
         write_snapshot(replacement, build_graph("https://example.com/", "second",
             [Page("https://example.com/", 200, title="Replacement"), Page("https://example.com/new", 200)],

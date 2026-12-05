@@ -1,6 +1,7 @@
 """Bounded read-only operations over existing graph and Search Console data."""
 
 import math
+import re
 import sqlite3
 from contextlib import AbstractContextManager
 from datetime import date
@@ -9,7 +10,7 @@ from typing import Literal
 from .._sqlite import read_analytics
 from ..analytics import summarize_pages
 from ..gsc import parse_row
-from ..snapshot import load_snapshot
+from ..snapshot import _read_bounded_json, load_snapshot
 from .settings import Dataset
 
 Group = Literal["page", "query", "day", "total"]
@@ -25,6 +26,40 @@ _SORT = {
 
 def graph_data(dataset: Dataset) -> dict:
     return load_snapshot(dataset.graph)
+
+
+def reconciliation_data(dataset: Dataset) -> dict | None:
+    """Read only the companion of the current configured graph, never a client path."""
+    graph = graph_data(dataset)
+    metadata = graph.get("crawl", {}).get("supplemental")
+    if metadata is None:
+        return None
+    if not isinstance(metadata, dict):
+        raise ValueError("Invalid reconciliation metadata")
+    name = metadata.get("reconciliation")
+    if (not isinstance(name, str)
+            or not re.fullmatch(r"reconciliation-\d{8}T\d{6}\.\d{6}Z-[a-f0-9]{32}\.json", name)
+            or not name.endswith("-" + graph["crawl_id"] + ".json")):
+        raise ValueError("Invalid reconciliation companion name")
+    path = dataset.graph.parent / name
+    if path.is_symlink() or path.resolve().parent != dataset.graph.parent.resolve():
+        raise ValueError("Invalid reconciliation companion path")
+    if not path.exists():
+        return None
+    if not path.is_file():
+        raise ValueError("Invalid reconciliation companion")
+    report = _read_bounded_json(
+        path, max_bytes=128 * 1024**2,
+        limit_error="Reconciliation companion exceeds size limit",
+        encoding_error="Invalid reconciliation companion encoding",
+    )
+    if (not isinstance(report, dict) or report.get("schema_version") != 1
+            or report.get("crawl_id") != graph["crawl_id"] or report.get("site") != graph["site"]
+            or not isinstance(report.get("candidates"), list)
+            or len(report["candidates"]) > 100_000
+            or report.get("candidate_count") != len(report["candidates"])):
+        raise ValueError("Reconciliation companion does not match the current graph")
+    return report
 
 
 def _analytics_source(dataset: Dataset) -> tuple[str, str]:

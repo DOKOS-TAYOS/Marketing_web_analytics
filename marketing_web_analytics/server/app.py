@@ -17,7 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .data import aggregate, graph_data, viewer_data, viewer_dates, viewer_records
+from .data import aggregate, graph_data, reconciliation_data, viewer_data, viewer_dates, viewer_records
 from .web_ui import web_router
 from .settings import Dataset, Settings, load_settings
 from .observability import Observability, process_resources
@@ -167,6 +167,10 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/api/v1/sites/{site_id}/graph", dependencies=[Depends(authenticate)])
     def graph(site_id: str) -> dict:
         return graph_data(dataset(site_id))
+
+    @app.get("/api/v1/sites/{site_id}/reconciliation", dependencies=[Depends(authenticate)])
+    def reconciliation(site_id: str) -> dict | None:
+        return reconciliation_data(dataset(site_id))
 
     @app.get("/api/v1/sites/{site_id}/viewer-data", dependencies=[Depends(authenticate)])
     def viewer(site_id: str, start: date, end: date) -> dict:

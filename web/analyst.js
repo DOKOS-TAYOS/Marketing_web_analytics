@@ -28,7 +28,7 @@ function table(target,headers,rows,empty="No hay resultados para esta selección
  const root=$(target);root.replaceChildren();if(!rows.length){root.append(text("p",empty,"empty"));return;}
  const t=text("table",null,"data-table"),head=text("thead"),tr=text("tr");
  // Fixed CSS pixel widths per column role; row height remains content-driven.
- const widths={"URL":390,"Consulta":250,"Longitud":76,"Serie":320,"Fecha":106,"Cobertura":145,"Indicio":175,"Evidencia":320,"Grupo o página":320,"URL con impr.":100,"HTTP":60,"Prof.":55,"Entrantes":85,"Salientes":85,"Clics":72,"Impr.":88,"CTR":68,"Posición":78,"Observadas":90,"Errores":74,"Enlaces internos":115};
+ const widths={"URL":390,"Consulta":250,"Longitud":76,"Serie":320,"Fecha":106,"Cobertura":145,"Indicio":175,"Evidencia":320,"Grupo o página":320,"URL con impr.":100,"HTTP":60,"Prof.":55,"Entrantes":85,"Salientes":85,"Clics":72,"Impr.":88,"CTR":68,"Posición":78,"Observadas":90,"Errores":74,"Enlaces internos":115,"Página externa":320,"Destino":320,"Otra URL (Google)":260,"URL histórica":320,"Destino observado":320,"Canónica":270,"Procedencia":155,"Estado":180,"Última impresión":135,"Último clic":130,"Clics hist.":95,"Impr. hist.":95,"Host externo":180};
  const lengthIndex=headers.indexOf("Longitud");
  const columns=text("colgroup"),sizes=headers.map(h=>target==="hierarchy-table"&&h==="URL"?96:widths[h]??112);
  const minimum=sizes.reduce((a,b)=>a+b,0);
@@ -60,7 +60,7 @@ function showAnalysis(name){
  if(!graph)return;if(name==="hierarchy"){name="explore";setViewerMode("list");}analystView=name;const visual=name==="explore"||name==="routes";if(name==="routes")$("route-viewer-slot").append($("workspace"));else workspaceAnchor.after($("workspace"));$("workspace").hidden=!visual;$("analysis").hidden=name==="explore";
  for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===name));
  const scopePicker=$("top-page-scope"),scopeTarget=name==="reports"?$("analysis-reports").querySelector(".report-secondary"):$("analysis-"+name)?.querySelector(".analysis-controls");if(["terms","history","reports"].includes(name)&&scopeTarget){scopeTarget.prepend(scopePicker);scopePicker.hidden=false;}else scopePicker.hidden=true;$("page-suggestions").hidden=true;
- for(const key of ["pages","terms","history","routes","audit","reports","chat"])$("analysis-"+key).hidden=key!==name;
+ for(const key of ["pages","terms","history","routes","audit","backlinks","url-history","reports","chat"])$("analysis-"+key).hidden=key!==name;
  if(visual){refresh({layout:false});setViewerMode(viewerMode);}if(name!=="explore"){hideHover();renderAnalysis();}if(typeof syncChat==="function")syncChat();
 }
 function clearRouteMap(){routeMap=null;$("exit-route-map").hidden=true;}
@@ -316,7 +316,7 @@ function renderAnalysis(){
  if(typeof syncChat==="function")syncChat();
  if(breakdownAnalytics!==analystData){breakdownAnalytics=analystData;if(breakdownPages.size)resetBreakdownTerms();}
  refreshAnalysisOptions();renderScopeChips();
- if(analystView==="hierarchy")renderHierarchy();else if(analystView==="pages")renderPages();else if(analystView==="terms")renderTerms();else if(analystView==="history")renderHistory();else if(analystView==="audit")renderAudit();else if(analystView==="reports")renderReports();
+ if(analystView==="hierarchy")renderHierarchy();else if(analystView==="pages")renderPages();else if(analystView==="terms")renderTerms();else if(analystView==="history")renderHistory();else if(analystView==="audit")renderAudit();else if(analystView==="reports")renderReports();else if(analystView==="backlinks")renderBacklinks();else if(analystView==="url-history")renderUrlHistory();
  for(const id of ["terms-export","history-export","report-terms","report-history","terms-xlsx","history-xlsx","report-terms-xlsx","report-history-xlsx"])$(id).disabled=!analytics;
 }
 function csvCell(value){let s=value==null?"":String(value);if(typeof value==="string"&&(/^[\s\uFEFF]*[=+\-@＝＋－＠]/u.test(s)||/^[\t\r\n]/.test(s)))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}

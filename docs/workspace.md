@@ -238,3 +238,13 @@ ni que las URL no redescubiertas hayan desaparecido. El rastreo diario normal
 sigue revalidando todas las representaciones que usa. Los presupuestos de
 peticiones y bytes corresponden al nuevo intento, y el límite de páginas
 incluye las observaciones retenidas. El snapshot anterior no se modifica.
+
+## Enlaces externos e histórico en el visor
+
+Las pestañas **Enlaces externos** e **Histórico URL** están disponibles tanto
+en la interfaz del servidor como en el HTML portátil. Los CSV de enlaces se
+seleccionan localmente en el navegador; no se almacenan en el servidor ni
+amplían el ámbito del crawler. El servidor lee automáticamente el informe de
+reconciliación asociado al grafo publicado cuando existe. El HTML portátil
+permite cargarlo manualmente. El ID de rastreo y el sitio deben coincidir.
+Consulta [la guía del visor](portable-viewer.md#enlaces-externos-e-histórico-de-url).

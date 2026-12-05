@@ -92,3 +92,35 @@ El mapa inicia con una distribución determinista según la jerarquía de URL de
 ## Chatbot local
 
 La pestaña Chatbot comparte el diseño conversacional del servidor. En el HTML autónomo funciona exclusivamente con reglas locales sobre el grafo y SQLite cargados; no invoca modelos ni conecta a Internet. Incluye rankings, series diarias, gráficas, totales y resumen estructural mediante preguntas frecuentes. En el servidor, «Usar página seleccionada» inserta su URL en la pregunta para revisarla antes de enviar. El análisis avanzado y la autorización de Cloud están seleccionados por defecto y se pueden desmarcar. Las preguntas, planes y respuestas se conservan en el navegador por ámbito (hasta diez mensajes, ocho ámbitos y 900 kB); puedes desactivar o borrar la persistencia desde Opciones. Para interpretación de lenguaje natural mediante modelos locales o OpenAI, instala el servidor según [puesta en marcha](puesta-en-marcha.md) y consulta el [manual](manual-chatbot.md).
+
+## Enlaces externos e histórico de URL
+
+En **Enlaces externos**, pulsa **Cargar CSV de enlaces** y selecciona el CSV
+extraído del informe Enlaces de Search Console (Enlaces más recientes o Más
+enlaces de ejemplo). Se admiten exportaciones de páginas con enlaces en español
+e inglés, separadas por coma, punto y coma o tabulador, con hasta 100.000 filas
+y 32 MiB. Se muestran las páginas externas, sus hosts, las fechas que aporte
+Google y los destinos explícitos del archivo. Si el CSV se exportó para una
+página concreta, indica esa URL en el campo opcional antes de cargarlo. No
+apliques ese campo a una exportación general. Si Google no proporciona destino,
+se muestra como desconocido; una URL alternativa indicada por Google no prueba
+que exista una redirección. Los destinos conocidos se cruzan con el grafo
+cargado para consultar su estado y localizarlos en el mapa. No se rastrean las
+páginas externas ni se modifican los enlaces o las métricas estructurales.
+
+En **Histórico URL** se ven redirecciones, HTTP 404/410, errores, URL sin
+comprobación, canónicas diferentes y hallazgos de la ampliación por collect.
+Pulsa **Cargar reconciliación JSON** para abrir el archivo
+`reconciliation-…json` del mismo sitio e ID de rastreo que el grafo. Esto
+añade todas las candidatas históricas, métricas acumuladas, últimas fechas de
+actividad y pertenencia al grafo original o ampliado. En el servidor, el
+informe compañero del grafo publicado se lee automáticamente si está
+disponible. Los datos importados manualmente se mantienen solo en memoria
+del navegador hasta quitar el archivo, cambiar de grafo o recargar.
+
+El selector Estado del mapa incluye Redirecciones, HTTP 404 / 410 y las
+URL marcadas con procedencia histórica. Los CSV son muestras históricas de
+Google, no comprobaciones de enlaces activos. HTTP 404/410 es una observación
+del momento del rastreo; una URL bloqueada, fuera de alcance o no intentada
+no se clasifica como eliminada. La canónica declarada se distingue de una
+redirección HTTP observada.

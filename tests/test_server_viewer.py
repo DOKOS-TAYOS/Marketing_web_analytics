@@ -8,11 +8,37 @@ from tempfile import TemporaryDirectory
 
 from history_fixture import create_history
 from marketing_web_analytics.demo import create_demo
-from marketing_web_analytics.server.data import viewer_dates, viewer_records
+from marketing_web_analytics.graph import write_snapshot
+from marketing_web_analytics.snapshot import load_snapshot
+from marketing_web_analytics.server.data import reconciliation_data, viewer_dates, viewer_records
 from marketing_web_analytics.server.settings import Dataset
 
 
 class ViewerDataTests(unittest.TestCase):
+    def test_reconciliation_companion_is_bound_to_graph_and_directory(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "demo"
+            create_demo(root)
+            dataset = Dataset("demo", "Demo", root / "graph.json", None, None)
+            self.assertIsNone(reconciliation_data(dataset))
+            graph = load_snapshot(dataset.graph)
+            graph["crawl_id"] = "a" * 32
+            name = "reconciliation-20261205T120000.000000Z-" + graph["crawl_id"] + ".json"
+            graph["crawl"] = {"supplemental": {"reconciliation": name}}
+            write_snapshot(dataset.graph, graph)
+            self.assertIsNone(reconciliation_data(dataset))
+            report = {"schema_version": 1, "crawl_id": graph["crawl_id"], "site": graph["site"],
+                      "candidate_count": 0, "candidates": []}
+            write_snapshot(root / name, report)
+            self.assertEqual(reconciliation_data(dataset), report)
+            write_snapshot(root / name, {**report, "crawl_id": "different"})
+            with self.assertRaises(ValueError):
+                reconciliation_data(dataset)
+            graph["crawl"]["supplemental"]["reconciliation"] = "../" + name
+            write_snapshot(dataset.graph, graph)
+            with self.assertRaises(ValueError):
+                reconciliation_data(dataset)
+
     def test_records_and_dates(self):
         with TemporaryDirectory() as directory:
             root = Path(directory) / "demo"
@@ -87,6 +113,11 @@ class ViewerHTTPTests(unittest.TestCase):
                 self.assertNotIn("'unsafe-inline'", page.headers["Content-Security-Policy"])
                 self.assertNotIn("__WASM__", page.text)
                 self.assertIn('id="analysis-chat"', page.text)
+                self.assertIn('id="backlinks-file"', page.text)
+                self.assertIn('id="analysis-url-history"', page.text)
+                endpoint = "/api/v1/sites/demo/reconciliation"
+                self.assertEqual(client.get(endpoint).status_code, 401)
+                self.assertIsNone(client.get(endpoint, auth=auth).json())
                 self.assertIn('src="/assets/viewer.js"', page.text)
                 self.assertEqual(client.get("/assets/viewer.js", auth=auth).status_code, 200)
                 self.assertEqual(client.get("/assets/unknown", auth=auth).status_code, 404)
