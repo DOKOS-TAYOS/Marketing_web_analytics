@@ -122,6 +122,13 @@ try{
  await check("$('ai-provider-toggle').disabled&&$('chat-provider').value==='openai'","single cloud");
  await evaluate("serverProfiles=[];chooseAiProvider('')");
  await check("$('ai-provider-toggle').disabled&&!$('chat-provider').value&&$('chat-send').disabled","no configured AI");
+ await evaluate("$('server-site').value='history';$('server-site').dispatchEvent(new Event('change'))");
+ await wait("serverCurrent?.id==='history'&&!serverBusy&&analytics?.days===31","history dataset loaded");
+ await evaluate("$('date-start').click()");
+ await check("$('start').value==='2024-01-01'&&analytics.days===31","server Inicio selects oldest day");
+ await evaluate("$('date-all').click()");
+ await wait("!serverBusy&&analytics?.days===502","server Todo applies full interval");
+ await check("analytics.coverage.length===502&&analystData.records.length===50702&&analystData.allPages.get('https://example.com/products').impressions===101404","server full history totals");
  if(errors.length)throw Error(errors.join("; "));
  console.log("Server browser smoke passed");
 }finally{ws?.close();chrome.kill();}

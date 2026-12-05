@@ -20,7 +20,7 @@ claves arbitrarios desde el cliente.
 | GET /api/v1/sites/{site_id}/graph | Grafo estructural validado |
 | GET /api/v1/sites/{site_id}/dates | Primera y última fecha registrada |
 | GET /api/v1/sites/{site_id}/viewer-data | start, end; resumen detallado, hasta 366 días |
-| GET /api/v1/sites/{site_id}/viewer-records | start, end; hasta 500 días, 500.000 filas y 64 MiB de dimensiones de texto |
+| GET /api/v1/sites/{site_id}/viewer-records | start, end; todas las observaciones del intervalo, sin tope fijo de días o filas; sujeto a recursos y tiempo de consulta |
 | GET /api/v1/sites/{site_id}/metrics | start, end, group, page, query, sort, limit, offset; hasta 366 días |
 | GET /api/v1/ai/providers | Perfiles habilitados, lista vacía si no hay IA |
 | GET /api/v1/ai/usage | Presupuesto y consumo de OpenAI o null |

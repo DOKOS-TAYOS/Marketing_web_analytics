@@ -16,7 +16,7 @@ function queryLengthHeader(th,ascending,onSort){
  const button=text("button","Longitud"+(ascending===null?"":ascending?" ↑":" ↓"),"sort-header");
  button.type="button";button.title="Número de palabras de la consulta";button.addEventListener("click",()=>onSort(ascending===null?false:!ascending));th.replaceChildren(button);
 }
-const MAX_FILE=512*1024*1024,MAX_DB_FILE=256*1024*1024,MAX_NODES=1000000,MAX_EDGES=2000000,MAX_ROWS=500000,MAX_ROW_TEXT=64*1024*1024,MAP_LIMIT=220,MAP_EDGES=2500,PAGE_SIZE=60;
+const MAX_FILE=512*1024*1024,MAX_DB_FILE=256*1024*1024,MAX_NODES=1000000,MAX_EDGES=2000000,MAP_LIMIT=220,MAP_EDGES=2500,PAGE_SIZE=60;
 let graph=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Map(),selected=null,offset=0,tab="detail",metrics=new Map(),queries=new Map(),analytics=null,db=null,SQL=null,graphName="",dbName="",loading=false;
 let analystData=null;
 let visible=[],coords=new Map(),nodeElements=new Map(),edgeElements=[],focusId=null,view=[0,0,1000,800],homeView=[0,0,1000,800],drag=null,hovering=false,manualPositions=new Map(),suppressClick=null;
@@ -315,10 +315,8 @@ function aggregateObservations({property,start,end,days,coverage},counts,rows,er
  const actual=new Map(),m=new Map(),q=new Map(),unmatched=new Set(),seen=new Set(),allPages=new Map(),terms=new Map(),termPages=new Map();
  // Server records already form an array; SQLite rows are streamed and collected once.
  const records=Array.isArray(rows)?rows:[],streaming=records!==rows;
- let textSize=0;
  for(const [d,page,term,c,i,p] of rows){
   if(!counts.has(d)||typeof page!=="string"||page.length>8192||typeof term!=="string"||term.length>8192||!integer(c,0,1e12)||!integer(i,0,1e12)||c>i||!Number.isFinite(p)||p<0||p>1e9||(i>0&&p<1))throw Error(errors.observation);
-  textSize+=page.length+term.length;if(textSize>MAX_ROW_TEXT)throw Error(errors.text);
   const key=JSON.stringify([d,page,term]);if(seen.has(key))throw Error("Observación duplicada.");seen.add(key);actual.set(d,(actual.get(d)||0)+1);
   if(streaming)records.push([d,page,term,c,i,p]);
   add(allPages,page,c,i,p);add(terms,term,c,i,p);
@@ -332,28 +330,25 @@ function aggregateObservations({property,start,end,days,coverage},counts,rows,er
 }
 function calculate(database,property,start,end){
  if(!dateOK(start)||!dateOK(end)||start>end)throw Error("Fechas inválidas.");
- const days=(Date.parse(end)-Date.parse(start))/86400000+1;if(days>500)throw Error("El intervalo máximo es de 500 días.");
- const coverage=query(database,"SELECT day,coverage,row_count FROM collection WHERE property=? AND day BETWEEN ? AND ? ORDER BY day LIMIT 501",[property,start,end]);
+ const days=(Date.parse(end)-Date.parse(start))/86400000+1;
+ const coverage=query(database,"SELECT day,coverage,row_count FROM collection WHERE property=? AND day BETWEEN ? AND ? ORDER BY day",[property,start,end]);
  if(coverage.length>days||coverage.some(([d,c,n])=>!dateOK(d)||!["visible_exhausted","row_cap"].includes(c)||!integer(n,0,50000))||new Set(coverage.map(r=>r[0])).size!==coverage.length)throw Error("Cobertura SQLite inválida.");
  const counts=new Map(coverage.map(r=>[r[0],r[2]]));
- const stmt=database.prepare("SELECT day,page,query,clicks,impressions,position FROM observation WHERE property=? AND day BETWEEN ? AND ? LIMIT ?");
- function* readRows(){
-  let rows=0;
-  while(stmt.step()){
-   if(++rows>MAX_ROWS)throw Error("Más de 500.000 observaciones. Reduce el intervalo.");
-   yield stmt.get();
-  }
- }
+ const stmt=database.prepare("SELECT day,page,query,clicks,impressions,position FROM observation WHERE property=? AND day BETWEEN ? AND ?");
+ function* readRows(){while(stmt.step())yield stmt.get();}
  try{
-  stmt.bind([property,start,end,MAX_ROWS+1]);
+  stmt.bind([property,start,end]);
   return aggregateObservations({property,start,end,days,coverage},counts,readRows(),{
-   observation:"Observación SQLite inválida.",text:"Demasiado texto de consultas. Reduce el intervalo.",coverage:"Número de observaciones inconsistente."
+   observation:"Observación SQLite inválida.",coverage:"Número de observaciones inconsistente."
   });
  }finally{stmt.free();}
 }
 function apply(){if(!db||!graph)return;try{const a=calculate(db,$("property").value,$("start").value,$("end").value);({metrics,queries,analytics,analystData}=a);refresh();renderAnalysis();info();}catch(e){if(analytics){$("start").value=analytics.start;$("end").value=analytics.end;}status(e.message,true);}}
 function resetAnalytics(){$("coverage-brief").hidden=true;metrics=new Map();queries=new Map();analytics=null;analystData=null;activeTerm=null;clearSeriesSelections();}
 function propertyDates(){const option=$("property").selectedOptions[0];if(!option)return;$("end").value=option.dataset.end;const d=new Date(option.dataset.end+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-30);$("start").value=[option.dataset.start,d.toISOString().slice(0,10)].sort().pop();apply();}
+function selectHistoryStart(){const option=$("property").selectedOptions[0];if(option?.dataset.start)$("start").value=option.dataset.start;}
+function selectAllHistory(){const option=$("property").selectedOptions[0];if(!option?.dataset.start||!option.dataset.end)return;$("start").value=option.dataset.start;$("end").value=option.dataset.end;$("apply").click();}
+$("date-start").addEventListener("click",selectHistoryStart);$("date-all").addEventListener("click",selectAllHistory);
 function controls(){const enabled=!!db&&!!graph;$("date-controls").hidden=!enabled;$("clear-db").disabled=!db;}
 async function loadGraph(file){
  const bytes=await fileBytes(file),g=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));

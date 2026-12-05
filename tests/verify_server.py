@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 
 import uvicorn
 from browser_paths import find_chromium
+from history_fixture import create_history
 
 from marketing_web_analytics.ai.agent import AgentStep
 from marketing_web_analytics.ai.chat import ChatPlan
@@ -34,6 +35,10 @@ def main() -> None:
         create_demo(demo)
         dataset = Dataset("demo", "Demo", demo / "graph.json",
                           demo / "analytics.sqlite", "sc-domain:example.com")
+        history_db = root / "history.sqlite"
+        create_history(history_db, rows_per_day=101)
+        history = Dataset("history", "History", demo / "graph.json",
+                          history_db, "sc-domain:example.com")
         ai = AIConfig(root, (
             Profile("llama_cpp", "synthetic-model", "test", "http://127.0.0.1:8080/v1", ""),
             Profile("openai", "synthetic-cloud", "test", "https://api.openai.com/v1",
@@ -42,7 +47,7 @@ def main() -> None:
         taxonomy = root / "taxonomy.toml"
         taxonomy.write_text('version="browser"\n[[categories]]\nid="product"\ndimension="topic"\n'
                             'label="Product"\naliases=["product"]\n', encoding="utf-8")
-        settings = Settings((dataset,), ("127.0.0.1",), "operator", "x" * 24, ai,
+        settings = Settings((dataset, history), ("127.0.0.1",), "operator", "x" * 24, ai,
                             taxonomy, root)
         app = create_app(settings)
         plan = ChatPlan(operation="metrics", group="query", sort="clicks",

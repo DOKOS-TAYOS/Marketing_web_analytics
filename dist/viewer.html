@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-G89fj7FbX5WaooftyoTRIF7+EuPYwrnrULiKvFUaWNQ=' 'wasm-unsafe-eval'; style-src 'sha256-YDiUEMzfEws6zMrDr9o8N10Ke83ZHbTRvb7p6U+vW54='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-OgQ4PRptK1VE2JE6aDzRowk5MMBWzJVm43tReY70Ua8=' 'wasm-unsafe-eval'; style-src 'sha256-YDiUEMzfEws6zMrDr9o8N10Ke83ZHbTRvb7p6U+vW54='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Marketing Web Analytics | Explorer</title>
 <style>
 :root{color-scheme:light;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;--ink:#19313e;--sub:#607580;--line:#dce6e8;--accent:#087e83;--light:#e6f4f3;--paper:#fff;--bg:#f4f7f7}
@@ -240,7 +240,7 @@ header #diagnostics-panel{max-height:min(65dvh,700px);overflow:auto;overscroll-b
 <body>
 <header><div class="brand"><div class="mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M7 23 14 8 25 13 22 25 7 23 25 13" fill="none" stroke="white" stroke-width="1.5"/><g fill="white"><circle cx="7" cy="23" r="3"/><circle cx="14" cy="8" r="3"/><circle cx="25" cy="13" r="3"/><circle cx="22" cy="25" r="3"/></g></svg></div><div><h1>Marketing Web Analytics</h1><p id="site">Explorador local</p></div></div><div class="file-actions"><label class="upload primary icon-action" title="Abrir grafo JSON"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><input aria-label="Abrir grafo JSON" id="graph-file" type="file" accept=".json,application/json"></label><label class="upload icon-action" title="Abrir SQLite de Search Console"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg><input aria-label="Abrir SQLite de Search Console" id="db-file" type="file" accept=".sqlite,.sqlite3,.db"></label><button id="clear-db" class="icon-action danger-action" title="Quitar datos Google" aria-label="Quitar datos Google" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14m-12 0 1 14h8l1-14M9 6V3h6v3m-5 4v6m4-6v6"/></svg></button></div><button id="theme-toggle" class="icon-action" title="Activar modo nocturno" aria-label="Activar modo nocturno" aria-pressed="false"><span class="theme-moon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15.2A9 9 0 0 1 8.8 4 9 9 0 1 0 20 15.2Z"/></svg></span><span class="theme-sun" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></span></button><div class="toolbar" id="toolbar" hidden>
 <div class="stats"><div title="Páginas observadas"><span>Obs.</span><strong id="n-observed">0</strong></div><div title="URL descubiertas"><span>URL</span><strong id="n-nodes">0</strong></div><div title="Enlaces dirigidos"><span>Enl.</span><strong id="n-edges">0</strong></div><div class="error-stat" title="Errores"><span>Err.</span><strong id="n-errors">0</strong></div></div>
-<div id="date-controls" hidden><label title="Propiedad Search Console"><select id="property" aria-label="Propiedad"></select></label><label title="Desde"><input id="start" type="date" aria-label="Desde"></label><span class="date-separator" aria-hidden="true">–</span><label title="Hasta"><input id="end" type="date" aria-label="Hasta"></label><button id="apply" class="accept-action icon-action" title="Aplicar intervalo" aria-label="Aplicar intervalo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button><span id="coverage-brief" class="muted" hidden></span></div>
+<div id="date-controls" hidden><label title="Propiedad Search Console"><select id="property" aria-label="Propiedad"></select></label><label title="Desde"><input id="start" type="date" aria-label="Desde"></label><button id="date-start" type="button" title="Seleccionar la primera fecha disponible">Inicio</button><span class="date-separator" aria-hidden="true">–</span><label title="Hasta"><input id="end" type="date" aria-label="Hasta"></label><button id="date-all" type="button" title="Aplicar todo el histórico disponible">Todo</button><button id="apply" class="accept-action icon-action" title="Aplicar intervalo" aria-label="Aplicar intervalo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button><span id="coverage-brief" class="muted" hidden></span></div>
 </div></header>
 <div id="status" role="status" aria-live="polite">Abre el JSON de un rastreo. Puedes añadir después una base SQLite de Search Console.</div>
 <nav id="analysis-nav" class="analysis-nav" aria-label="Vistas de análisis" hidden><button data-view="explore" aria-pressed="true">Mapa</button><button data-view="pages" aria-pressed="false">Páginas</button><button data-view="terms" aria-pressed="false">Consultas</button><button data-view="history" aria-pressed="false">Evolución</button><button data-view="routes" aria-pressed="false">Rutas</button><button data-view="audit" aria-pressed="false">Auditoría</button><button data-view="reports" aria-pressed="false">Informes</button><button data-view="chat" aria-pressed="false">Chatbot</button></nav>
@@ -571,7 +571,7 @@ function queryLengthHeader(th,ascending,onSort){
  const button=text("button","Longitud"+(ascending===null?"":ascending?" ↑":" ↓"),"sort-header");
  button.type="button";button.title="Número de palabras de la consulta";button.addEventListener("click",()=>onSort(ascending===null?false:!ascending));th.replaceChildren(button);
 }
-const MAX_FILE=512*1024*1024,MAX_DB_FILE=256*1024*1024,MAX_NODES=1000000,MAX_EDGES=2000000,MAX_ROWS=500000,MAX_ROW_TEXT=64*1024*1024,MAP_LIMIT=220,MAP_EDGES=2500,PAGE_SIZE=60;
+const MAX_FILE=512*1024*1024,MAX_DB_FILE=256*1024*1024,MAX_NODES=1000000,MAX_EDGES=2000000,MAP_LIMIT=220,MAP_EDGES=2500,PAGE_SIZE=60;
 let graph=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Map(),selected=null,offset=0,tab="detail",metrics=new Map(),queries=new Map(),analytics=null,db=null,SQL=null,graphName="",dbName="",loading=false;
 let analystData=null;
 let visible=[],coords=new Map(),nodeElements=new Map(),edgeElements=[],focusId=null,view=[0,0,1000,800],homeView=[0,0,1000,800],drag=null,hovering=false,manualPositions=new Map(),suppressClick=null;
@@ -870,10 +870,8 @@ function aggregateObservations({property,start,end,days,coverage},counts,rows,er
  const actual=new Map(),m=new Map(),q=new Map(),unmatched=new Set(),seen=new Set(),allPages=new Map(),terms=new Map(),termPages=new Map();
  // Server records already form an array; SQLite rows are streamed and collected once.
  const records=Array.isArray(rows)?rows:[],streaming=records!==rows;
- let textSize=0;
  for(const [d,page,term,c,i,p] of rows){
   if(!counts.has(d)||typeof page!=="string"||page.length>8192||typeof term!=="string"||term.length>8192||!integer(c,0,1e12)||!integer(i,0,1e12)||c>i||!Number.isFinite(p)||p<0||p>1e9||(i>0&&p<1))throw Error(errors.observation);
-  textSize+=page.length+term.length;if(textSize>MAX_ROW_TEXT)throw Error(errors.text);
   const key=JSON.stringify([d,page,term]);if(seen.has(key))throw Error("Observación duplicada.");seen.add(key);actual.set(d,(actual.get(d)||0)+1);
   if(streaming)records.push([d,page,term,c,i,p]);
   add(allPages,page,c,i,p);add(terms,term,c,i,p);
@@ -887,28 +885,25 @@ function aggregateObservations({property,start,end,days,coverage},counts,rows,er
 }
 function calculate(database,property,start,end){
  if(!dateOK(start)||!dateOK(end)||start>end)throw Error("Fechas inválidas.");
- const days=(Date.parse(end)-Date.parse(start))/86400000+1;if(days>500)throw Error("El intervalo máximo es de 500 días.");
- const coverage=query(database,"SELECT day,coverage,row_count FROM collection WHERE property=? AND day BETWEEN ? AND ? ORDER BY day LIMIT 501",[property,start,end]);
+ const days=(Date.parse(end)-Date.parse(start))/86400000+1;
+ const coverage=query(database,"SELECT day,coverage,row_count FROM collection WHERE property=? AND day BETWEEN ? AND ? ORDER BY day",[property,start,end]);
  if(coverage.length>days||coverage.some(([d,c,n])=>!dateOK(d)||!["visible_exhausted","row_cap"].includes(c)||!integer(n,0,50000))||new Set(coverage.map(r=>r[0])).size!==coverage.length)throw Error("Cobertura SQLite inválida.");
  const counts=new Map(coverage.map(r=>[r[0],r[2]]));
- const stmt=database.prepare("SELECT day,page,query,clicks,impressions,position FROM observation WHERE property=? AND day BETWEEN ? AND ? LIMIT ?");
- function* readRows(){
-  let rows=0;
-  while(stmt.step()){
-   if(++rows>MAX_ROWS)throw Error("Más de 500.000 observaciones. Reduce el intervalo.");
-   yield stmt.get();
-  }
- }
+ const stmt=database.prepare("SELECT day,page,query,clicks,impressions,position FROM observation WHERE property=? AND day BETWEEN ? AND ?");
+ function* readRows(){while(stmt.step())yield stmt.get();}
  try{
-  stmt.bind([property,start,end,MAX_ROWS+1]);
+  stmt.bind([property,start,end]);
   return aggregateObservations({property,start,end,days,coverage},counts,readRows(),{
-   observation:"Observación SQLite inválida.",text:"Demasiado texto de consultas. Reduce el intervalo.",coverage:"Número de observaciones inconsistente."
+   observation:"Observación SQLite inválida.",coverage:"Número de observaciones inconsistente."
   });
  }finally{stmt.free();}
 }
 function apply(){if(!db||!graph)return;try{const a=calculate(db,$("property").value,$("start").value,$("end").value);({metrics,queries,analytics,analystData}=a);refresh();renderAnalysis();info();}catch(e){if(analytics){$("start").value=analytics.start;$("end").value=analytics.end;}status(e.message,true);}}
 function resetAnalytics(){$("coverage-brief").hidden=true;metrics=new Map();queries=new Map();analytics=null;analystData=null;activeTerm=null;clearSeriesSelections();}
 function propertyDates(){const option=$("property").selectedOptions[0];if(!option)return;$("end").value=option.dataset.end;const d=new Date(option.dataset.end+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-30);$("start").value=[option.dataset.start,d.toISOString().slice(0,10)].sort().pop();apply();}
+function selectHistoryStart(){const option=$("property").selectedOptions[0];if(option?.dataset.start)$("start").value=option.dataset.start;}
+function selectAllHistory(){const option=$("property").selectedOptions[0];if(!option?.dataset.start||!option.dataset.end)return;$("start").value=option.dataset.start;$("end").value=option.dataset.end;$("apply").click();}
+$("date-start").addEventListener("click",selectHistoryStart);$("date-all").addEventListener("click",selectAllHistory);
 function controls(){const enabled=!!db&&!!graph;$("date-controls").hidden=!enabled;$("clear-db").disabled=!db;}
 async function loadGraph(file){
  const bytes=await fileBytes(file),g=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
@@ -1784,14 +1779,14 @@ function chatMath(value,display=false){
    while(value[i]==="_"||value[i]==="^"){const op=value[i++],script=atom(depth+1);if(op==="_"){if(subscript)throw Error("Math script");subscript=script;}else{if(superscript)throw Error("Math script");superscript=script;}skip();}
    if(subscript||superscript){const wrap=node(subscript&&superscript?"msubsup":subscript?"msub":"msup");wrap.append(base);if(subscript)wrap.append(subscript);if(superscript)wrap.append(superscript);base=wrap;}row.append(base);
   }return row;}
- try{if(value.length>800)throw Error("Math limit");const row=sequence(0);if(i!==value.length)throw Error("Math syntax");root.append(row);return root;}catch{return text(display?"pre":"code",display?"$$"+value+"$$":"$"+value+"$");}
+ try{if(value.length>800)throw Error("Math limit");const row=sequence(0);if(i!==value.length)throw Error("Math syntax");root.append(row);return root;}catch{return text(display?"pre":"code",display?"$"+value+"$":"$"+value+"$");}
 }
 function chatMarkdown(value){
  const root=text("div",null,"chat-markdown");const lines=String(value??"").slice(0,16000).split(/\r?\n/);let code=null,list=null,formula=null;
  function inline(target,line){const re=/(\x60[^\x60\n]+\x60|\[[^\]\n]{1,160}\]\(https?:\/\/[^\s)]+\)|\$\$[^$\n]+\$\$|\$[^$\n]+\$|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;let cursor=0;
   for(const m of line.matchAll(re)){target.append(document.createTextNode(line.slice(cursor,m.index)));const token=m[0],link=token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
    if(link)target.append(externalPageLink(link[2],link[1]));
-   else if(token.startsWith("$")){const n=token.startsWith("$$")?2:1;target.append(chatMath(token.slice(n,-n),n===2));}
+   else if(token.startsWith("$")){const n=token.startsWith("$")?2:1;target.append(chatMath(token.slice(n,-n),n===2));}
    else{const tag=token.startsWith("\x60")?"code":token.startsWith("**")?"strong":"em",width=tag==="strong"?2:1;target.append(text(tag,token.slice(width,-width)));}
    cursor=m.index+token.length;
   }target.append(document.createTextNode(line.slice(cursor)));
@@ -1799,16 +1794,16 @@ function chatMarkdown(value){
  const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(s=>s.trim());
  for(let i=0;i<lines.length;i++){const line=lines[i];
   if(code){if(/^\x60{3}/.test(line))code=null;else code.append(document.createTextNode(line+"\n"));continue;}
-  if(formula!==null){if(line.trim()==="$$"){root.append(chatMath(formula.join(" "),true));formula=null;}else formula.push(line);continue;}
+  if(formula!==null){if(line.trim()==="$"){root.append(chatMath(formula.join(" "),true));formula=null;}else formula.push(line);continue;}
   if(/^\x60{3}/.test(line)){const pre=text("pre");code=text("code");pre.append(code);root.append(pre);list=null;continue;}
-  if(line.trim()==="$$"){formula=[];list=null;continue;}
+  if(line.trim()==="$"){formula=[];list=null;continue;}
   if(line.includes("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])){
    const headers=cells(line);if(headers.length<=20&&headers.length===cells(lines[i+1]).length){const wrap=text("div",null,"analysis-table"),tableEl=text("table",null,"data-table"),thead=text("thead"),tr=text("tr"),tbody=text("tbody");for(const h of headers){const th=text("th");inline(th,h);tr.append(th);}thead.append(tr);tableEl.append(thead,tbody);wrap.append(tableEl);root.append(wrap);i++;
     for(let n=0;n<100&&i+1<lines.length&&lines[i+1].includes("|");n++){const row=cells(lines[i+1]);if(row.length!==headers.length)break;i++;const tr=text("tr");for(const v of row){const td=text("td");inline(td,v);tr.append(td);}tbody.append(tr);}list=null;continue;}
   }
   const bullet=line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);if(bullet){const tag=/^\s*\d/.test(line)?"ol":"ul";if(!list||list.localName!==tag){list=text(tag);root.append(list);}const li=text("li");inline(li,bullet[1]);list.append(li);continue;}
   list=null;if(!line.trim())continue;const heading=line.match(/^#{1,6}\s+(.*)$/),element=text(heading?"h3":"p");inline(element,heading?heading[1]:line);root.append(element);
- }if(formula!==null)root.append(text("pre","$$\n"+formula.join("\n")));return root;
+ }if(formula!==null)root.append(text("pre","$\n"+formula.join("\n")));return root;
 }
 const CHAT_COLORS=["#268c9b","#4f83cc","#c07838","#a26ac3"];
 function chatSvgText(parent,x,y,label,attrs={}){const t=svg("text",{x,y,fill:"currentColor","font-size":11,...attrs});t.textContent=label;parent.append(t);return t;}

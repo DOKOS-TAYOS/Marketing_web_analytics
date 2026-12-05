@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from history_fixture import create_history
 from marketing_web_analytics.demo import create_demo
 from marketing_web_analytics.server.data import viewer_dates, viewer_records
 from marketing_web_analytics.server.settings import Dataset
@@ -24,10 +25,31 @@ class ViewerDataTests(unittest.TestCase):
             self.assertEqual(len(result["records"]), 6)
             self.assertEqual(sum(r[4] for r in result["records"]), 570)
             self.assertEqual(len(result["coverage"]), 2)
-            with self.assertRaises(ValueError):
-                viewer_records(dataset, date(2024, 1, 1), date(2026, 11, 2))
+            long_result = viewer_records(dataset, date(2024, 1, 1), date(2026, 11, 2))
+            self.assertGreater(long_result["days"], 500)
+            self.assertEqual(long_result["records"], result["records"])
+            self.assertEqual(long_result["coverage"], result["coverage"])
             with self.assertRaises(ValueError):
                 viewer_records(dataset, date(2026, 11, 2), date(2026, 11, 1))
+
+
+    def test_full_history_over_previous_limits(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "history.sqlite"
+            first, last = create_history(db)
+            dataset = Dataset("history", "History", root / "graph.json", db,
+                              "sc-domain:example.com")
+            result = viewer_records(dataset, first, last)
+            self.assertEqual(result["days"], 502)
+            self.assertEqual(len(result["coverage"]), 502)
+            self.assertEqual(len(result["records"]), 502_000)
+            self.assertEqual(sum(row[3] for row in result["records"]), 502_000)
+            self.assertEqual(sum(row[4] for row in result["records"]), 1_004_000)
+            self.assertEqual(result["records"][0][0], first.isoformat())
+            self.assertEqual(result["records"][-1][0], last.isoformat())
+            self.assertEqual(viewer_dates(dataset)["start"], first.isoformat())
+            self.assertEqual(viewer_dates(dataset)["end"], last.isoformat())
 
 
 @unittest.skipUnless(importlib.util.find_spec("fastapi") and importlib.util.find_spec("httpx"),

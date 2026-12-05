@@ -34,12 +34,12 @@ const serverError=e=>e instanceof Error?e.message:"Error de conexión";
 
 async function serverJSON(path,options={}){
  const response=await fetch(path,{credentials:"same-origin",cache:"no-store",redirect:"error",...options});
- if(!response.ok){const messages={400:"Petición o intervalo no admitido. Reduce el intervalo si contiene muchos datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:"El proveedor no ha respondido correctamente.",503:"Datos temporalmente no disponibles."};const id=response.headers.get("X-MWA-Request-ID");throw Error((messages[response.status]||"Error HTTP "+response.status)+(id?" · ID "+id:""));}
+ if(!response.ok){const messages={400:"Petición o intervalo no admitido. Comprueba las fechas y los datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:"El proveedor no ha respondido correctamente.",503:"Datos temporalmente no disponibles."};const id=response.headers.get("X-MWA-Request-ID");throw Error((messages[response.status]||"Error HTTP "+response.status)+(id?" · ID "+id:""));}
  return response.json();
 }
 function serverPath(site,part){return "/api/v1/sites/"+encodeURIComponent(site.id)+"/"+part;}
 function setServerBusy(value){
- serverBusy=value;$("server-site").disabled=value;$("server-reload").disabled=value;$("apply").disabled=value;syncChat();if(typeof syncIntelligence==="function")syncIntelligence();
+ serverBusy=value;$("server-site").disabled=value;$("server-reload").disabled=value;$("apply").disabled=value;$("date-start").disabled=value;$("date-all").disabled=value;$("start").disabled=value;$("end").disabled=value;syncChat();if(typeof syncIntelligence==="function")syncIntelligence();
 }
 function invalidateChat(){
  if(typeof syncIntelligence==="function"){ $("intel-cloud").checked=false; syncIntelligence(); }
@@ -47,11 +47,11 @@ function invalidateChat(){
 }
 function ingestServerRecords(payload){
  const {property,start,end,days,coverage,records}=payload;
- if(!dateOK(start)||!dateOK(end)||start>end||days!==(Date.parse(end)-Date.parse(start))/86400000+1||days>500||!Array.isArray(coverage)||!Array.isArray(records)||records.length>MAX_ROWS)throw Error("Datos del servidor incompatibles.");
+ if(!dateOK(start)||!dateOK(end)||start>end||days!==(Date.parse(end)-Date.parse(start))/86400000+1||!Array.isArray(coverage)||!Array.isArray(records))throw Error("Datos del servidor incompatibles.");
  const counts=new Map();
  for(const [d,c,n] of coverage){if(!dateOK(d)||d<start||d>end||counts.has(d)||!["visible_exhausted","row_cap"].includes(c)||!integer(n,0,50000))throw Error("Cobertura inválida.");counts.set(d,n);}
  return aggregateObservations({property,start,end,days,coverage},counts,records,{
-  observation:"Observación inválida.",text:"Demasiado texto de consultas.",coverage:"Cobertura inconsistente."
+  observation:"Observación inválida.",coverage:"Cobertura inconsistente."
  });
 }
 async function applyServerDates(){
@@ -73,7 +73,7 @@ async function selectServerSite(){
   serverCurrent=next;switched=true;invalidateChat();
   $("property").replaceChildren();$("start").value=$("end").value="";$("date-controls").hidden=true;dbName="";
   if(dates?.start&&dates?.end){
-   const option=text("option",dates.property);option.value=dates.property;$("property").append(option);
+   const option=text("option",dates.property);option.value=dates.property;option.dataset.start=dates.start;option.dataset.end=dates.end;$("property").append(option);
    $("property").disabled=true;$("end").value=dates.end;
    const d=new Date(dates.end+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-30);
    $("start").value=[dates.start,d.toISOString().slice(0,10)].sort().pop();
