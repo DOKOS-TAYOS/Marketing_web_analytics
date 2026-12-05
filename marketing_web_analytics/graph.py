@@ -2,15 +2,15 @@
 
 import hashlib
 import json
-import os
 import re
-import tempfile
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 from urllib.parse import urljoin, urlsplit
+
+from ._atomic import atomic_output
 
 
 def normalize_url(url: str) -> str:
@@ -196,17 +196,6 @@ def export_graph(
 
 def write_snapshot(destination: Path, graph: dict, *, indent: int | None = 2) -> None:
     """Atomically serialize a graph built by the internal graph constructors."""
-    temporary: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=destination.parent, delete=False
-        ) as stream:
-            temporary = Path(stream.name)
-            json.dump(graph, stream, ensure_ascii=False, allow_nan=False, indent=indent)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, destination)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    with atomic_output(destination) as stream:
+        json.dump(graph, stream, ensure_ascii=False, allow_nan=False, indent=indent)
+        stream.write("\n")
