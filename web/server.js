@@ -71,6 +71,14 @@ async function selectServerSite(){
   if(dates&&dates.property!==next.property)throw Error("Propiedad incompatible.");
   installGraph(g,next.label+".json");
   serverCurrent=next;switched=true;invalidateChat();
+  if(g.crawl?.supplemental?.reconciliation){
+   try{
+    const report=await serverJSON(serverPath(next,"reconciliation"));
+    if(report&&graph===g&&!urlHistoryReport)installReconciliation(report,g);
+    else if(!report&&graph===g&&!urlHistoryReport)urlHistoryNotice="El informe asociado no está disponible en el servidor.";
+   }catch(e){if(graph===g&&!urlHistoryReport)urlHistoryNotice="No se pudo leer el informe asociado: "+serverError(e);}
+   if(graph===g&&analystView==="url-history")renderUrlHistory();
+  }
   $("property").replaceChildren();$("start").value=$("end").value="";$("date-controls").hidden=true;dbName="";
   if(dates?.start&&dates?.end){
    const option=text("option",dates.property);option.value=dates.property;option.dataset.start=dates.start;option.dataset.end=dates.end;$("property").append(option);
