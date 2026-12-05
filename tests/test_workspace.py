@@ -9,7 +9,10 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch, Mock
 
+from marketing_web_analytics.analytics import store_day
 from marketing_web_analytics.cli import main
+from marketing_web_analytics.collected_urls import UrlCandidate
+from marketing_web_analytics.gsc import SearchDay, SearchRow
 from marketing_web_analytics.config import Config
 from marketing_web_analytics.crawl import CrawlResult
 from marketing_web_analytics.discovery import SitemapDiscovery
@@ -140,6 +143,20 @@ class WorkspaceTests(unittest.TestCase):
                                    "--confirm-authorized"]), 130)
             crawl.assert_called_once()
             collect.assert_called_once()
+
+    def test_workspace_reuses_collected_history_without_google(self) -> None:
+        site = load_workspace(self.path).sites[0]
+        site.database.parent.mkdir(parents=True)
+        url = "https://example.com/old"
+        store_day(site.database, SearchDay(site.property, date(2026, 1, 1),
+                  (SearchRow(url, "query", 1, 2, 1.0),), 1, "visible_exhausted"))
+        with patch("marketing_web_analytics.cli.run_crawl", return_value=0) as crawl, patch(
+                "marketing_web_analytics.cli.run_worker") as google:
+            self.assertEqual(main(["crawl", "--config", str(self.path), "--site", "alpha",
+                                   "--confirm-authorized"]), 0)
+            self.assertEqual(crawl.call_args.kwargs["additional_urls"],
+                             (UrlCandidate(url, "search_console", "2026-01-01", "2026-01-01"),))
+            google.assert_not_called()
 
     def test_workspace_crawl_and_current_graph_policy(self) -> None:
         workspace = load_workspace(self.path)

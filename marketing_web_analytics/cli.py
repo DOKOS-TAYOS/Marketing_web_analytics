@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .analytics import summarize_pages
+from .collected_urls import UrlCandidate, reconciliation
 from .bundle import create_bundle, verify_bundle
 from .gsc_oauth import open_google_query
 from .gsc_runner import GscError, collect_range, plan_range, validate_range
@@ -86,17 +87,19 @@ def _cooperative_interrupt(cancellation: Event) -> Iterator[None]:
 
 def run_crawl(config: Config, cancellation: Event | None = None, *,
               render_report: bool = False, publish_current: bool = False,
-              reuse_previous: bool = True, recover: bool = False) -> int:
+              reuse_previous: bool = True, recover: bool = False,
+              additional_urls: tuple[UrlCandidate, ...] = ()) -> int:
     """Run the acquisition with cooperative terminal cancellation."""
     cancellation = cancellation if cancellation is not None else Event()
     with _cooperative_interrupt(cancellation):
         return _run_crawl(config, cancellation, render_report=render_report,
                           publish_current=publish_current, reuse_previous=reuse_previous,
-                          recover=recover)
+                          recover=recover, additional_urls=additional_urls)
 
 
 def _run_crawl(config: Config, cancellation: Event, *, render_report: bool,
-               publish_current: bool, reuse_previous: bool, recover: bool) -> int:
+               publish_current: bool, reuse_previous: bool, recover: bool,
+               additional_urls: tuple[UrlCandidate, ...] = ()) -> int:
     """Retain the completed portion without replacing the prior current graph."""
     # Reject unusable output directories before issuing any request.
     config.output_directory.mkdir(parents=True, exist_ok=True)
@@ -109,14 +112,40 @@ def _run_crawl(config: Config, cancellation: Event, *, render_report: bool,
                        stream=sys.stderr if sys.stderr.isatty() else None) as progress:
         session = SiteSession(config, cancellation=cancellation, on_attempt=progress.request_started)
         result = crawl_pages(session, on_acquisition=progress.acquisition_finished,
-                             on_phase=progress.set_phase, page_cache=page_cache, recovery=recovery)
+                             on_phase=progress.set_phase, page_cache=page_cache, recovery=recovery,
+                             **({"additional_urls": additional_urls} if additional_urls else {}))
         acquisition_elapsed = perf_counter() - started
         progress.set_phase("export")
         config.output_directory.mkdir(parents=True, exist_ok=True)
         crawl_id = uuid4().hex
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
         graph = config.output_directory / f"crawl-{timestamp}-{crawl_id}.json"
-        result.export(graph, crawl_id)
+        if result.navigation is not None:
+            from .graph import write_snapshot
+            navigation = result.navigation.graph(crawl_id)
+            expanded = result.graph(crawl_id)
+            navigation["crawl"]["variant"] = "navigation"
+            expanded["crawl"]["variant"] = "expanded"
+            navigation_path = config.output_directory / f"navigation-{timestamp}-{crawl_id}.json"
+            reconciliation_path = config.output_directory / f"reconciliation-{timestamp}-{crawl_id}.json"
+            report = reconciliation(navigation, expanded, result.collected_candidates,
+                                    result.blocked_collected_urls)
+            expanded["crawl"]["supplemental"] = {
+                "navigation": navigation_path.name, "reconciliation": reconciliation_path.name,
+                "candidate_count": report["candidate_count"],
+                "missing_from_navigation": report["missing_from_navigation"],
+                "added_graph_nodes": report["added_graph_nodes"],
+                "states": report["states"],
+            }
+            write_snapshot(navigation_path, navigation)
+            write_snapshot(reconciliation_path, report)
+            write_snapshot(graph, expanded)
+            _LOG.info("Collected URL reconciliation: %d candidates, %d absent from navigation, "
+                      "%d additional graph nodes; navigation=%s; reconciliation=%s",
+                      report["candidate_count"], report["missing_from_navigation"],
+                      report["added_graph_nodes"], navigation_path.name, reconciliation_path.name)
+        else:
+            result.export(graph, crawl_id)
         if render_report and result.stop_reason != "cancelled":
             export_viewer(graph, graph.with_suffix(".html"))
         if result.stop_reason == "cancelled":

@@ -4,12 +4,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from marketing_web_analytics.collected_urls import UrlCandidate, reconciliation
 from marketing_web_analytics.config import CrawlLimits
 from marketing_web_analytics.crawl import CrawlResult, crawl_pages
 from marketing_web_analytics.discovery import SitemapDiscovery
 from marketing_web_analytics.network import NetworkPolicy
 from marketing_web_analytics.robots import parse_robots
 from marketing_web_analytics.scope import Scope
+from marketing_web_analytics.snapshot import validate_snapshot
 from marketing_web_analytics.transport import CrawlCancelled, Redirect, RequestBudgetExceeded, RequestDenied, Response, RobotsUnavailable, TransportError
 
 
@@ -203,3 +205,76 @@ class CrawlTests(unittest.TestCase):
         self.assertEqual(result.pages[0].status, 200)
         self.assertEqual(result.pages[0].error, "cancelled")
         self.assertEqual(result.links, ())
+
+    def test_collected_frontier_preserves_navigation_and_real_edges(self) -> None:
+        session = self.session()
+        session.get.side_effect = [
+            html("", '<a href="/linked">Linked</a>'),
+            html("linked", "<title>Linked</title>"),
+            Response(ROOT + "gone", 410, None, None, None, ()),
+            html("new", "<title>New</title>", (Redirect(ROOT + "old", ROOT + "new", 301),)),
+            html("orphan", '<a href="/child">Child</a><a href="/linked">Linked</a>'),
+            html("child", "<title>Child</title>"),
+        ]
+        candidates = tuple(UrlCandidate(url, source) for url, source in (
+            (ROOT + "linked", "search_console"),
+            (ROOT + "gone", "search_console"),
+            (ROOT + "old", "search_console"),
+            (ROOT + "orphan", "search_console"),
+            (ROOT + "orphan#section", "backlink"),
+            (ROOT + "private", "search_console"),
+            ("https://outside.example/page", "search_console"),
+            ("not-a-url", "search_console"),
+        ))
+        sitemap = SitemapDiscovery((), 0, 0, 0, 0, (), None)
+        with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+            result = crawl_pages(session, additional_urls=candidates)
+        self.assertIsNotNone(result.navigation)
+        navigation = result.navigation.graph("fixture")
+        expanded = validate_snapshot(result.graph("fixture"))
+        self.assertEqual(len(navigation["nodes"]), 2)
+        nodes = {node["url"]: node for node in expanded["nodes"]}
+        self.assertEqual(session.get.call_count, 6)
+        self.assertEqual(nodes[ROOT + "orphan"]["discovery_sources"], ["collected"])
+        self.assertIsNone(nodes[ROOT + "orphan"]["depth"])
+        self.assertIsNone(nodes[ROOT + "child"]["depth"])
+        self.assertEqual(nodes[ROOT + "linked"]["depth"], 1)
+        self.assertEqual(len(expanded["edges"]), 3)
+        self.assertNotIn("https://outside.example/page", nodes)
+        report = reconciliation(navigation, expanded, result.collected_candidates,
+                                result.blocked_collected_urls)
+        states = {row["url"]: row for row in report["candidates"]}
+        self.assertEqual(states[ROOT + "gone"]["state"], "not_found")
+        self.assertEqual(states[ROOT + "old"]["state"], "redirect")
+        self.assertEqual(states[ROOT + "old"]["redirect_target"], ROOT + "new")
+        self.assertEqual(states[ROOT + "orphan"]["incoming_link_sources"], 0)
+        self.assertEqual(states[ROOT + "private"]["state"], "blocked_by_policy")
+        self.assertEqual(states["https://outside.example/page"]["state"], "outside_scope_or_network_policy")
+        self.assertEqual(states["not-a-url"]["state"], "invalid_url")
+
+    def test_collected_frontier_uses_remaining_budget_only(self) -> None:
+        session = self.session(max_pages=1)
+        session.get.return_value = html("", "<title>Home</title>")
+        sitemap = SitemapDiscovery((), 0, 0, 0, 0, (), None)
+        with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+            result = crawl_pages(session, additional_urls=(UrlCandidate(ROOT + "extra", "search_console"),))
+        session.get.assert_called_once()
+        self.assertTrue(result.navigation.complete)
+        self.assertEqual(result.stop_reason, "page_budget")
+        report = reconciliation(result.navigation.graph("fixture"), result.graph("fixture"),
+                                result.collected_candidates, result.blocked_collected_urls)
+        self.assertEqual(report["candidates"][0]["state"], "not_attempted")
+
+    def test_collected_frontier_does_not_restart_stopped_navigation(self) -> None:
+        session = self.session(max_pages=1)
+        session.get.return_value = html("", '<a href="/linked">Linked</a>')
+        sitemap = SitemapDiscovery((), 0, 0, 0, 0, (), None)
+        with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+            result = crawl_pages(session, additional_urls=(UrlCandidate(ROOT + "extra", "search_console"),))
+        session.get.assert_called_once()
+        self.assertEqual(result.stop_reason, "page_budget")
+        self.assertFalse(result.navigation.complete)
+        report = reconciliation(result.navigation.graph("fixture"), result.graph("fixture"),
+                                result.collected_candidates, result.blocked_collected_urls)
+        self.assertFalse(report["candidates"][0]["in_expanded"])
+        self.assertEqual(report["candidates"][0]["state"], "not_attempted")

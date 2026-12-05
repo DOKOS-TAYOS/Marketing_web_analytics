@@ -2,9 +2,10 @@
 
 from collections import deque
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from .collected_urls import ResolvedCandidate, UrlCandidate, resolve_candidates
 from .config import CrawlLimits
 from .discovery import SitemapDiscovery, SitemapTraversal, discover_sitemaps
 from .graph import Page, build_graph, write_snapshot
@@ -65,6 +66,9 @@ class CrawlResult:
     recovered_from: str | None = None
     retained_pages: int = 0
     incomplete_link_sources: tuple[str, ...] = ()
+    navigation: "CrawlResult | None" = None
+    collected_candidates: tuple[ResolvedCandidate, ...] = ()
+    blocked_collected_urls: tuple[str, ...] = ()
 
     @property
     def robots_denied_acquisitions(self) -> int:
@@ -117,6 +121,9 @@ class CrawlResult:
             for hop in acquisition.redirects:
                 if hop.target is not None:
                     mark(hop.target, "redirect")
+        for candidate in self.collected_candidates:
+            if candidate.rejection is None and candidate.url is not None:
+                mark(candidate.url, "collected")
         for node in graph["nodes"]:
             node["discovery_sources"] = sorted(sources.get(node["url"], ()))
         graph["crawl"] = {
@@ -157,16 +164,19 @@ def crawl_pages(session: SiteSession, *,
                 on_acquisition: Callable[[Acquisition], None] | None = None,
                 on_phase: Callable[[str], None] | None = None,
                 page_cache: PageCache | None = None,
-                recovery: Recovery | None = None) -> CrawlResult:
+                recovery: Recovery | None = None,
+                additional_urls: tuple[UrlCandidate, ...] = ()) -> CrawlResult:
     """Explore a preauthorized session with independent page and link budgets.
 
-    Depth here is frontier distance from seed or sitemap roots, not graph depth.
+    Depth here is frontier distance from seed, sitemap or collected roots, not graph depth.
+    Collected roots are admitted only after the ordinary frontier is exhausted.
     The graph computes directed hyperlink depth from the original seed alone.
     """
     transport = session.transport
     limits = transport.limits
     policy = transport.policy
     seed = policy.start_url
+    candidates = resolve_candidates(session, additional_urls)
     traversal = SitemapTraversal()
     if on_phase is not None:
         on_phase("sitemaps")
@@ -235,9 +245,38 @@ def crawl_pages(session: SiteSession, *,
             discover(url, 0)
         stop = sitemap.stop_reason
 
+    def finish() -> CrawlResult:
+        # Count retained but unobserved discoveries (including robots/depth skips).
+        pending_count = sum(url not in pages for url in known)
+        return CrawlResult(seed, tuple(pages.values()), tuple(links), tuple(known),
+                           sitemap, tuple(acquisitions), rejected_links, omitted_links,
+                           omitted_urls, pending_count, transport.attempts,
+                           stop or "frontier_exhausted",
+                           len(blocked - pages.keys()), len(depth_limited - pages.keys()),
+                           tuple(sorted(policy.allowed_hosts)), limits, session.scope, transport.body_bytes,
+                           revalidated, page_cache.baseline if page_cache is not None else None,
+                           recovery.crawl_id if recovery is not None else None, retained_pages,
+                           tuple(sorted(incomplete_link_sources)))
+
+    navigation: CrawlResult | None = None
+    supplemental_started = not candidates
     if not session.may_fetch(seed) and not pending and stop is None:
         stop = "robots_denied"
-    while pending and stop is None:
+    while stop is None and (pending or not supplemental_started):
+        if not pending:
+            navigation = finish()
+            supplemental_started = True
+            if on_phase is not None:
+                on_phase("collected_urls")
+            # Deduplicate normalized roots across sources. Existing observations
+            # are not fetched again; previously depth-limited URLs can be promoted.
+            for candidate_url in dict.fromkeys(
+                item.url for item in candidates if item.rejection is None and item.url is not None
+            ):
+                if candidate_url not in pages:
+                    discover(candidate_url, 0)
+            if not pending:
+                break
         url, depth = pending.popleft()
         depth = known[url]
         if url in pages:
@@ -372,14 +411,11 @@ def crawl_pages(session: SiteSession, *,
             stop = "server_throttling"
         refresh_sitemaps()
 
-    # Count retained but unobserved discoveries (including robots/depth skips).
-    pending_count = sum(url not in pages for url in known)
-    return CrawlResult(seed, tuple(pages.values()), tuple(links), tuple(known),
-                       sitemap, tuple(acquisitions), rejected_links, omitted_links,
-                       omitted_urls, pending_count, transport.attempts,
-                       stop or "frontier_exhausted",
-                       len(blocked - pages.keys()), len(depth_limited - pages.keys()),
-                       tuple(sorted(policy.allowed_hosts)), limits, session.scope, transport.body_bytes,
-                       revalidated, page_cache.baseline if page_cache is not None else None,
-                       recovery.crawl_id if recovery is not None else None, retained_pages,
-                       tuple(sorted(incomplete_link_sources)))
+    result = finish()
+    if not candidates:
+        return result
+    # A primary crawl that stopped early must not start a second budget or
+    # imply that collected URLs were verified.
+    return replace(result, navigation=navigation or result,
+                   collected_candidates=candidates,
+                   blocked_collected_urls=tuple(sorted(blocked)))

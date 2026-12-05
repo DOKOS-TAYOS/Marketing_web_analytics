@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from threading import Event
 from uuid import uuid4
 
+from .collected_urls import search_console_urls
 from .config import Config
 from .recovery import RecoveryError
 from .workspace import Workspace
@@ -59,9 +60,20 @@ def run_workspace(workspace: Workspace, args: argparse.Namespace,
                 handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
                 logger.addHandler(handler)
                 try:
+                    additional_urls = ()
+                    if site.database is not None and site.property is not None:
+                        try:
+                            additional_urls = search_console_urls(site.database, site.property)
+                        except (OSError, ValueError, sqlite3.Error):
+                            _LOG.warning("Site %s: stored URL discovery unavailable; continuing ordinary crawl",
+                                         site.id)
+                        if additional_urls:
+                            _LOG.info("Site %s: %d collected URL candidates available",
+                                      site.id, len(additional_urls))
                     codes.append(crawl(config, Event(), publish_current=True,
                                        reuse_previous=not args.full,
-                                       recover=getattr(args, "recover", False)))
+                                       recover=getattr(args, "recover", False),
+                                       **({"additional_urls": additional_urls} if additional_urls else {})))
                 except CrawlCancelled:
                     raise
                 except (OSError, ValueError, sqlite3.Error, TransportError) as exc:
