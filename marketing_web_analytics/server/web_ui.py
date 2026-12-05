@@ -68,9 +68,8 @@ def build_page(root: Path = WEB_ROOT) -> str:
                    '<script>__ENGINE__</script>'):
         source = _replace_once(source, marker, "")
     # Preserve the original single-script lexical scope and declaration hoisting.
-    scripts = '<script src="/assets/viewer.js" defer></script>'
-    source = _replace_once(source, "<script>__APP__</script>", scripts)
-    return source
+    return _replace_once(source, "<script>__APP__</script>",
+                         '<script src="/assets/viewer.js" defer></script>')
 
 
 def viewer_script(root: Path = WEB_ROOT) -> str:

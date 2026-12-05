@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .graph import Page, build_graph, normalize_url, write_snapshot
-from .snapshot import MAX_SNAPSHOT_BYTES, _invalid_constant, _unique_pairs, validate_snapshot
+from .snapshot import MAX_SNAPSHOT_BYTES, _read_bounded_json, validate_snapshot
 
 
 UPSTREAM_VERSION = "0.3.6"
@@ -171,15 +171,11 @@ def import_file(source: Path, destination: Path, *, allow_www_alias: bool = Fals
     """Validate before atomic publication; never overwrite the input bundle."""
     if source.resolve() == destination.resolve():
         raise ValueError("Import destination must differ from source")
-    with source.open("rb") as stream:
-        raw = stream.read(MAX_BUNDLE_BYTES + 1)
-    if len(raw) > MAX_BUNDLE_BYTES:
-        raise ValueError("CrawlSEO export exceeds byte limit")
-    try:
-        bundle = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs,
-                            parse_constant=_invalid_constant)
-    except (UnicodeError, RecursionError) as exc:
-        raise ValueError("Invalid CrawlSEO export encoding or nesting") from exc
+    bundle = _read_bounded_json(
+        source, max_bytes=MAX_BUNDLE_BYTES,
+        limit_error="CrawlSEO export exceeds byte limit",
+        encoding_error="Invalid CrawlSEO export encoding or nesting",
+    )
     graph = import_bundle(bundle, allow_www_alias=allow_www_alias)
     if len(json.dumps(graph, ensure_ascii=False, allow_nan=False, indent=2)
            .encode("utf-8")) + 2 > MAX_SNAPSHOT_BYTES:
