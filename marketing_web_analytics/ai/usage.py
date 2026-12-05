@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from .._sqlite import connect_untrusted
+
 MAX_NANOS = 10**15
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS ai_reservation (
@@ -83,9 +85,7 @@ class UsageLedger:
             connection.executescript(_SCHEMA)
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path, timeout=5.0)
-        connection.execute("PRAGMA trusted_schema=OFF")
-        return connection
+        return connect_untrusted(self.path)
 
     @staticmethod
     def _totals(connection: sqlite3.Connection, month: str) -> dict:

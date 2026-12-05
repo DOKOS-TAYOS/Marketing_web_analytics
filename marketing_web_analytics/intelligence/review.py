@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .._sqlite import connect_untrusted
 from .taxonomy import Taxonomy
 
 
@@ -19,9 +20,7 @@ class ReviewStore:
                        "PRIMARY KEY(site,revision,term))")
 
     def connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=5)
-        db.execute("PRAGMA trusted_schema=OFF")
-        return db
+        return connect_untrusted(self.path)
 
     def get(self, site: str, taxonomy: Taxonomy, terms: list[str]) -> dict[str, list[str]]:
         result = {}

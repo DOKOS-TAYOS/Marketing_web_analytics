@@ -5,6 +5,8 @@ from contextlib import closing
 from pathlib import Path
 from time import time
 
+from .._sqlite import connect_untrusted
+
 MAX_ENTRIES = 10_000
 MAX_VALUE_BYTES = 64 * 1024
 TTL_SECONDS = 7 * 86400
@@ -20,9 +22,7 @@ class InferenceCache:
                        "ON inference_cache(created)")
 
     def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=5.0)
-        db.execute("PRAGMA trusted_schema=OFF")
-        return db
+        return connect_untrusted(self.path)
 
     def get(self, key: str) -> str | None:
         with closing(self._connect()) as db:
