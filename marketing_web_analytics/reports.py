@@ -2,13 +2,12 @@
 
 import csv
 import json
-import os
-import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import BinaryIO
 from urllib.parse import urlsplit
 
+from ._atomic import atomic_output
 from .analytics import associate_pages
 from .opportunities import review_signals
 from .snapshot import load_snapshot, validate_snapshot
@@ -209,22 +208,13 @@ def write_report(destination: Path, report: dict, *, format: str = "json") -> No
     """Atomically publish a bounded UTF-8 report without touching old output on failure."""
     if format not in ("json", "csv") or (format == "csv" and report["kind"] != "page_report"):
         raise ValueError("Unsupported report format")
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="wb", dir=destination.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            writer = _BoundedWriter(stream)
-            if format == "json":
-                json.dump(report, writer, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-                writer.write("\n")
-            else:
-                _write_csv(writer, report)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, destination)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    with atomic_output(destination, mode="wb") as stream:
+        writer = _BoundedWriter(stream)
+        if format == "json":
+            json.dump(report, writer, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+            writer.write("\n")
+        else:
+            _write_csv(writer, report)
 
 
 def compare_files(before: Path, after: Path, destination: Path) -> None:

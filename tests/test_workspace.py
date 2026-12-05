@@ -1,18 +1,19 @@
 """One permanent configuration, bounded selection and stable graph publication."""
 import os
 import re
+import signal
+from dataclasses import replace
 import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch, Mock
 
-from marketing_web_analytics.cli import main, run_crawl
-from marketing_web_analytics.config import Config, CrawlLimits
+from marketing_web_analytics.cli import main
+from marketing_web_analytics.config import Config
 from marketing_web_analytics.crawl import CrawlResult
 from marketing_web_analytics.discovery import SitemapDiscovery
 from marketing_web_analytics.graph import Page
-from marketing_web_analytics.scope import Scope
 from marketing_web_analytics.snapshot import load_snapshot
 from marketing_web_analytics.server.settings import load_settings
 from marketing_web_analytics.workspace import load_workspace, load_secrets
@@ -170,6 +171,29 @@ class WorkspaceTests(unittest.TestCase):
             settings = load_settings(self.path)
         self.assertEqual([item.id for item in settings.datasets], ["alpha"])
         self.assertEqual(settings.datasets[0].graph, alias)
+
+    def test_ctrl_c_preserves_partial_snapshot(self) -> None:
+        config = load_workspace(self.path).sites[0].crawl
+        result = replace(make_result(config, complete=False), stop_reason="cancelled")
+        session = Mock()
+        session.transport.pacing_seconds = 0.0
+        session.transport.hop_seconds = 0.0
+        session.transport.max_hop_seconds = 0.0
+        previous = signal.getsignal(signal.SIGINT)
+
+        def cancel(_session: object, **_kwargs: object) -> CrawlResult:
+            signal.raise_signal(signal.SIGINT)
+            self.assertTrue(create_session.call_args.kwargs["cancellation"].is_set())
+            return result
+
+        with patch("marketing_web_analytics.cli.SiteSession", return_value=session) as create_session, patch(
+                "marketing_web_analytics.cli.crawl_pages", side_effect=cancel):
+            self.assertEqual(main(["crawl", "--config", str(self.path), "--site", "alpha",
+                                   "--confirm-authorized"]), 130)
+        self.assertEqual(signal.getsignal(signal.SIGINT), previous)
+        snapshot = next(config.output_directory.glob("crawl-*.json"))
+        self.assertEqual(load_snapshot(snapshot)["crawl"]["stop_reason"], "cancelled")
+        self.assertFalse((config.output_directory / "graph.json").exists())
 
     def test_crawl_error_has_local_traceback_without_console_details(self) -> None:
         config = load_workspace(self.path).sites[0].crawl

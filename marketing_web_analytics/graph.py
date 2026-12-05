@@ -2,15 +2,15 @@
 
 import hashlib
 import json
-import os
 import re
-import tempfile
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Mapping
 from urllib.parse import urljoin, urlsplit
+
+from ._atomic import atomic_output
 
 
 def normalize_url(url: str) -> str:
@@ -89,6 +89,19 @@ class Page:
     robots: str | None = None
 
 
+def _hyperlink_depths(seed: str, adjacency: Mapping[str, Iterable[str]]) -> dict[str, int]:
+    """Shortest directed hyperlink distances from the seed."""
+    depths = {seed: 0}
+    queue = deque([seed])
+    while queue:
+        source = queue.popleft()
+        for target in adjacency.get(source, ()):
+            if target not in depths:
+                depths[target] = depths[source] + 1
+                queue.append(target)
+    return depths
+
+
 def build_graph(
     site: str,
     crawl_id: str,
@@ -142,14 +155,7 @@ def build_graph(
         edges[source, target] += 1
         adjacency[source].add(target)
 
-    depths = {site: 0}
-    queue = deque([site])
-    while queue:
-        source = queue.popleft()
-        for target in adjacency[source]:
-            if target not in depths:
-                depths[target] = depths[source] + 1
-                queue.append(target)
+    depths = _hyperlink_depths(site, adjacency)
 
     ids = {url: page_id(url) for url in urls}
     nodes = []
@@ -196,17 +202,6 @@ def export_graph(
 
 def write_snapshot(destination: Path, graph: dict, *, indent: int | None = 2) -> None:
     """Atomically serialize a graph built by the internal graph constructors."""
-    temporary: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=destination.parent, delete=False
-        ) as stream:
-            temporary = Path(stream.name)
-            json.dump(graph, stream, ensure_ascii=False, allow_nan=False, indent=indent)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, destination)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    with atomic_output(destination) as stream:
+        json.dump(graph, stream, ensure_ascii=False, allow_nan=False, indent=indent)
+        stream.write("\n")

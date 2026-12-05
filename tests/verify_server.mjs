@@ -25,11 +25,56 @@ try{
  await send("Page.navigate",{url});
  await wait("typeof serverCurrent!=='undefined'&&serverCurrent!==null&&!serverBusy&&analytics!==null","server data not loaded");
  await check("$('nodes').querySelectorAll('circle').length===6","graph");
+ await check(`(()=>{
+  const payload={...analytics,records:analystData.records};
+  let freed=0;
+  const database={prepare(sql){
+   const rows=sql.includes("FROM collection")?payload.coverage:payload.records;
+   let index=-1;
+   return {bind(){},step(){return ++index<rows.length;},get(){return rows[index];},free(){freed++;}};
+  }};
+  const serialize=value=>JSON.stringify(value,(_,v)=>v instanceof Map?[...v]:v instanceof Set?[...v]:v);
+  const offline=calculate(database,payload.property,payload.start,payload.end);
+  const served=ingestServerRecords(payload);
+  if(freed!==2||serialize(offline)!==serialize(served))return false;
+  const original=payload.records;
+  payload.records=[...original,original[0]];
+  for(const [run,message] of [[()=>calculate(database,payload.property,payload.start,payload.end),"Observación duplicada."],[()=>ingestServerRecords(payload),"Observación duplicada."]]){
+   try{run();return false;}catch(e){if(e.message!==message)return false;}
+  }
+  if(freed!==4)return false;
+  payload.records=original.slice(1);
+  for(const [run,message] of [[()=>calculate(database,payload.property,payload.start,payload.end),"Número de observaciones inconsistente."],[()=>ingestServerRecords(payload),"Cobertura inconsistente."]]){
+   try{run();return false;}catch(e){if(e.message!==message)return false;}
+  }
+  return freed===6;
+ })()`,"shared aggregation equivalence and validation");
+ for(const width of [1440,900,600]){
+  await send("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
+  await check("(()=>{const controls=['server-site','server-reload','diagnostics-toggle','ai-provider-toggle','theme-toggle'].map(id=>$(id).getBoundingClientRect());const sameRow=innerWidth<700||Math.max(...controls.map(r=>r.top))-Math.min(...controls.map(r=>r.top))<2;return sameRow&&Math.max(...controls.map(r=>r.height))-Math.min(...controls.map(r=>r.height))<2&&controls.every(r=>r.left>=0&&r.right<=innerWidth)&&document.documentElement.scrollWidth<=innerWidth+2})()","aligned responsive header "+width);
+ }
+ await evaluate("$('diagnostics-toggle').click()");
+ await check("!$('diagnostics-panel').hidden&&$('diagnostics-panel').getBoundingClientRect().height<=innerHeight*.65+2","bounded diagnostics panel");
+ await evaluate("$('diagnostics-toggle').click()");
+ await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+ await check("activeAiProvider==='openai'&&$('chat-provider').value==='openai'&&!$('ai-provider-toggle').disabled","cloud preferred regardless of catalog ordering");
+ await evaluate("document.querySelector('[data-view=chat]').click();$('chat-question').value='Página: ';$('chat-question').setSelectionRange(8,8);$('chat-use-page').click()");
+ await check("$('chat-question').value==='Página: '+graph.site&&$('chat-character-count').textContent===$('chat-question').value.length+' / 1500'&&$('chat-cloud').checked&&$('chat-advanced').checked&&!$('chat-send').disabled","default advanced and cloud consent");
+ await evaluate("$('chat-cloud').click()");
+ await evaluate("document.querySelector('[data-view=chat]').click();$('chat-question').value='Test';$('chat-question').dispatchEvent(new Event('input'))");
+ await check("$('chat-send').disabled&&!$('chat-cloud-label').hidden","cloud requires consent");
+ await evaluate("$('ai-provider-toggle').click()");
+ await check("activeAiProvider==='llama_cpp'&&$('chat-provider').value==='llama_cpp'&&$('intel-provider').value==='llama_cpp'&&!$('chat-cloud').checked&&$('chat-cloud-label').hidden","local selection resets consent");
+ await evaluate("$('ai-provider-toggle').click()");
+ await check("$('chat-send').disabled&&!$('chat-cloud').checked&&$('chat-advanced').checked","switching back preserves manual opt-out");
+ await evaluate("$('ai-provider-toggle').click()");
+ await evaluate("$('chat-advanced').click()");
+
  await evaluate("document.querySelector('[data-view=terms]').click()");
  await check("$('term-table').textContent.includes('example product')","query ranking");
  await evaluate("$('term-table').querySelectorAll('th button')[1].click()");
  await check("$('term-table').querySelectorAll('th')[1].getAttribute('aria-sort')==='descending'&&termRows().every((r,i,rows)=>i===0||rows[i-1].length>=r.length)","server query length descending");
- await evaluate("document.querySelector('[data-view=hierarchy]').click()");
+ await evaluate("document.querySelector('[data-view=explore]').click();$('viewer-tree').click()");
  await check("!$('analysis-hierarchy').hidden","hierarchy");
  await evaluate("$('start').value='2026-11-02';$('apply').click()");
  await wait("!serverBusy&&analytics.start==='2026-11-02'","date application");
@@ -71,6 +116,12 @@ try{
  await check("$('diag-events').querySelector('table')!==null&&!$('diagnostics-export').disabled","event table and export");
  await evaluate("$('diagnostics-toggle').click()");
  await check("$('diagnostics-panel').hidden","close diagnostics");
+ await evaluate("serverProfiles=[{provider:'llama_cpp',model:'synthetic-model'}];chooseAiProvider('llama_cpp')");
+ await check("$('ai-provider-toggle').disabled&&$('chat-provider').value==='llama_cpp'","single local");
+ await evaluate("serverProfiles=[{provider:'openai',model:'synthetic-cloud'}];chooseAiProvider('openai')");
+ await check("$('ai-provider-toggle').disabled&&$('chat-provider').value==='openai'","single cloud");
+ await evaluate("serverProfiles=[];chooseAiProvider('')");
+ await check("$('ai-provider-toggle').disabled&&!$('chat-provider').value&&$('chat-send').disabled","no configured AI");
  if(errors.length)throw Error(errors.join("; "));
  console.log("Server browser smoke passed");
 }finally{ws?.close();chrome.kill();}

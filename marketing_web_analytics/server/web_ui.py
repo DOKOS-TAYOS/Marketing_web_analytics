@@ -46,6 +46,11 @@ def build_page(root: Path = WEB_ROOT) -> str:
                            '<p id="diagnostics-status" role="status"></p>'
                            '<div id="diagnostics-content"></div></section>'
                            '<div class="file-actions" hidden>')
+    source = _replace_once(source, '<button id="theme-toggle"',
+                           '<button id="ai-provider-toggle" class="mode-toggle" type="button" disabled '
+                           'title="IA desactivada" aria-label="IA desactivada">'
+                           '<span id="ai-provider-icon"></span><span id="ai-provider-label">IA apagada</span></button>'
+                           '<button id="theme-toggle"')
     source = _replace_once(source, '</nav>\n<div id="top-page-scope"',
                            '<button data-view="intelligence" aria-pressed="false">Inteligencia comercial</button>'
                            '</nav>\n<div id="top-page-scope"')
@@ -63,9 +68,8 @@ def build_page(root: Path = WEB_ROOT) -> str:
                    '<script>__ENGINE__</script>'):
         source = _replace_once(source, marker, "")
     # Preserve the original single-script lexical scope and declaration hoisting.
-    scripts = '<script src="/assets/viewer.js" defer></script>'
-    source = _replace_once(source, "<script>__APP__</script>", scripts)
-    return source
+    return _replace_once(source, "<script>__APP__</script>",
+                         '<script src="/assets/viewer.js" defer></script>')
 
 
 def viewer_script(root: Path = WEB_ROOT) -> str:

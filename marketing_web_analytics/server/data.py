@@ -2,12 +2,11 @@
 
 import math
 import sqlite3
-from contextlib import closing, contextmanager
-from collections.abc import Iterator
+from contextlib import AbstractContextManager
 from datetime import date
-from time import monotonic
 from typing import Literal
 
+from .._sqlite import read_analytics
 from ..analytics import summarize_pages
 from ..gsc import parse_row
 from ..snapshot import load_snapshot
@@ -43,18 +42,9 @@ def _range(start: date, end: date) -> int:
     return days
 
 
-@contextmanager
-def _read_connection(uri: str, *, deadline_seconds: int | None = None) -> Iterator[sqlite3.Connection]:
-    """Apply the same read-only connection policy to all server queries."""
-    with closing(sqlite3.connect(uri, uri=True, timeout=3.0)) as connection:
-        connection.execute("PRAGMA trusted_schema=OFF")
-        connection.execute("PRAGMA query_only=ON")
-        if deadline_seconds is not None:
-            deadline = monotonic() + deadline_seconds
-            connection.set_progress_handler(lambda: int(monotonic() >= deadline), 10_000)
-        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
-            raise ValueError("Unsupported analytics schema version")
-        yield connection
+def _read_connection(uri: str, *, deadline_seconds: int | None = None) -> AbstractContextManager[sqlite3.Connection]:
+    """Keep the server's shorter SQLite lock timeout."""
+    return read_analytics(uri, timeout=3.0, deadline_seconds=deadline_seconds)
 
 
 def _coverage_counts(coverage: list[tuple[str, str, int]]) -> dict[str, int]:
@@ -148,9 +138,9 @@ def viewer_dates(dataset: Dataset) -> dict:
         start, end = connection.execute(
             "SELECT MIN(day), MAX(day) FROM collection WHERE property=?", (prop,)
         ).fetchone()
-    if start is not None:
-        if date.fromisoformat(start).isoformat() != start or date.fromisoformat(end).isoformat() != end:
-            raise ValueError("Invalid stored dates")
+    if start is not None and (date.fromisoformat(start).isoformat() != start
+                              or date.fromisoformat(end).isoformat() != end):
+        raise ValueError("Invalid stored dates")
     return {"property": prop, "start": start, "end": end}
 
 

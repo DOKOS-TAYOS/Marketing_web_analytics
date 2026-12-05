@@ -13,3 +13,10 @@
 #diagnostics-panel { padding: 1rem; margin: .5rem; border: 1px solid var(--border, #b8c0ca); border-radius: .5rem; }
 #diagnostics-content .analysis-table { overflow-x: auto; margin-bottom: 1rem; }
 #diagnostics-content p { overflow-wrap: anywhere; }
+
+/* Shared provider selection is shown once in the application header. */
+.chat-provider-label{display:none}
+#ai-provider-toggle{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+#ai-provider-icon{display:inline-flex;align-items:center}
+#analysis-intelligence input[type=checkbox]{width:16px;height:16px;min-height:0;margin:0;accent-color:var(--accent);flex:none}
+#analysis-intelligence label:has(input[type=checkbox])>span:last-child{display:flex;align-items:center;gap:6px;min-height:30px}

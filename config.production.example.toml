@@ -9,18 +9,18 @@ exclude_paths = ["/admin", "/login", "/logout", "/account", "/cart", "/checkout"
 exclude_query_parameters = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gclid", "fbclid"]
 
 [crawler]
-max_pages = 5000
-max_depth = 50
-max_requests = 15000
-max_response_bytes = 2097152
-max_total_response_bytes = 1073741824
+max_pages = 30000
+max_depth = 100
+max_requests = 100000
+max_response_bytes = 4194304
+max_total_response_bytes = 17179869184
 max_redirects = 5
-max_duration_seconds = 21600
+max_duration_seconds = 172800
 max_sitemaps = 200
 max_sitemap_depth = 5
-max_discovered_urls = 20000
-max_links = 100000
-timeout_seconds = 15.0
+max_discovered_urls = 200000
+max_links = 2000000
+timeout_seconds = 20.0
 download_delay = 1.0
 respect_robots_txt = true
 

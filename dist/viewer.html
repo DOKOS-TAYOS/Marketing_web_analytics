@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-B+2ljseMLas7Pj1jP3gENkIjdem+r2UwveptRKNlZiY=' 'wasm-unsafe-eval'; style-src 'sha256-fJFtyu89AnLaJzjVflqiyrK3Et9IaskvOgMzIAxXwP4='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-G89fj7FbX5WaooftyoTRIF7+EuPYwrnrULiKvFUaWNQ=' 'wasm-unsafe-eval'; style-src 'sha256-YDiUEMzfEws6zMrDr9o8N10Ke83ZHbTRvb7p6U+vW54='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Marketing Web Analytics | Explorer</title>
 <style>
 :root{color-scheme:light;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;--ink:#19313e;--sub:#607580;--line:#dce6e8;--accent:#087e83;--light:#e6f4f3;--paper:#fff;--bg:#f4f7f7}
@@ -154,6 +154,87 @@ button,input,select{min-height:30px;border-color:var(--control-border)}button{li
 
 /* Rich chat results: rendered locally from typed values, never model HTML. */
 .chat-rich-blocks{display:grid;gap:14px;min-width:0}.chat-rich-blocks .analysis-table{max-height:350px}.chat-chart{margin:0;border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0;background:var(--paper)}.chat-chart figcaption{font-weight:600;margin-bottom:8px}.chat-chart>svg{display:block;width:100%;height:auto;color:var(--ink)}.chat-chart-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:.78rem;margin:5px 0 10px}.chat-chart-legend>span{display:inline-flex;align-items:center;gap:5px}.chat-chart-legend svg{width:12px;height:12px}.chat-markdown math[display=block]{display:block;margin:10px auto;max-width:100%;overflow:auto}.chat-markdown math{font-size:1.04em}.chat-markdown a{overflow-wrap:anywhere}.chat-markdown .analysis-table{max-width:100%;overflow:auto}.chat-rich-blocks>small{font-size:.75rem}.chat-compose-actions #chat-cloud-label{max-width:100%}
+
+/* Compact, keyboard-accessible workspace controls. */
+#sidebar-toggle{margin-left:auto}
+#workspace.sidebar-collapsed{grid-template-columns:42px 0 minmax(0,1fr) 8px clamp(210px,var(--right-width,21vw),30vw)}
+#workspace.sidebar-collapsed .left{padding:5px;min-width:0}
+#workspace.sidebar-collapsed .left>*:not(.panel-top),#workspace.sidebar-collapsed .panel-top>*:not(#sidebar-toggle){display:none}
+#workspace.sidebar-collapsed #sidebar-toggle{margin:0}
+.section-legend-details>summary{cursor:pointer;color:var(--link);font-size:.76rem;width:max-content}
+.section-legend-details #section-legend{max-height:min(35vh,260px);overflow:auto;margin-top:6px}
+.ranked-page-url{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:6px}
+.ranked-page-actions{display:flex;align-items:center;gap:3px;white-space:nowrap}
+.ranked-page-actions .mini-action{margin:0}
+.ranked-action-placeholder{width:26px;flex:none}
+.ranked-page-content{min-width:0;overflow-wrap:anywhere}
+.compact-export{min-height:30px;padding:4px 8px;line-height:1.2}
+header .server-site{align-items:center}
+header .server-site label{justify-content:center}
+.analysis-nav{justify-content:flex-start;flex-wrap:wrap}
+@media(max-width:1100px){#workspace.sidebar-collapsed{grid-template-columns:42px minmax(0,1fr)}#workspace.sidebar-collapsed .right{grid-column:1/-1}}
+@media(max-width:760px){#workspace.sidebar-collapsed{display:block}#workspace.sidebar-collapsed .left{width:42px}}
+
+/* The same bounded viewer is used for exploration and route selection. */
+.viewer-modes,.route-pick-controls{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.viewer-modes button,.route-pick-controls button{font-size:.76rem;padding:4px 8px;min-height:28px}
+.viewer-modes button[aria-pressed=true],.route-pick-controls button[aria-pressed=true]{background:var(--surface-alt);color:var(--link);border-color:var(--accent)}
+.route-pick-controls{font-size:.78rem;color:var(--sub);margin:8px 0}
+#route-viewer-slot #workspace{padding:0;margin-top:8px}
+#analysis-hierarchy{border:0;padding:0;overflow:visible}
+#analysis-hierarchy .hierarchy-modes{display:none}
+#analysis-hierarchy .analysis-heading{margin:5px 0}
+#analysis-hierarchy .analysis-heading h2{font-size:.85rem}
+#workspace.sidebar-collapsed{grid-template-columns:30px 0 minmax(0,1fr) 8px clamp(210px,var(--right-width,21vw),30vw)}
+#workspace.sidebar-collapsed .left{padding:2px}
+#workspace.sidebar-collapsed #sidebar-toggle{width:24px;min-width:24px;height:28px;padding:0}
+#workspace.sidebar-collapsed #resize-left{visibility:hidden}
+@media(max-width:1100px){#workspace.sidebar-collapsed{grid-template-columns:30px minmax(0,1fr)}}
+@media(max-width:760px){#workspace.sidebar-collapsed .left{width:30px}}
+.node.route-origin{stroke:#16a36d;stroke-width:4}
+.node.route-destination{stroke:#e79b28;stroke-width:4;stroke-dasharray:6 3}
+.node.route-origin.route-destination{stroke:#16a36d;stroke-dasharray:6 3}
+.route-details{margin:5px 0;font-size:.8rem}
+.route-details summary{cursor:pointer;color:var(--link);width:max-content}
+.report-secondary{align-items:center}
+.report-secondary #top-page-scope{flex:1 1 100%;max-width:640px}
+.report-secondary>button{align-self:center;min-height:30px;padding:4px 8px}
+.history-breakdown>.analysis-controls{margin:0;align-items:end}
+.history-breakdown .selection-chips{min-height:0}
+.site-tree [aria-current=true]{font-weight:700;outline:2px solid var(--accent);outline-offset:2px}
+.sitemap-card[aria-current=true]{outline:3px solid var(--accent);outline-offset:2px}
+:root[data-theme=dark] .node.route-origin{stroke:#3fe2a1}
+:root[data-theme=dark] .node.route-destination{stroke:#ffc15c}
+:root[data-theme=dark] .node.route-origin.route-destination{stroke:#3fe2a1}
+
+/* Keep the server controls on one baseline and wrap the data toolbar as a unit. */
+header:has(.server-site){align-items:center;gap:6px 8px}
+header .server-site{align-items:center;gap:6px;flex-wrap:nowrap}
+header .server-site label{flex-direction:row;align-items:center;gap:5px;font-size:0}
+header .server-site label::before{content:"Web";font-size:.72rem;color:var(--sub)}
+header .server-site select{font-size:.78rem;min-height:32px}
+header .server-site button,#ai-provider-toggle,#theme-toggle{min-height:32px}
+header #diagnostics-panel{order:10;flex:1 1 100%;min-width:0}
+@media(max-width:1250px){header:has(.server-site) .toolbar{flex:1 1 100%;justify-content:flex-start;flex-wrap:wrap}}
+@media(max-width:760px){header:has(.server-site) .toolbar{gap:6px}header:has(.server-site) #date-controls{flex-wrap:wrap;white-space:normal;max-width:100%}}
+header #diagnostics-panel{max-height:min(65dvh,700px);overflow:auto;overscroll-behavior:contain}
+
+/* Keep composition controls distinct from the explicit Cloud consent. */
+.chat-scroll:has(.chat-empty:not([hidden])){height:clamp(220px,32dvh,360px)}
+.chat-input-shell{border-radius:12px;padding:10px 12px}
+.chat-compose-actions{gap:6px;align-items:center}
+#chat-use-page{font-size:.76rem;min-height:28px;padding:4px 8px}
+#chat-character-count{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chat-compose-actions #chat-send{margin-left:2px;flex:none}
+.chat-consent{border-top:1px solid var(--line);margin-top:8px;padding:8px 2px 0;align-items:flex-start;line-height:1.4}
+.chat-consent input{margin-top:2px;flex:none}
+.chat-starters{max-width:780px}
+@media(max-width:760px){.chat-scroll:has(.chat-empty:not([hidden])){height:clamp(200px,28dvh,300px)}#chat-character-count{margin-left:0}.chat-compose-actions #chat-send{margin-left:auto}}
+
+.chat-thinking{display:flex;align-items:center;gap:8px}
+.chat-spinner{width:16px;height:16px;flex:none;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:chat-spin .8s linear infinite}
+@keyframes chat-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.chat-spinner{animation:none;border-color:var(--accent);border-right-color:transparent}}
 </style>
 </head>
 <body>
@@ -162,18 +243,18 @@ button,input,select{min-height:30px;border-color:var(--control-border)}button{li
 <div id="date-controls" hidden><label title="Propiedad Search Console"><select id="property" aria-label="Propiedad"></select></label><label title="Desde"><input id="start" type="date" aria-label="Desde"></label><span class="date-separator" aria-hidden="true">–</span><label title="Hasta"><input id="end" type="date" aria-label="Hasta"></label><button id="apply" class="accept-action icon-action" title="Aplicar intervalo" aria-label="Aplicar intervalo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button><span id="coverage-brief" class="muted" hidden></span></div>
 </div></header>
 <div id="status" role="status" aria-live="polite">Abre el JSON de un rastreo. Puedes añadir después una base SQLite de Search Console.</div>
-<nav id="analysis-nav" class="analysis-nav" aria-label="Vistas de análisis" hidden><button data-view="explore" aria-pressed="true">Explorar</button><button data-view="hierarchy" aria-pressed="false">Jerarquía del sitio</button><button data-view="pages" aria-pressed="false">Páginas</button><button data-view="terms" aria-pressed="false">Consultas</button><button data-view="history" aria-pressed="false">Evolución</button><button data-view="routes" aria-pressed="false">Rutas</button><button data-view="audit" aria-pressed="false">Auditoría</button><button data-view="reports" aria-pressed="false">Informes</button><button data-view="chat" aria-pressed="false">Chatbot</button></nav>
+<nav id="analysis-nav" class="analysis-nav" aria-label="Vistas de análisis" hidden><button data-view="explore" aria-pressed="true">Mapa</button><button data-view="pages" aria-pressed="false">Páginas</button><button data-view="terms" aria-pressed="false">Consultas</button><button data-view="history" aria-pressed="false">Evolución</button><button data-view="routes" aria-pressed="false">Rutas</button><button data-view="audit" aria-pressed="false">Auditoría</button><button data-view="reports" aria-pressed="false">Informes</button><button data-view="chat" aria-pressed="false">Chatbot</button></nav>
 <div id="top-page-scope" class="top-page-scope" hidden><label>Filtrar consultas por página<input id="term-page-input" type="search" placeholder="Busca URL o título" autocomplete="off"></label><button id="term-page-add" class="icon-action accept-action" title="Añadir página" aria-label="Añadir página"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button id="term-page-selected" class="icon-action " title="Añadir página del mapa" aria-label="Añadir página del mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="2"/></svg></button><button id="term-page-clear" class="icon-action danger-action" title="Quitar filtro de páginas" aria-label="Quitar filtro de páginas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7"/></svg></button><div id="term-page-chips" class="selection-chips" aria-live="polite"></div><div id="page-suggestions" class="page-suggestions" hidden></div></div>
 <main id="workspace" hidden>
 <aside class="left panel">
-<div class="panel-top"><h2>Páginas</h2><button id="reset" class="icon-action " title="Restablecer filtros" aria-label="Restablecer filtros"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></svg></button></div>
+<div class="panel-top"><h2>Páginas</h2><button id="sidebar-toggle" class="icon-action" type="button" aria-label="Contraer panel de páginas" title="Contraer panel de páginas" aria-expanded="true">‹</button><button id="reset" class="icon-action " title="Restablecer filtros" aria-label="Restablecer filtros"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></svg></button></div>
 <label class="search">Buscar URL o título<input id="search" type="search" placeholder="p. ej. productos"></label>
 <div class="filters"><label>Estado<select id="state"><option value="all">Todos</option><option value="error">Errores</option><option value="observed">Observadas</option><option value="unknown">No observadas</option></select></label><label>Orden<select id="sort"><option value="links">Enlaces entrantes</option><option value="outgoing">Enlaces salientes</option><option value="ctr">CTR</option><option value="position">Mejor posición media</option><option value="depth">Profundidad</option><option value="clicks">Clics</option><option value="impressions">Impresiones</option><option value="url">URL</option></select></label></div>
 <div id="page-count" class="muted"></div><div id="pages" class="page-list"></div><div class="pager"><button id="prev" class="icon-action" title="Página anterior" aria-label="Página anterior"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><button id="next" class="icon-action" title="Página siguiente" aria-label="Página siguiente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
 </aside>
-<div id="resize-left" class="splitter" role="separator" aria-label="Anchura del panel de páginas" aria-orientation="vertical" aria-valuemin="180" aria-valuemax="500" aria-valuenow="250" tabindex="0"></div><section class="graph panel"><div class="graph-top"><div class="graph-title"><h2>Mapa de enlaces</h2><span id="graph-count" class="sr-only"></span><button id="graph-count-help" class="icon-action" aria-label="Cobertura del mapa" aria-describedby="graph-count" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg></button><span id="graph-count-tip" role="tooltip" hidden></span></div><div class="graph-tools"><label title="Tamaño de nodos"><select id="size" aria-label="Tamaño de nodos"><option value="links">Entrantes</option><option value="uniform">Uniforme</option><option value="clicks">Clics</option><option value="impressions">Impresiones</option></select></label><button id="exit-route-map" hidden class="icon-action danger-action" title="Salir del mapa de ruta" aria-label="Salir del mapa de ruta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><select id="node-color" aria-label="Color de nodos" hidden><option value="section">Sección web</option><option value="status">Estado HTTP</option></select><button id="node-color-toggle" class="mode-toggle" title="Alternar color por sección o estado HTTP" aria-label="Color por sección web; cambiar a estado HTTP" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="7" r="3"/><circle cx="18" cy="7" r="3"/><circle cx="12" cy="18" r="3"/><path d="m8 10 3 5m5-5-3 5"/></svg><span>Sección</span></button><select id="layout-mode" aria-label="Distribución" hidden><option value="clusters">Comunidades por ruta</option><option value="force">Fuerzas</option></select><button id="layout-toggle" class="icon-action" title="Distribución por rutas; cambiar a fuerzas" aria-label="Distribución por rutas; cambiar a fuerzas" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="8" y="14" width="8" height="7" rx="1"/></svg></button><label class="graph-check" title="Ocultar descargas"><input id="hide-downloads" type="checkbox" aria-label="Ocultar descargas">Desc.</label><label class="graph-check" title="Ocultar wp-content"><input id="hide-wp-content" type="checkbox" aria-label="Ocultar wp-content">WP</label><button id="fit" class="icon-action" title="Encuadrar todos los nodos" aria-label="Ajustar mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button><button id="reset-layout" class="icon-action" title="Restablecer posiciones del mapa" aria-label="Restablecer posiciones del mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></svg></button><button id="zoom-in" aria-label="Acercar">+</button><button id="zoom-out" aria-label="Alejar">−</button><label class="zoom-control" title="Zoom"><input id="zoom-slider" type="range" min="25" max="800" value="100" step="1" aria-label="Zoom relativo al encuadre"><output id="zoom-value">100%</output></label></div></div>
+<div id="resize-left" class="splitter" role="separator" aria-label="Anchura del panel de páginas" aria-orientation="vertical" aria-valuemin="180" aria-valuemax="500" aria-valuenow="250" tabindex="0"></div><section class="graph panel"><div class="graph-top"><div class="graph-title"><h2>Visualizador</h2><div class="viewer-modes" role="group" aria-label="Representación"><button id="viewer-map" aria-pressed="true">Mapa de enlaces</button><button id="viewer-tree" aria-pressed="false">Árbol</button><button id="viewer-visual" aria-pressed="false">Visual</button></div><span id="graph-count" class="sr-only"></span><button id="graph-count-help" class="icon-action" aria-label="Cobertura del mapa" aria-describedby="graph-count" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg></button><span id="graph-count-tip" role="tooltip" hidden></span></div><div class="graph-tools"><label title="Tamaño de nodos"><select id="size" aria-label="Tamaño de nodos"><option value="links">Entrantes</option><option value="uniform">Uniforme</option><option value="clicks">Clics</option><option value="impressions">Impresiones</option></select></label><button id="exit-route-map" hidden class="icon-action danger-action" title="Salir del mapa de ruta" aria-label="Salir del mapa de ruta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><select id="node-color" aria-label="Color de nodos" hidden><option value="section">Sección web</option><option value="status">Estado HTTP</option></select><button id="node-color-toggle" class="mode-toggle" title="Alternar color por sección o estado HTTP" aria-label="Color por sección web; cambiar a estado HTTP" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="7" r="3"/><circle cx="18" cy="7" r="3"/><circle cx="12" cy="18" r="3"/><path d="m8 10 3 5m5-5-3 5"/></svg><span>Sección</span></button><select id="layout-mode" aria-label="Distribución" hidden><option value="clusters">Comunidades por ruta</option><option value="force">Fuerzas</option></select><button id="layout-toggle" class="icon-action" title="Distribución por rutas; cambiar a fuerzas" aria-label="Distribución por rutas; cambiar a fuerzas" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="8" y="14" width="8" height="7" rx="1"/></svg></button><label class="graph-check" title="Ocultar descargas"><input id="hide-downloads" type="checkbox" aria-label="Ocultar descargas">Desc.</label><label class="graph-check" title="Ocultar wp-content"><input id="hide-wp-content" type="checkbox" aria-label="Ocultar wp-content">WP</label><button id="fit" class="icon-action" title="Encuadrar todos los nodos" aria-label="Ajustar mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button><button id="reset-layout" class="icon-action" title="Restablecer posiciones del mapa" aria-label="Restablecer posiciones del mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></svg></button><button id="zoom-in" aria-label="Acercar">+</button><button id="zoom-out" aria-label="Alejar">−</button><label class="zoom-control" title="Zoom"><input id="zoom-slider" type="range" min="25" max="800" value="100" step="1" aria-label="Zoom relativo al encuadre"><output id="zoom-value">100%</output></label></div></div>
 <div id="graph-wrap"><svg id="map" viewBox="0 0 1000 800" role="group" aria-label="Grafo dirigido de enlaces"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 7 3.5 0 7Z" fill="#809ca1"/></marker><marker id="arrow-active" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 8 4 0 8Z" fill="#087e83"/></marker></defs><g id="clusters"></g><g id="edges"></g><g id="nodes"></g><g id="labels"></g></svg><div id="hover" role="tooltip" hidden></div></div>
-<div class="graph-bottom"><div class="legend"><span><i class="dot ok"></i>Observada</span><span><i class="dot error"></i>Error</span><span><i class="dot unknown"></i>No observada</span></div><div id="section-legend" class="legend"></div><p class="muted">Arrastra los nodos para recolocarlos; arrastra el fondo para desplazar el mapa. Con el foco sobre un nodo, Mayús + flechas también lo mueve. Ajustar encuadra. Rueda: desplazar; Ctrl + rueda: zoom hacia el cursor. El filtro de descargas solo oculta URL por extensión o ruta; no elimina datos. Grupos de rutas según la jerarquía URL; no similitud semántica. Las flechas muestran enlaces reales.</p></div></section>
+<div class="graph-bottom"><div class="legend"><span><i class="dot ok"></i>Observada</span><span><i class="dot error"></i>Error</span><span><i class="dot unknown"></i>No observada</span></div><details class="section-legend-details"><summary>Secciones del mapa</summary><div id="section-legend" class="legend"></div></details><p class="muted">Arrastra los nodos para recolocarlos; arrastra el fondo para desplazar el mapa. Con el foco sobre un nodo, Mayús + flechas también lo mueve. Ajustar encuadra. Rueda: desplazar; Ctrl + rueda: zoom hacia el cursor. El filtro de descargas solo oculta URL por extensión o ruta; no elimina datos. Grupos de rutas según la jerarquía URL; no similitud semántica. Las flechas muestran enlaces reales.</p></div></section>
 <div id="resize-right" class="splitter" role="separator" aria-label="Anchura del inspector" aria-orientation="vertical" aria-valuemin="210" aria-valuemax="500" aria-valuenow="310" tabindex="0"></div><aside class="right panel"><div class="panel-top"><h2>Inspector</h2></div><div id="selected"></div><nav class="tabs" aria-label="Inspector"><button data-tab="detail" aria-pressed="true">Resumen</button><button data-tab="neighbors" aria-pressed="false">Enlaces</button><button data-tab="analytics" aria-pressed="false">Google</button><button data-tab="review" aria-pressed="false">Revisar</button></nav><div id="inspector" class="inspector-scroll"></div></aside>
 </main>
 <section id="analysis" class="analysis-shell" hidden>
@@ -181,7 +262,7 @@ button,input,select{min-height:30px;border-color:var(--control-border)}button{li
  <section class="panel analysis-panel" id="analysis-pages" hidden><div class="analysis-heading"><div><h2>Rendimiento de páginas</h2><p class="muted">Estructura y métricas orgánicas por URL exacta. Incluye URL sin correspondencia en el grafo.</p></div><div class="export-actions"><button id="pages-export" class="compact-export" title="Exportar páginas CSV" aria-label="Exportar páginas CSV"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg> CSV</button><button id="pages-xlsx" class="compact-export" title="Exportar páginas Excel" aria-label="Exportar páginas Excel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg> Excel</button></div></div><div class="analysis-controls"><label>Buscar URL o título<input id="rank-search" type="search"></label><label>Consulta asociada<input id="rank-query-search" type="search" placeholder="Texto de consulta"></label><label>HTTP<select id="rank-http"><option value="all">Todos</option><option value="none">Sin código</option><option value="2xx">2xx</option><option value="3xx">3xx</option><option value="4xx">4xx</option><option value="5xx">5xx</option></select></label><label>Ordenar por<select id="rank-sort"><option value="http">Estado HTTP</option><option value="clicks" selected>Clics de Google</option><option value="impressions">Impresiones</option><option value="ctr">CTR</option><option value="position">Mejor posición media</option><option value="incoming">Entrantes</option><option value="outgoing">Salientes</option><option value="depth">Profundidad menor</option><option value="url">URL</option></select></label><label>Estado<select id="rank-state"><option value="all">Todos</option><option value="matched">En el grafo</option><option value="unmatched">Solo Google</option><option value="error">Errores</option></select></label></div><div id="rank-summary" class="summary-strip"></div><div id="rank-table" class="analysis-table"></div><div class="analysis-pager"><button id="rank-prev" class="icon-action" title="Página anterior" aria-label="Página anterior"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><span id="rank-count"></span><button id="rank-next" class="icon-action" title="Página siguiente" aria-label="Página siguiente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div></section>
  <section class="panel analysis-panel" id="analysis-terms" hidden><div class="analysis-heading"><div><h2>Consultas de búsqueda</h2><p class="muted">Impresiones de filas página-consulta, no volumen de búsquedas ni usuarios únicos.</p></div><div class="export-actions"><button id="terms-export" class="compact-export" title="Exportar consultas CSV" aria-label="Exportar consultas CSV"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg> CSV</button><button id="terms-xlsx" class="compact-export" title="Exportar consultas Excel" aria-label="Exportar consultas Excel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg> Excel</button></div></div><div class="analysis-controls"><label>Buscar término<input id="term-search" type="search" placeholder="Consulta de búsqueda"></label><label>Ordenar por<select id="term-sort"><option value="term">Consulta</option><option value="length">Longitud (palabras)</option><option value="impressions" selected>Impresiones</option><option value="clicks">Clics</option><option value="ctr">CTR</option><option value="position">Mejor posición media</option><option value="pages">Número de URL</option></select></label><label>Coincidencia<select id="term-overlap"><option value="all">Todas</option><option value="shared">Varias URL con impresiones</option></select></label></div><div class="analysis-columns"><div><div id="term-table" class="analysis-table"></div><div class="analysis-pager"><button id="term-prev" class="icon-action" title="Página anterior" aria-label="Página anterior"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><span id="term-count"></span><button id="term-next" class="icon-action" title="Página siguiente" aria-label="Página siguiente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div></div><div id="term-detail" class="detail-block"></div></div></section>
  <section class="panel analysis-panel" id="analysis-history" hidden><div class="analysis-heading"><div><h2>Evolución temporal</h2><p class="muted">Datos diarios del intervalo activo. Los días ausentes no se rellenan con ceros.</p></div><div class="export-actions"><button id="history-export" class="compact-export" title="Exportar evolución CSV" aria-label="Exportar evolución CSV"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg> CSV</button><button id="history-xlsx" class="compact-export" title="Exportar evolución Excel" aria-label="Exportar evolución Excel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg> Excel</button></div></div><div class="analysis-controls"><label class="history-mode-label">Vista<select id="history-scope"><option value="all">Toda la propiedad</option><option value="breakdown">Páginas y consultas</option><option value="page">Página del mapa (solo total)</option><option value="term">Consulta seleccionada</option><option value="compare">Comparar series elegidas</option></select></label><label class="history-metric-label">Métrica<select id="history-metric"><option value="clicks">Clics</option><option value="impressions">Impresiones</option><option value="ctr">CTR</option><option value="position">Posición media</option></select></label><div class="history-page-picker"><label>Páginas para analizar<input id="breakdown-page" type="search" autocomplete="off" placeholder="Escribe una URL o título" aria-controls="breakdown-suggestions"></label><button id="breakdown-apply" class="accept-action" title="Añadir página (Enter)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Añadir</button><button id="breakdown-map" class="icon-action" title="Añadir página seleccionada en el mapa" aria-label="Añadir página del mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="2"/></svg></button><div id="breakdown-suggestions" class="page-suggestions" hidden></div></div></div><div id="history-breakdown" class="history-breakdown" hidden><div class="analysis-controls"><div id="breakdown-pages" class="selection-chips" aria-live="polite"></div><label>Consultas principales<select id="breakdown-order"><option value="impressions">Impresiones</option><option value="clicks">Clics</option></select></label><button id="breakdown-clear" class="icon-action danger-action" title="Quitar todas las páginas" aria-label="Quitar todas las páginas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14m-12 0 1 14h8l1-14M9 6V3h6v3"/></svg></button></div><p class="muted">Total conjunto de las URL seleccionadas y hasta siete consultas agregadas sobre esas mismas URL. No se suman entre sí. Solo filas visibles de Google.</p><div id="breakdown-terms" class="selection-chips"></div></div><div id="history-compare" hidden><div class="scope-picker"><label>Página (URL exacta)<input id="history-page-input" type="search" list="analysis-page-options"></label><button id="history-page-add">Añadir serie de página</button><label>Consulta exacta<input id="history-term-input" type="search" list="analysis-term-options"></label><button id="history-term-add">Añadir serie de consulta</button><button id="history-pair-add">Añadir serie URL + consulta</button><button id="history-clear" class="icon-action danger-action" title="Limpiar comparación" aria-label="Limpiar comparación"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7"/></svg></button><div id="history-chips" class="selection-chips" aria-live="polite"></div></div><p class="muted">Hasta 8 series. Si seleccionas páginas en Consultas, las series de términos se restringen a esas URL. Una serie de página contiene sus consultas visibles. URL + consulta utiliza exclusivamente esa combinación, con independencia del filtro de Consultas.</p></div><datalist id="analysis-page-options"></datalist><datalist id="analysis-term-options"></datalist><div id="history-caption" class="notice"></div><div id="history-summary" class="summary-strip"></div><div id="history-chart" class="chart-frame"></div><span id="history-chart-help" class="muted">Los puntos ámbar indican recogidas limitadas; las interrupciones representan métricas no disponibles.</span><details class="history-details"><summary>Ver datos diarios</summary><div id="history-table" class="analysis-table"></div></details></section>
- <section class="panel analysis-panel" id="analysis-routes" hidden><div class="analysis-heading"><div><h2>Rutas y distancia mínima</h2><p class="muted">Calculada sobre todos los enlaces del JSON, no solo el subconjunto dibujado.</p></div></div><div class="analysis-controls"><div class="route-picker"><label>Origen<input id="route-from" type="search" autocomplete="off" placeholder="URL o título" aria-controls="route-from-suggestions"></label><button id="route-use-from" class="icon-action" title="Usar página seleccionada como origen" aria-label="Usar página seleccionada como origen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="2"/></svg></button><div id="route-from-suggestions" class="page-suggestions" hidden></div></div><div class="route-picker"><label>Destino<input id="route-to" type="search" autocomplete="off" placeholder="URL o título" aria-controls="route-to-suggestions"></label><button id="route-use-to" class="icon-action" title="Usar página seleccionada como destino" aria-label="Usar página seleccionada como destino"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="2"/></svg></button><div id="route-to-suggestions" class="page-suggestions" hidden></div></div><label>Dirección<select id="route-mode"><option value="directed">Seguir enlaces</option><option value="undirected">Ignorar dirección (conectividad)</option></select></label><button id="route-run" class="accept-action"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg> Calcular</button><button id="route-clear" class="icon-action danger-action" title="Limpiar ruta" aria-label="Limpiar ruta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14m-12 0 1 14h8l1-14M9 6V3h6v3"/></svg></button></div><div id="route-result" aria-live="polite"></div></section>
+ <section class="panel analysis-panel" id="analysis-routes" hidden><div class="analysis-heading"><div><h2>Rutas y distancia mínima</h2><p class="muted">Calculada sobre todos los enlaces del JSON, no solo el subconjunto dibujado.</p></div></div><div class="analysis-controls"><div class="route-picker"><label>Origen<input id="route-from" type="search" autocomplete="off" placeholder="URL o título" aria-controls="route-from-suggestions"></label><button id="route-use-from" class="icon-action" title="Usar página seleccionada como origen" aria-label="Usar página seleccionada como origen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="2"/></svg></button><div id="route-from-suggestions" class="page-suggestions" hidden></div></div><div class="route-picker"><label>Destino<input id="route-to" type="search" autocomplete="off" placeholder="URL o título" aria-controls="route-to-suggestions"></label><button id="route-use-to" class="icon-action" title="Usar página seleccionada como destino" aria-label="Usar página seleccionada como destino"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="2"/></svg></button><div id="route-to-suggestions" class="page-suggestions" hidden></div></div><button id="route-swap" class="icon-action" type="button" title="Intercambiar origen y destino" aria-label="Intercambiar origen y destino">⇄</button><label>Dirección<select id="route-mode"><option value="directed">Seguir enlaces</option><option value="undirected">Ignorar dirección (conectividad)</option></select></label><button id="route-run" class="accept-action"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg> Calcular</button><button id="route-clear" class="icon-action danger-action" title="Limpiar ruta" aria-label="Limpiar ruta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14m-12 0 1 14h8l1-14M9 6V3h6v3"/></svg></button></div><div class="route-pick-controls" role="group" aria-label="Selección en el visualizador"><span>Al pulsar una página:</span><button id="route-pick-from" type="button" aria-pressed="true">Elegir origen</button><button id="route-pick-to" type="button" aria-pressed="false">Elegir destino</button><span id="route-pick-status" role="status">Selecciona el origen en el visualizador.</span></div><div id="route-result" aria-live="polite"></div><div id="route-viewer-slot"></div></section>
  <section class="panel analysis-panel" id="analysis-audit" hidden><div class="analysis-heading"><div><h2>Auditoría estructural y SEO</h2><p class="muted">Indicios derivados de observaciones; no equivalen a diagnósticos de indexación ni a una auditoría completa.</p></div><div class="export-actions"><button id="audit-export" class="compact-export" title="Exportar auditoría CSV" aria-label="Exportar auditoría CSV"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg> CSV</button><button id="audit-xlsx" class="compact-export" title="Exportar auditoría Excel" aria-label="Exportar auditoría Excel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg> Excel</button></div></div><div id="audit-summary" class="summary-strip"></div><div class="analysis-controls"><label>Indicio<select id="audit-kind"><option value="all">Todos</option><option value="http">HTTP de error enlazado</option><option value="unreachable">No alcanzada desde la raíz</option><option value="no-incoming">Sin enlaces entrantes observados</option><option value="deep">Profundidad ≥ 4</option><option value="title">Sin título</option><option value="description">Sin descripción</option><option value="h1">Sin H1</option><option value="ctr">CTR para revisar</option></select></label><label class="audit-check"><input id="audit-hide-downloads" type="checkbox">Ocultar descargas</label><label class="audit-check"><input id="audit-hide-wp-content" type="checkbox">Ocultar wp-content</label></div><div id="audit-table" class="analysis-table"></div><div class="analysis-pager"><button id="audit-prev" class="icon-action" title="Página anterior" aria-label="Página anterior"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><span id="audit-count"></span><button id="audit-next" class="icon-action" title="Página siguiente" aria-label="Página siguiente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div></section>
  <section class="panel analysis-panel" id="analysis-reports" hidden><div class="analysis-heading"><div><h2>Informes y exportaciones</h2><p class="muted">Resultados locales del grafo y del intervalo aplicado. No se altera el SQLite original.</p></div><div class="export-actions"><button id="report-print" class="primary">Informe PDF / imprimir</button><button id="report-docx">Informe Word (.docx)</button><button id="report-json">Descargar resumen JSON</button></div></div><div class="export-actions report-secondary"><button id="report-pages">CSV de páginas</button><button id="report-terms">CSV de consultas</button><button id="report-history">CSV de evolución activa</button><button id="report-audit">CSV de auditoría</button><button id="report-pages-xlsx">Excel de páginas</button><button id="report-terms-xlsx">Excel de consultas</button><button id="report-history-xlsx">Excel de evolución</button><button id="report-audit-xlsx">Excel de auditoría</button></div><div id="report-content"></div><p class="notice">Las exportaciones pueden contener URL y consultas sensibles. Comparte únicamente datos autorizados. El resumen JSON no incluye consultas individuales.</p></section>
 <section class="panel analysis-panel chat-panel" id="analysis-chat" hidden aria-label="Chatbot">
@@ -203,7 +284,7 @@ button,input,select{min-height:30px;border-color:var(--control-border)}button{li
    <div id="chat-message" class="chat-message muted" role="status" hidden></div>
    <div class="chat-input-shell">
     <label class="sr-only" for="chat-question">Pregunta</label><textarea id="chat-question" maxlength="1500" rows="2" placeholder="Pregunta sobre tus datos…"></textarea>
-    <div class="chat-compose-actions"><label id="chat-advanced-label" class="chat-checkbox" hidden title="Permite encadenar consultas, cálculos y gráficas; puede consumir más tokens"><input id="chat-advanced" type="checkbox"> Análisis avanzado</label><div class="chat-format"><button id="chat-bold" type="button" title="Negrita Markdown" aria-label="Negrita Markdown"><b>B</b></button><button id="chat-code" type="button" title="Código Markdown" aria-label="Código Markdown">&lt;/&gt;</button></div><label id="chat-cloud-label" class="chat-checkbox" hidden><input type="checkbox" id="chat-cloud"> <span id="chat-cloud-text">Autorizar pregunta e historial a OpenAI</span></label><button id="chat-send" class="accept-action icon-action" title="Enviar (Enter)" aria-label="Enviar mensaje" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div>
+    <div class="chat-compose-actions"><button id="chat-use-page" type="button" title="Insertar la URL seleccionada en el visualizador" hidden>Usar página seleccionada</button><div class="chat-format" aria-label="Formato de la pregunta"><button id="chat-bold" type="button" title="Negrita Markdown" aria-label="Negrita Markdown"><b>B</b></button><button id="chat-code" type="button" title="Código Markdown" aria-label="Código Markdown">&lt;/&gt;</button></div><label id="chat-advanced-label" class="chat-checkbox" hidden title="Permite encadenar consultas, cálculos y gráficas; puede consumir más tokens"><input id="chat-advanced" type="checkbox" checked> Análisis avanzado</label><span id="chat-character-count" class="muted" aria-label="Caracteres de la pregunta">0 / 1500</span><button id="chat-send" class="accept-action icon-action" title="Enviar (Enter)" aria-label="Enviar mensaje" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div><label id="chat-cloud-label" class="chat-checkbox chat-consent" hidden><input type="checkbox" id="chat-cloud" checked> <span id="chat-cloud-text">Autorizar pregunta e historial a OpenAI</span></label>
    </div>
    <div class="chat-foot muted"><span id="chat-mode-note"></span><span>Enter para enviar · Mayús + Enter para nueva línea</span></div>
   </div>
@@ -490,7 +571,7 @@ function queryLengthHeader(th,ascending,onSort){
  const button=text("button","Longitud"+(ascending===null?"":ascending?" ↑":" ↓"),"sort-header");
  button.type="button";button.title="Número de palabras de la consulta";button.addEventListener("click",()=>onSort(ascending===null?false:!ascending));th.replaceChildren(button);
 }
-const MAX_FILE=64*1024*1024,MAX_DB_FILE=256*1024*1024,MAX_NODES=100000,MAX_EDGES=500000,MAX_ROWS=500000,MAX_ROW_TEXT=64*1024*1024,MAP_LIMIT=220,MAP_EDGES=2500,PAGE_SIZE=60;
+const MAX_FILE=512*1024*1024,MAX_DB_FILE=256*1024*1024,MAX_NODES=1000000,MAX_EDGES=2000000,MAX_ROWS=500000,MAX_ROW_TEXT=64*1024*1024,MAP_LIMIT=220,MAP_EDGES=2500,PAGE_SIZE=60;
 let graph=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Map(),selected=null,offset=0,tab="detail",metrics=new Map(),queries=new Map(),analytics=null,db=null,SQL=null,graphName="",dbName="",loading=false;
 let analystData=null;
 let visible=[],coords=new Map(),nodeElements=new Map(),edgeElements=[],focusId=null,view=[0,0,1000,800],homeView=[0,0,1000,800],drag=null,hovering=false,manualPositions=new Map(),suppressClick=null;
@@ -568,7 +649,7 @@ function facts(entries){const dl=text("dl",null,"facts");for(const [key,value] o
 function metricGrid(items){const e=text("div",null,"metric-grid");for(const [k,v] of items){const d=text("div",null,"metric");d.append(text("span",k),text("strong",v));e.append(d);}return e;}
 function renderList(items=filtered()){
  offset=Math.min(offset,Math.max(0,Math.floor((items.length-1)/PAGE_SIZE)*PAGE_SIZE));const target=$("pages");target.replaceChildren();
- for(const n of items.slice(offset,offset+PAGE_SIZE)){const b=text("button",null,"page-item");b.type="button";b.dataset.id=n.id;b.title=n.url;b.setAttribute("aria-current",String(n.id===selected));b.append(text("strong",short(n)),text("span",n.status??"—","tag"+(bad(n)?" error":"")));if(n.title)b.append(text("small",n.title));const m=metrics.get(n.id);if(m)b.append(text("small",fmt(m.clicks)+" clics · "+fmt(m.impressions)+" impr."));b.addEventListener("click",()=>choose(n.id,false));b.addEventListener("pointerenter",()=>highlight(n.id));b.addEventListener("pointerleave",()=>highlight(selected));const item=text("div",null,"page-list-entry");const link=externalPageLink(n.url,"↗");link.classList.add("open-page-icon");link.setAttribute("aria-label","Abrir en navegador: "+n.url);item.append(b,link);target.append(item);}
+ for(const n of items.slice(offset,offset+PAGE_SIZE)){const b=text("button",null,"page-item");b.type="button";b.dataset.id=n.id;b.title=n.url;b.setAttribute("aria-current",String(n.id===selected));b.append(text("strong",short(n)),text("span",n.status??"—","tag"+(bad(n)?" error":"")));if(n.title)b.append(text("small",n.title));const m=metrics.get(n.id);if(m)b.append(text("small",fmt(m.clicks)+" clics · "+fmt(m.impressions)+" impr."));b.addEventListener("click",()=>selectVisualPage(n.id,false));b.addEventListener("pointerenter",()=>highlight(n.id));b.addEventListener("pointerleave",()=>highlight(selected));const item=text("div",null,"page-list-entry");const link=externalPageLink(n.url,"↗");link.classList.add("open-page-icon");link.setAttribute("aria-label","Abrir en navegador: "+n.url);item.append(b,link);target.append(item);}
  if(!items.length)target.append(text("p","No hay páginas coincidentes.","empty"));
  $("page-count").textContent=(items.length?offset+1:0)+"–"+Math.min(offset+PAGE_SIZE,items.length)+" de "+items.length;
  $("prev").disabled=offset===0;$("next").disabled=offset+PAGE_SIZE>=items.length;
@@ -578,8 +659,9 @@ function choose(id,reveal){
  if(!items.some(n=>n.id===id)){if(!reveal)return;if(hideDownloads&&downloadURL(byId.get(id).url))setDownloadFilter(false);if(hideWpContent&&wpContentURL(byId.get(id).url))setWpContentFilter(false);$("search").value="";$("state").value="all";items=filtered();}
  if(reveal){const i=items.findIndex(n=>n.id===id);offset=Math.floor(i/PAGE_SIZE)*PAGE_SIZE;renderList(items);}
  else for(const b of $("pages").querySelectorAll("button[data-id]"))b.setAttribute("aria-current",String(b.dataset.id===id));
- if(!coords.has(id))renderMap(items);else highlight(id);renderInspector();
+ if(viewerMode==="map"){if(!coords.has(id))renderMap(items);else highlight(id);}renderInspector();
 }
+$("sidebar-toggle").addEventListener("click",()=>{const workspace=$("workspace"),button=$("sidebar-toggle"),collapsed=workspace.classList.toggle("sidebar-collapsed");button.setAttribute("aria-expanded",String(!collapsed));button.setAttribute("aria-label",collapsed?"Expandir panel de páginas":"Contraer panel de páginas");button.title=button.getAttribute("aria-label");button.textContent=collapsed?"›":"‹";});
 function renderInspector(){
  const n=byId.get(selected),head=$("selected"),target=$("inspector");head.replaceChildren();target.replaceChildren();
  if(!n){head.append(text("p","Selecciona una página.","muted"));return;}
@@ -635,8 +717,7 @@ function sectionColors(){
  const enabled=$("node-color").value==="section";if(graph?.nodes.length)sectionKey(graph.nodes[0]);const colors=sectionPalette;
  const shown=new Map();for(const n of visible){const key=sectionKey(n);shown.set(key,(shown.get(key)||0)+1);}const shownRank=[...shown].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
  const legend=$("section-legend"),toggle=$("node-color-toggle");legend.replaceChildren();legend.hidden=!enabled;toggle.setAttribute("aria-pressed",String(!enabled));toggle.querySelector("span").textContent=enabled?"Sección":"HTTP";toggle.title=enabled?"Color por sección web; pulsar para estado HTTP":"Color por estado HTTP; pulsar para sección web";toggle.setAttribute("aria-label",toggle.title);
- for(const [key,n] of shownRank.slice(0,12)){const s=text("span");const dot=text("i",null,"section-dot");dot.style.backgroundColor=colors.get(key);s.append(dot,document.createTextNode(key+" ("+n+")"));legend.append(s);}
- if(shownRank.length>12)legend.append(text("span","+"+(shownRank.length-12)+" secciones"));
+ for(const [key,n] of shownRank){const s=text("span");const dot=text("i",null,"section-dot");dot.style.backgroundColor=colors.get(key);s.append(dot,document.createTextNode(key+" ("+n+")"));legend.append(s);}
  for(const halo of $("clusters").children){const color=enabled?colors.get(halo.getAttribute("data-section")):null;if(color){halo.style.fill=color;halo.style.stroke=color;}else{halo.style.removeProperty("fill");halo.style.removeProperty("stroke");}}
  for(const n of visible){const el=nodeElements.get(n.id);if(enabled&&n.observed&&!bad(n)){el.style.fill=colors.get(sectionKey(n));el.classList.add("section-colored");}else{el.style.removeProperty("fill");el.classList.remove("section-colored");}}
 }
@@ -724,12 +805,12 @@ function renderMap(items=filtered()){
  $("clusters").replaceChildren();$("edges").replaceChildren();$("nodes").replaceChildren();$("labels").replaceChildren();
  if(clusters)for(const c of clusters.placed){const group=svg("circle",{cx:c.x,cy:c.y,r:c.r,class:"cluster-halo","data-section":c.g}),tip=svg("title");tip.textContent=c.g;group.append(tip);$("clusters").append(group);}
  for(const e of edges){const el=svg("path",{d:edgeGeometry(e),class:"edge","marker-end":"url(#arrow)"});$("edges").append(el);edgeElements.push([el,e]);}
- for(const n of nodes){const p=coords.get(n.id),el=svg("circle",{cx:p.x,cy:p.y,r:p.r,class:"node"+(bad(n)?" error":!n.observed?" unknown":"")+(manualPositions.has(n.id)?" pinned":""),tabindex:0,role:"button","aria-label":n.url,"data-id":n.id});el.addEventListener("pointerenter",e=>showHover(n,e));el.addEventListener("pointermove",e=>moveHover(e));el.addEventListener("pointerleave",hideHover);el.addEventListener("focus",()=>highlight(n.id));el.addEventListener("blur",()=>highlight(selected));el.addEventListener("click",()=>{if(suppressClick===n.id){suppressClick=null;return;}hideHover();choose(n.id,true);});el.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();choose(n.id,true);}else if(e.shiftKey&&["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)){e.preventDefault();const p=coords.get(n.id),step=view[2]/50;updateNodePosition(n.id,p.x+(e.key==="ArrowRight"?step:e.key==="ArrowLeft"?-step:0),p.y+(e.key==="ArrowDown"?step:e.key==="ArrowUp"?-step:0));}});$("nodes").append(el);nodeElements.set(n.id,el);}
+ for(const n of nodes){const p=coords.get(n.id),el=svg("circle",{cx:p.x,cy:p.y,r:p.r,class:"node"+(bad(n)?" error":!n.observed?" unknown":"")+(manualPositions.has(n.id)?" pinned":""),tabindex:0,role:"button","aria-label":n.url,"data-id":n.id});el.addEventListener("pointerenter",e=>showHover(n,e));el.addEventListener("pointermove",e=>moveHover(e));el.addEventListener("pointerleave",hideHover);el.addEventListener("focus",()=>highlight(n.id));el.addEventListener("blur",()=>highlight(selected));el.addEventListener("click",()=>{if(suppressClick===n.id){suppressClick=null;return;}hideHover();selectVisualPage(n.id,true);});el.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();selectVisualPage(n.id,true);}else if(e.shiftKey&&["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)){e.preventDefault();const p=coords.get(n.id),step=view[2]/50;updateNodePosition(n.id,p.x+(e.key==="ArrowRight"?step:e.key==="ArrowLeft"?-step:0),p.y+(e.key==="ArrowDown"?step:e.key==="ArrowUp"?-step:0));}});$("nodes").append(el);nodeElements.set(n.id,el);}
  mapCountPrefix=(routeActive?"Ruta mínima · ":"")+nodes.length+"/"+items.length+" páginas "+(routeActive?"de la ruta":"filtradas")+" · ";mapCountTotal=total;mapCountSuffix=(clusters?" · "+clusters.count+" comunidades de ruta":"")+(hideDownloads&&!routeActive?" · descargas ocultas":"")+(items.length>nodes.length?" · Selecciona una página para explorar su entorno":"");updateMapCount();sectionColors();
  homeView=fitBounds();
  if(!sameSet){view=[...homeView];symbolScale=Math.max(.65,Math.min(1,mapScale(homeView)||1));}
  geometryScale=0;setView();
- hovering=false;highlight(selected);
+ hovering=false;highlight(selected);markRouteEndpoints();
 }
 function fitBounds(){
  if(!coords.size)return [0,0,1000,800];
@@ -770,7 +851,7 @@ function installSplitter(id,side){
 }
 installSplitter("resize-left","left");installSplitter("resize-right","right");
 new ResizeObserver(()=>{if(graph&&!$("workspace").hidden)highlight(focusId);}).observe($("map"));
-function refresh({layout=true}={}){if(!graph)return;const items=filtered();if(!items.some(n=>n.id===selected))selected=items[0]?.id??null;renderList(items);if(layout&&!$("workspace").hidden)renderMap(items);renderInspector();}
+function refresh({layout=true}={}){if(!graph)return;const items=filtered();if(!items.some(n=>n.id===selected))selected=items[0]?.id??null;renderList(items);if(layout&&!$("workspace").hidden){if(viewerMode==="map")renderMap(items);else renderHierarchy();}renderInspector();}
 async function fileBytes(file,limit=MAX_FILE){if(!file||file.size<1||file.size>limit)throw Error("Archivo vacío o superior a "+(limit/1024**2)+" MiB.");return new Uint8Array(await file.arrayBuffer());}
 function query(database,sql,params=[]){const stmt=database.prepare(sql);try{stmt.bind(params);const result=[];while(stmt.step())result.push(stmt.get());return result;}finally{stmt.free();}}
 async function engine(){if(!SQL){const raw=atob($("wasm").textContent.trim()),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);SQL=await initSqlJs({wasmBinary:bytes});}return SQL;}
@@ -784,25 +865,58 @@ function checkDB(d){
  return query(d,"SELECT property,MIN(day),MAX(day) FROM collection GROUP BY property ORDER BY property LIMIT 101");
 }
 function add(map,key,c,i,p){let m=map.get(key);if(!m){m={clicks:0,impressions:0,weighted:0};map.set(key,m);}m.clicks+=c;m.impressions+=i;m.weighted+=i*p;if(!Number.isSafeInteger(m.clicks)||!Number.isSafeInteger(m.impressions)||!Number.isFinite(m.weighted))throw Error("Métricas fuera del rango seguro.");}
+// Shared observation validation and aggregation; callers retain their own input policies.
+function aggregateObservations({property,start,end,days,coverage},counts,rows,errors){
+ const actual=new Map(),m=new Map(),q=new Map(),unmatched=new Set(),seen=new Set(),allPages=new Map(),terms=new Map(),termPages=new Map();
+ // Server records already form an array; SQLite rows are streamed and collected once.
+ const records=Array.isArray(rows)?rows:[],streaming=records!==rows;
+ let textSize=0;
+ for(const [d,page,term,c,i,p] of rows){
+  if(!counts.has(d)||typeof page!=="string"||page.length>8192||typeof term!=="string"||term.length>8192||!integer(c,0,1e12)||!integer(i,0,1e12)||c>i||!Number.isFinite(p)||p<0||p>1e9||(i>0&&p<1))throw Error(errors.observation);
+  textSize+=page.length+term.length;if(textSize>MAX_ROW_TEXT)throw Error(errors.text);
+  const key=JSON.stringify([d,page,term]);if(seen.has(key))throw Error("Observación duplicada.");seen.add(key);actual.set(d,(actual.get(d)||0)+1);
+  if(streaming)records.push([d,page,term,c,i,p]);
+  add(allPages,page,c,i,p);add(terms,term,c,i,p);
+  if(i>0){if(!termPages.has(term))termPages.set(term,new Set());termPages.get(term).add(page);}
+  const id=byURL.get(page);if(!id){unmatched.add(page);continue;}
+  add(m,id,c,i,p);if(!q.has(id))q.set(id,new Map());add(q.get(id),term,c,i,p);
+ }
+ if(coverage.some(([d,,n])=>(actual.get(d)||0)!==n))throw Error(errors.coverage);
+ for(const map of [m,allPages,terms])for(const v of map.values()){v.ctr=v.impressions?v.clicks/v.impressions:null;v.position=v.impressions?v.weighted/v.impressions:null;}
+ return {metrics:m,queries:q,analystData:{records,allPages,terms,termPages},analytics:{property,start,end,days,coverage,capped:coverage.filter(r=>r[1]==="row_cap").length,unmatched:unmatched.size}};
+}
 function calculate(database,property,start,end){
  if(!dateOK(start)||!dateOK(end)||start>end)throw Error("Fechas inválidas.");
  const days=(Date.parse(end)-Date.parse(start))/86400000+1;if(days>500)throw Error("El intervalo máximo es de 500 días.");
  const coverage=query(database,"SELECT day,coverage,row_count FROM collection WHERE property=? AND day BETWEEN ? AND ? ORDER BY day LIMIT 501",[property,start,end]);
  if(coverage.length>days||coverage.some(([d,c,n])=>!dateOK(d)||!["visible_exhausted","row_cap"].includes(c)||!integer(n,0,50000))||new Set(coverage.map(r=>r[0])).size!==coverage.length)throw Error("Cobertura SQLite inválida.");
- const counts=new Map(coverage.map(r=>[r[0],r[2]])),actual=new Map(),m=new Map(),q=new Map(),unmatched=new Set(),seen=new Set(),records=[],allPages=new Map(),terms=new Map(),termPages=new Map();
+ const counts=new Map(coverage.map(r=>[r[0],r[2]]));
  const stmt=database.prepare("SELECT day,page,query,clicks,impressions,position FROM observation WHERE property=? AND day BETWEEN ? AND ? LIMIT ?");
- let rows=0,textSize=0;try{stmt.bind([property,start,end,MAX_ROWS+1]);while(stmt.step()){if(++rows>MAX_ROWS)throw Error("Más de 500.000 observaciones. Reduce el intervalo.");const [d,page,term,c,i,p]=stmt.get();if(!counts.has(d)||typeof page!=="string"||page.length>8192||typeof term!=="string"||term.length>8192||!integer(c,0,1e12)||!integer(i,0,1e12)||c>i||!Number.isFinite(p)||p<0||p>1e9||(i>0&&p<1))throw Error("Observación SQLite inválida.");textSize+=page.length+term.length;if(textSize>MAX_ROW_TEXT)throw Error("Demasiado texto de consultas. Reduce el intervalo.");const key=JSON.stringify([d,page,term]);if(seen.has(key))throw Error("Observación duplicada.");seen.add(key);actual.set(d,(actual.get(d)||0)+1);records.push([d,page,term,c,i,p]);add(allPages,page,c,i,p);add(terms,term,c,i,p);if(i>0){if(!termPages.has(term))termPages.set(term,new Set());termPages.get(term).add(page);}const id=byURL.get(page);if(!id){unmatched.add(page);continue;}add(m,id,c,i,p);if(!q.has(id))q.set(id,new Map());add(q.get(id),term,c,i,p);}}finally{stmt.free();}
- if(coverage.some(([d,,n])=>(actual.get(d)||0)!==n))throw Error("Número de observaciones inconsistente.");
- for(const map of [m,allPages,terms])for(const v of map.values()){v.ctr=v.impressions?v.clicks/v.impressions:null;v.position=v.impressions?v.weighted/v.impressions:null;}
- return {metrics:m,queries:q,analystData:{records,allPages,terms,termPages},analytics:{property,start,end,days,coverage,capped:coverage.filter(r=>r[1]==="row_cap").length,unmatched:unmatched.size}};
+ function* readRows(){
+  let rows=0;
+  while(stmt.step()){
+   if(++rows>MAX_ROWS)throw Error("Más de 500.000 observaciones. Reduce el intervalo.");
+   yield stmt.get();
+  }
+ }
+ try{
+  stmt.bind([property,start,end,MAX_ROWS+1]);
+  return aggregateObservations({property,start,end,days,coverage},counts,readRows(),{
+   observation:"Observación SQLite inválida.",text:"Demasiado texto de consultas. Reduce el intervalo.",coverage:"Número de observaciones inconsistente."
+  });
+ }finally{stmt.free();}
 }
 function apply(){if(!db||!graph)return;try{const a=calculate(db,$("property").value,$("start").value,$("end").value);({metrics,queries,analytics,analystData}=a);refresh();renderAnalysis();info();}catch(e){if(analytics){$("start").value=analytics.start;$("end").value=analytics.end;}status(e.message,true);}}
 function resetAnalytics(){$("coverage-brief").hidden=true;metrics=new Map();queries=new Map();analytics=null;analystData=null;activeTerm=null;clearSeriesSelections();}
 function propertyDates(){const option=$("property").selectedOptions[0];if(!option)return;$("end").value=option.dataset.end;const d=new Date(option.dataset.end+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-30);$("start").value=[option.dataset.start,d.toISOString().slice(0,10)].sort().pop();apply();}
 function controls(){const enabled=!!db&&!!graph;$("date-controls").hidden=!enabled;$("clear-db").disabled=!db;}
 async function loadGraph(file){
- const bytes=await fileBytes(file),g=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes)),checked=validateGraph(g);
- graph=g;redirectIndex=buildRedirectIndex(g);byId=checked.ids;byURL=new Map(g.nodes.map(n=>[n.url,n.id]));incoming=checked.ins;outgoing=checked.outs;selected=checked.seed.id;graphName=file.name;offset=0;tab="detail";resetAnalytics();$("search").value="";$("state").value="all";$("site").replaceChildren(externalPageLink(g.site));$("n-observed").textContent=g.coverage.observed;$("n-nodes").textContent=g.nodes.length;$("n-edges").textContent=g.edges.length;$("n-errors").textContent=g.nodes.filter(bad).length;$("workspace").hidden=false;$("toolbar").hidden=false;$("welcome").hidden=true;controls();setDownloadFilter(false);setWpContentFilter(false);manualPositions=new Map();coords=new Map();nodeElements=new Map();edgeElements=[];geometryScale=0;view=[0,0,1000,800];setView();refresh();resetAnalysisGraph();info();if(db)apply();
+ const bytes=await fileBytes(file),g=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+ installGraph(g,file.name);
+}
+function installGraph(g,name){
+ const checked=validateGraph(g);
+ graph=g;redirectIndex=buildRedirectIndex(g);byId=checked.ids;byURL=new Map(g.nodes.map(n=>[n.url,n.id]));incoming=checked.ins;outgoing=checked.outs;selected=checked.seed.id;graphName=name;offset=0;tab="detail";resetAnalytics();$("search").value="";$("state").value="all";$("site").replaceChildren(externalPageLink(g.site));$("n-observed").textContent=g.coverage.observed;$("n-nodes").textContent=g.nodes.length;$("n-edges").textContent=g.edges.length;$("n-errors").textContent=g.nodes.filter(bad).length;$("workspace").hidden=false;$("toolbar").hidden=false;$("welcome").hidden=true;controls();setDownloadFilter(false);setWpContentFilter(false);manualPositions=new Map();coords=new Map();nodeElements=new Map();edgeElements=[];geometryScale=0;view=[0,0,1000,800];setView();refresh();resetAnalysisGraph();info();if(db)apply();
 }
 async function loadDB(file){
  const bytes=await fileBytes(file,MAX_DB_FILE);if(new TextDecoder().decode(bytes.slice(0,16))!=="SQLite format 3\u0000")throw Error("No es un archivo SQLite.");
@@ -847,7 +961,7 @@ function finishMapPointer(e){
  if(e.type==="pointerup")moveMapPointer(e);
  const current=drag;drag=null;$("map").classList.remove("dragging");
  if($("map").hasPointerCapture(e.pointerId))$("map").releasePointerCapture(e.pointerId);
- if(current.id){suppressClick=current.id;if(current.moved)highlight(current.id);else if(e.type==="pointerup"){hideHover();choose(current.id,true);}}
+ if(current.id){suppressClick=current.id;if(current.moved)highlight(current.id);else if(e.type==="pointerup"){hideHover();selectVisualPage(current.id,true);}}
  else highlight(selected);
 }
 for(const name of ["pointerup","pointercancel","lostpointercapture"])window.addEventListener(name,finishMapPointer,true);
@@ -857,6 +971,21 @@ window.addEventListener("blur",()=>{drag=null;$("map").classList.remove("draggin
 let analystView="explore",activeTerm=null,rankOffset=0,termOffset=0,auditOffset=0,lastRoute=null,routeMap=null;
 let rankDirection=null,termDirection=null,termScope=new Set(),comparisonSeries=[];
 let breakdownPages=new Set(),breakdownTerms=new Set(),breakdownSearch="";
+let viewerMode="map",routePick="from";
+const workspaceAnchor=document.createComment("workspace location");
+$("workspace").before(workspaceAnchor);
+document.querySelector(".graph").append($("analysis-hierarchy"));
+function setViewerMode(mode){
+ viewerMode=mode;const isMap=mode==="map";
+ for(const [id,value] of [["viewer-map","map"],["viewer-tree","list"],["viewer-visual","visual"]])$(id).setAttribute("aria-pressed",String(mode===value));
+ document.querySelector(".graph-tools").hidden=!isMap;$("graph-wrap").hidden=!isMap;document.querySelector(".graph-bottom").hidden=!isMap;$("analysis-hierarchy").hidden=isMap;
+ if(!graph)return;if(isMap){renderMap(filtered());}else{hierarchyMode=mode;renderHierarchy();}
+}
+for(const [id,mode] of [["viewer-map","map"],["viewer-tree","list"],["viewer-visual","visual"]])$(id).addEventListener("click",()=>setViewerMode(mode));
+function setRoutePick(which){routePick=which;for(const value of ["from","to"])$("route-pick-"+value).setAttribute("aria-pressed",String(value===which));$("route-pick-status").textContent=which==="from"?"Selecciona el origen en el visualizador. Verde: origen; ámbar discontinuo: destino.":"Selecciona el destino en el visualizador. Verde: origen; ámbar discontinuo: destino.";}
+function markRouteEndpoints(){for(const [id,el] of nodeElements){const url=byId.get(id)?.url,from=analystView==="routes"&&url===$("route-from").value.trim(),to=analystView==="routes"&&url===$("route-to").value.trim();el.classList.toggle("route-origin",from);el.classList.toggle("route-destination",to);el.setAttribute("aria-label",(from?"Origen: ":"")+(to?"Destino: ":"")+url);}}
+for(const value of ["from","to"])$("route-pick-"+value).addEventListener("click",()=>setRoutePick(value));
+function selectVisualPage(id,reveal,locate=true){choose(id,reveal);if(!byId.has(id))return;for(const button of $("analysis-hierarchy").querySelectorAll("[data-page-id]"))button.setAttribute("aria-current",String(button.dataset.pageId===id));if(viewerMode==="visual"&&locate){const node=byId.get(id),parts=hierarchyParts(node.url);if(hierarchyPrefix.some((part,i)=>parts[i]!==part))resetHierarchy();locateSitemap(node);}if(analystView==="routes"){selectRouteEndpoint("route-"+routePick,byId.get(id).url);if(routePick==="from")setRoutePick("to");}}
 const TABLE_SIZE=50,metricLabels={clicks:"Clics",impressions:"Impresiones",ctr:"CTR",position:"Posición media"};
 function finalize(v){return v?{clicks:v.clicks,impressions:v.impressions,ctr:v.impressions?v.clicks/v.impressions:null,position:v.impressions?v.weighted/v.impressions:null}:null;}
 function metricValue(key,value){return key==="ctr"?ctr(value):fmt(value);}
@@ -891,23 +1020,23 @@ function table(target,headers,rows,empty="No hay resultados para esta selección
  const body=text("tbody");for(const row of ordered){const line=text("tr");for(const value of row){const cell=text("td");cell.append(value instanceof Node?value:document.createTextNode(String(value??"—")));line.append(cell);}body.append(line);}t.append(body);root.append(t);
 }
 function rowButton(value,fn){const b=text("button",value,"table-link");b.type="button";b.addEventListener("click",fn);return b;}
-function pageLink(url){const root=text("span",null,"page-links"),id=byURL.get(url);root.append(externalPageLink(url));if(id){const b=actionIconButton("map","Localizar en el mapa",()=>{showAnalysis("explore");choose(id,true);});b.classList.add("inspect-page-icon");b.title="Localizar en el mapa";b.setAttribute("aria-label","Localizar en el mapa: "+url);root.append(b);}return root;}
+function pageLink(url){const root=text("span",null,"page-links"),id=byURL.get(url);root.append(externalPageLink(url));if(id){const b=actionIconButton("map","Localizar en el mapa",()=>{showAnalysis("explore");setViewerMode("map");choose(id,true);});b.classList.add("inspect-page-icon");b.title="Localizar en el mapa";b.setAttribute("aria-label","Localizar en el mapa: "+url);root.append(b);}return root;}
 function actionIconButton(symbol,title,fn,kind=""){const b=rowButton("",fn);b.append(controlIcon(symbol));b.classList.add("icon-action","mini-action");if(kind)b.classList.add(kind);b.title=title;b.setAttribute("aria-label",title);return b;}
 function historyPageButton(url){const b=actionIconButton("history","Ver evolución de esta página",()=>openPageHistory(url));b.classList.add("inspect-page-icon","history-page-icon");b.title="Ver evolución de esta página";b.setAttribute("aria-label","Ver evolución de "+url);return b;}
 function openPageHistory(url){breakdownPages.clear();applyBreakdown(url);showAnalysis("history");}
-function rankedPageLink(url){const root=text("div",null,"ranked-page-url");root.append(pageLink(url),historyPageButton(url));if(redirectHops(url).length)root.append(redirectDetails(url));else if([301,302,303,307,308].includes(byId.get(byURL.get(url))?.status))root.append(text("small","Destino no registrado","muted"));return root;}
+function rankedPageLink(url){const root=text("div",null,"ranked-page-url"),actions=text("span",null,"ranked-page-actions"),id=byURL.get(url);if(id){const button=actionIconButton("map","Localizar en el mapa: "+url,()=>{showAnalysis("explore");setViewerMode("map");choose(id,true);});actions.append(button);}else actions.append(text("span",null,"ranked-action-placeholder"));actions.append(historyPageButton(url));const content=text("div",null,"ranked-page-content");content.append(externalPageLink(url));if(redirectHops(url).length)content.append(redirectDetails(url));else if([301,302,303,307,308].includes(byId.get(id)?.status))content.append(text("small","Destino no registrado","muted"));root.append(actions,content);return root;}
 function showAnalysis(name){
- if(!graph)return;analystView=name;$("workspace").hidden=name!=="explore";$("analysis").hidden=name==="explore";
+ if(!graph)return;if(name==="hierarchy"){name="explore";setViewerMode("list");}analystView=name;const visual=name==="explore"||name==="routes";if(name==="routes")$("route-viewer-slot").append($("workspace"));else workspaceAnchor.after($("workspace"));$("workspace").hidden=!visual;$("analysis").hidden=name==="explore";
  for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===name));
  const scopePicker=$("top-page-scope"),scopeTarget=name==="reports"?$("analysis-reports").querySelector(".report-secondary"):$("analysis-"+name)?.querySelector(".analysis-controls");if(["terms","history","reports"].includes(name)&&scopeTarget){scopeTarget.prepend(scopePicker);scopePicker.hidden=false;}else scopePicker.hidden=true;$("page-suggestions").hidden=true;
- for(const key of ["hierarchy","pages","terms","history","routes","audit","reports","chat"])$("analysis-"+key).hidden=key!==name;
- if(name==="explore"){refresh();}else{hideHover();renderAnalysis();}if(typeof syncChat==="function")syncChat();
+ for(const key of ["pages","terms","history","routes","audit","reports","chat"])$("analysis-"+key).hidden=key!==name;
+ if(visual){refresh({layout:false});setViewerMode(viewerMode);}if(name!=="explore"){hideHover();renderAnalysis();}if(typeof syncChat==="function")syncChat();
 }
 function clearRouteMap(){routeMap=null;$("exit-route-map").hidden=true;}
 function resetAnalysisGraph(){
- clearRouteMap();resetHierarchy();
+ clearRouteMap();resetHierarchy();viewerMode="map";
  analystView="explore";rankOffset=termOffset=auditOffset=0;lastRoute=null;activeTerm=null;clearSeriesSelections();
- $("analysis-nav").hidden=false;$("route-from").value=graph.site;$("route-to").value="";
+ $("analysis-nav").hidden=false;$("route-from").value="";$("route-to").value="";setRoutePick("from");
  $("route-result").replaceChildren();for(const id of ["route-from","route-to"])$(id+"-suggestions").hidden=true;
  showAnalysis("explore");
 }
@@ -1108,9 +1237,9 @@ function route(){
  if(!from||!to){root.append(text("p","Introduce dos URL exactas presentes en el JSON.","notice"));return;}
  const path=shortestPath(from,to,undirected);if(!path){root.append(text("p","No existe una ruta en los enlaces observados con esta dirección. La cobertura puede ser incompleta.","notice"));return;}
  lastRoute={from:$("route-from").value.trim(),to:$("route-to").value.trim(),mode:undirected?"undirected":"directed",distance:path.distance,steps:path.steps.map(s=>({source:byId.get(s.edge.source).url,target:byId.get(s.edge.target).url,forward:s.forward}))};
+ if(path.nodes.length<=MAP_LIMIT){clearRouteMap();routeMap=path;$("exit-route-map").hidden=false;coords=new Map();setViewerMode("map");}else root.append(text("p","La ruta supera el límite del mapa; consulta sus pasos a continuación.","notice"));
  root.append(metricGrid([["Distancia mínima",path.distance+" enlaces"],["Modo",undirected?"Conectividad":"Dirigido"]]));
- if(path.nodes.length<=MAP_LIMIT)root.append(rowButton("Mostrar ruta en el mapa",()=>{clearRouteMap();$("search").value="";$("state").value="all";selected=from;routeMap=path;$("exit-route-map").hidden=false;coords=new Map();showAnalysis("explore");}));
- const list=text("ol",null,"route-chain");for(let i=0;i<Math.min(path.nodes.length,200);i++){const n=byId.get(path.nodes[i]),li=text("li");if(i){const s=path.steps[i-1];li.append(text("span",s.forward?"↓ enlace observado":"↑ enlace recorrido al revés","route-arrow"));}li.append(pageLink(n.url));list.append(li);}root.append(list);if(path.nodes.length>200)root.append(text("p","Primeros 200 nodos; la distancia y los pasos del informe son completos.","notice"));
+ const details=text("details",null,"route-details");details.append(text("summary","Ver pasos de la ruta"));const list=text("ol",null,"route-chain");for(let i=0;i<Math.min(path.nodes.length,200);i++){const n=byId.get(path.nodes[i]),li=text("li");if(i){const s=path.steps[i-1];li.append(text("span",s.forward?"↓ enlace observado":"↑ enlace recorrido al revés","route-arrow"));}li.append(pageLink(n.url));list.append(li);}details.append(list);root.append(details);if(path.nodes.length>200)details.append(text("p","Primeros 200 nodos; la distancia y los pasos del informe son completos.","notice"));
 }
 const auditLabels={http:"HTTP de error enlazado",unreachable:"No alcanzada desde raíz","no-incoming":"Sin entrantes observados",deep:"Profundidad ≥ 4",title:"Sin título",description:"Sin descripción",h1:"Sin H1",ctr:"CTR para revisar"};
 function auditRows(){
@@ -1178,8 +1307,8 @@ function exportCSV(kind){
 for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>showAnalysis(b.dataset.view));
 for(const [ids,fn] of [[["rank-search","rank-sort","rank-state","rank-http","rank-query-search"],()=>{rankDirection=null;rankOffset=0;renderPages();}],[["term-search","term-sort","term-overlap"],()=>{termDirection=null;termOffset=0;renderTerms();}],[["audit-kind","audit-hide-downloads","audit-hide-wp-content"],()=>{auditOffset=0;renderAudit();}],[["history-scope","history-metric"],renderHistory]])for(const id of ids)$(id).addEventListener(id.endsWith("search")?"input":"change",fn);
 for(const [key,move] of [["rank",d=>{rankOffset+=d;renderPages();}],["term",d=>{termOffset+=d;renderTerms();}],["audit",d=>{auditOffset+=d;renderAudit();}]])for(const [direction,d] of [["prev",-TABLE_SIZE],["next",TABLE_SIZE]])$(key+"-"+direction).addEventListener("click",()=>move(d));
-function clearRouteResult(){lastRoute=null;$("route-result").replaceChildren();}
-function selectRouteEndpoint(id,url){$(id).value=url;$(id+"-suggestions").hidden=true;clearRouteResult();}
+function clearRouteResult(){lastRoute=null;$("route-result").replaceChildren();if(routeMap){clearRouteMap();coords=new Map();if(viewerMode==="map"&&!$("workspace").hidden)renderMap(filtered());}}
+function selectRouteEndpoint(id,url){$(id).value=url;$(id+"-suggestions").hidden=true;clearRouteResult();markRouteEndpoints();}
 function routeSuggestions(id){
  const input=$(id),root=$(id+"-suggestions"),q=input.value.trim(),items=suggestedPages(q,12,new Set(),true);
  if(byURL.has(q)){const i=items.findIndex(([url])=>url===q);if(i>=0)items.splice(i,1);items.unshift([q,byId.get(byURL.get(q))?.title||""]);items.length=Math.min(12,items.length);}
@@ -1194,8 +1323,9 @@ for(const [id,button] of [["route-from","route-use-from"],["route-to","route-use
 }
 document.addEventListener("click",e=>{for(const id of ["route-from","route-to"])if(!$(id).closest(".route-picker").contains(e.target))$(id+"-suggestions").hidden=true;});
 $("route-mode").addEventListener("input",clearRouteResult);
+$("route-swap").addEventListener("click",()=>{const from=$("route-from").value,to=$("route-to").value;selectRouteEndpoint("route-from",to);selectRouteEndpoint("route-to",from);});
 $("exit-route-map").addEventListener("click",()=>{clearRouteMap();coords=new Map();refresh();});
-$("route-run").addEventListener("click",()=>{for(const id of ["route-from","route-to"])$(id+"-suggestions").hidden=true;route();});$("route-clear").addEventListener("click",()=>{selectRouteEndpoint("route-from",graph.site);selectRouteEndpoint("route-to","");});
+$("route-run").addEventListener("click",()=>{for(const id of ["route-from","route-to"])$(id+"-suggestions").hidden=true;route();});$("route-clear").addEventListener("click",()=>{selectRouteEndpoint("route-from","");selectRouteEndpoint("route-to","");clearRouteMap();coords=new Map();setRoutePick("from");setViewerMode(viewerMode);});
 for(const [id,kind] of [["pages-export","pages"],["terms-export","terms"],["history-export","history"],["audit-export","audit"],["report-pages","pages"],["report-terms","terms"],["report-history","history"],["report-audit","audit"]])$(id).addEventListener("click",()=>exportCSV(kind));
 $("report-json").addEventListener("click",()=>download("seo-summary.json",JSON.stringify(reportData(),null,2),"application/json"));
 
@@ -1406,7 +1536,7 @@ function resetHierarchy(){hierarchyPrefix=[];hierarchyOffset=0;}
 function hierarchyParts(url){const u=new URL(url);return [u.host,...u.pathname.split("/").filter(Boolean)];}
 function hierarchyGroups(prefix){
  const groups=new Map(),assignment=new Map();let pages=0,internal=0;
- for(const n of graph.nodes){
+ for(const n of filtered()){
   const parts=hierarchyParts(n.url);
   if(prefix.some((part,i)=>parts[i]!==part))continue;
   const leaf=parts.length===prefix.length,next=leaf?n.url:parts[prefix.length],key=JSON.stringify([leaf,next]);
@@ -1425,7 +1555,7 @@ function hierarchyGroups(prefix){
  return {groups:[...groups.values()].sort((a,b)=>b.pages-a.pages||a.label.localeCompare(b.label)),links:[...links.values()],pages,internal};
 }
 function openHierarchyGroup(g){
- if(g.leaf){showAnalysis("explore");choose(g.id,true);return;}
+ if(g.leaf){selectVisualPage(g.id,true);return;}
  hierarchyPrefix=g.parts;hierarchyOffset=0;renderHierarchy();
 }
 function treeChildren(groups){
@@ -1435,7 +1565,7 @@ function treeChildren(groups){
   more.remove();
   for(const g of groups.slice(offset,offset+50)){
    const li=text("li");
-   if(g.leaf){li.append(pageLink(g.label));}
+   if(g.leaf){const page=rowButton(g.label,()=>selectVisualPage(g.id,true));page.title=g.label;page.dataset.pageId=g.id;page.setAttribute("aria-current",String(g.id===selected));li.append(page);}
    else{
     const branch=text("details"),caption=text("summary");caption.append(document.createTextNode(g.label+" "),text("small",fmt(g.pages)+" URL","muted"));branch.append(caption);
     branch.addEventListener("toggle",()=>{if(branch.open&&branch.children.length===1)branch.append(treeChildren(hierarchyGroups(g.parts).groups));});
@@ -1463,7 +1593,7 @@ function renderHierarchy(){
  const start=Math.min(hierarchyOffset,Math.max(0,Math.floor((groups.length-1)/HIERARCHY_PAGE)*HIERARCHY_PAGE));hierarchyOffset=start;
  $("hierarchy-count").textContent=(groups.length?start+1:0)+"–"+Math.min(start+HIERARCHY_PAGE,groups.length)+" de "+fmt(groups.length);
  $("hierarchy-prev").disabled=start===0;$("hierarchy-next").disabled=start+HIERARCHY_PAGE>=groups.length;
- table("hierarchy-table",["Grupo o página","URL","Observadas","Errores","Enlaces internos","Entrantes","Salientes"],groups.slice(start,start+HIERARCHY_PAGE).map(g=>[g.leaf?pageLink(g.label):rowButton(g.label,()=>openHierarchyGroup(g)),g.pages,g.observed,g.errors,g.internal,g.incoming,g.outgoing]));
+ table("hierarchy-table",["Grupo o página","URL","Observadas","Errores","Enlaces internos","Entrantes","Salientes"],groups.slice(start,start+HIERARCHY_PAGE).map(g=>[rowButton(g.label,()=>openHierarchyGroup(g)),g.pages,g.observed,g.errors,g.internal,g.incoming,g.outgoing]));
 }
 $("hierarchy-root").addEventListener("click",()=>{resetHierarchy();renderHierarchy();});
 $("hierarchy-up").addEventListener("click",()=>{hierarchyPrefix.pop();hierarchyOffset=0;renderHierarchy();});
@@ -1489,16 +1619,16 @@ function sitemapDetails(g){
 let sitemapTarget=null;
 function sitemapCard(g,color,initialGroups=null,rootCard=false){
  const node=text("li",null,"sitemap-node"),button=text("button",null,"sitemap-card");
- button.type="button";button.style.setProperty("--card-color",color);button.dataset.kind=g.leaf?"page":"branch";if(g.leaf&&g.id)button.dataset.pageId=g.id;
+ button.type="button";button.style.setProperty("--card-color",color);button.dataset.kind=g.leaf?"page":"branch";if(g.leaf&&g.id){button.dataset.pageId=g.id;button.setAttribute("aria-current",String(g.id===selected));}
  const label=text("strong",g.leaf?(byId.get(g.id)?.title||g.label):g.label,"sitemap-label");
  const metrics=g.metricPages?" · "+fmt(g.clicks)+" clics":"";
  const meta=text("small",fmt(g.pages)+" URL"+metrics,"sitemap-meta");
  button.append(label,meta);node.append(button);
  const detail=sitemapDetails(g);
- button.title=detail;button.setAttribute("aria-label",detail+(g.leaf?". Doble clic o Enter para abrir en Explorar.":". Expandir o contraer."));
+ button.title=detail;button.setAttribute("aria-label",detail+(g.leaf?". Seleccionar página.":". Expandir o contraer."));
  const show=()=>{$("sitemap-info").textContent=detail;};
  button.addEventListener("pointerenter",show);button.addEventListener("focus",show);
- if(g.leaf){button.addEventListener("click",show);button.addEventListener("dblclick",()=>openHierarchyGroup(g));button.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();openHierarchyGroup(g);}});return node;}
+ if(g.leaf){button.addEventListener("click",()=>{show();selectVisualPage(g.id,true,false);});return node;}
  button.setAttribute("aria-expanded","false");const sign=text("span","+","sitemap-sign");sign.setAttribute("aria-hidden","true");button.append(sign);
  function expand(){
   if(button.getAttribute("aria-expanded")==="true"){
@@ -1519,7 +1649,7 @@ function sitemapCard(g,color,initialGroups=null,rootCard=false){
   next.addEventListener("click",appendBatch);
   node.append(children);button.setAttribute("aria-expanded","true");sign.textContent="−";appendBatch();
  }
- button.addEventListener("click",()=>{show();expand();});button.addEventListener("dblclick",()=>{const exact=graph.nodes.filter(n=>{const parts=hierarchyParts(n.url);return !new URL(n.url).search&&parts.length===g.parts.length&&g.parts.every((part,i)=>part===parts[i]);});if(exact.length===1){showAnalysis("explore");choose(exact[0].id,true);}});
+ button.addEventListener("click",()=>{show();expand();});button.addEventListener("dblclick",()=>{const exact=filtered().filter(n=>{const parts=hierarchyParts(n.url);return !new URL(n.url).search&&parts.length===g.parts.length&&g.parts.every((part,i)=>part===parts[i]);});if(exact.length===1)selectVisualPage(exact[0].id,true);});
  if(sitemapTarget){const parts=hierarchyParts(sitemapTarget.url);if(g.parts.every((part,i)=>part===parts[i]))node.dataset.targetBranch="true";}
  return node;
 }
@@ -1532,7 +1662,7 @@ function renderVisualSitemap(data){
  list.append(sitemapCard(g,SITEMAP_COLORS[0],single?null:groups,true));root.append(list);
  root.querySelector(".sitemap-card").click();sitemapCount();
 }
-for(const [id,mode] of [["hierarchy-list-mode","list"],["hierarchy-visual-mode","visual"]])$(id).addEventListener("click",()=>{hierarchyMode=mode;renderHierarchy();});
+for(const [id,mode] of [["hierarchy-list-mode","list"],["hierarchy-visual-mode","visual"]])$(id).addEventListener("click",()=>setViewerMode(mode));
 $("sitemap-collapse").addEventListener("click",()=>{const root=$("sitemap-tree").querySelector(".sitemap-card");if(root?.getAttribute("aria-expanded")==="true")root.click();});
 function setSitemapScale(value){sitemapScale=Math.max(.45,Math.min(2.5,value));$("sitemap-tree").style.setProperty("--sitemap-scale",String(sitemapScale));$("sitemap-zoom").textContent=Math.round(100*sitemapScale)+"%";}
 $("sitemap-smaller").addEventListener("click",()=>setSitemapScale(sitemapScale-.1));
@@ -1541,10 +1671,10 @@ $("sitemap-reset-size").addEventListener("click",()=>setSitemapScale(1));
 function sitemapMatches(){
  const q=$("sitemap-search").value.trim().toLowerCase();if(!q||!graph)return [];
  const exact=byId.get(byURL.get($("sitemap-search").value.trim())),matches=[];if(exact&&hierarchyPrefix.every((part,i)=>hierarchyParts(exact.url)[i]===part))matches.push(exact);
- for(const n of graph.nodes){if(n!==exact&&(n.url+" "+(n.title||"")).toLowerCase().includes(q)&&hierarchyPrefix.every((part,i)=>hierarchyParts(n.url)[i]===part))matches.push(n);if(matches.length>=12)break;}return matches;
+ const allowed=filtered();if(exact&&!allowed.includes(exact))matches.length=0;for(const n of allowed){if(n!==exact&&(n.url+" "+(n.title||"")).toLowerCase().includes(q)&&hierarchyPrefix.every((part,i)=>hierarchyParts(n.url)[i]===part))matches.push(n);if(matches.length>=12)break;}return matches;
 }
 function locateSitemap(n){
- sitemapTarget=n;try{
+ choose(n.id,true);sitemapTarget=n;try{
   renderVisualSitemap(hierarchyGroups(hierarchyPrefix));
   let branch=$("sitemap-tree").querySelector(".sitemap-root > li");
   while(branch){
@@ -1759,15 +1889,16 @@ function renderChatTurn(question,result){
 }
 function scrollChat(){const sc=$("chat-scroll");sc.scrollTop=sc.scrollHeight;}
 function drawChat(){const root=$("chat-results");root.replaceChildren();for(const t of chatTurns){try{renderChatTurn(t.question,t.result);}catch{root.append(text("p","No se pudo recuperar una respuesta local.","muted"));}}
- if(chatPending){const pending=text("article",null,"chat-turn"),q=text("div",null,"chat-user");q.append(chatMarkdown(chatPending));pending.append(q,text("p","Analizando…","chat-thinking"));root.append(pending);}
+ if(chatPending){const pending=text("article",null,"chat-turn"),q=text("div",null,"chat-user"),thinking=text("p",null,"chat-thinking"),spinner=text("span",null,"chat-spinner");spinner.setAttribute("aria-hidden","true");thinking.setAttribute("role","status");thinking.append(spinner,text("span","Analizando…"));q.append(chatMarkdown(chatPending));pending.append(q,thinking);root.append(pending);}
  $("chat-empty").hidden=!!(chatTurns.length||chatPending);$("chat-examples").hidden=!chatTurns.length;scrollChat();
 }
 function chatNotice(value){$("chat-message").textContent=value;$("chat-message").hidden=!value;}
 function syncChat(){
  const scope=chatAdapter.scope(),key=scope?JSON.stringify(scope):null;
- if(key!==chatScopeKey){chatEpoch++;chatScopeKey=key;chatPending=null;chatTurns=chatStoredTurns(key?chatMemory[key]?.turns:null);$("chat-cloud").checked=false;$("chat-question").value="";chatNotice("");drawChat();}
+ if(key!==chatScopeKey){chatEpoch++;chatScopeKey=key;chatPending=null;chatTurns=chatStoredTurns(key?chatMemory[key]?.turns:null);$("chat-question").value="";chatNotice("");drawChat();}
  $("chat-scope").textContent=chatAdapter.label();const cloud=$("chat-provider").value==="openai";
  $("chat-cloud-label").hidden=!cloud;$("chat-advanced-label").hidden=!chatIsServer;
+ $("chat-use-page").hidden=!chatIsServer;$("chat-use-page").disabled=chatBusy||!byId.get(selected);$("chat-character-count").textContent=$("chat-question").value.length+" / 1500";
  $("chat-cloud-text").textContent=$("chat-advanced").checked?"Autorizar pregunta, historial y resultados acotados a OpenAI":"Autorizar pregunta e historial a OpenAI";
  $("chat-send").disabled=chatBusy||!scope||!chatAdapter.ready()||!$("chat-provider").value||!chatQuestionOK($("chat-question").value)||(cloud&&!$("chat-cloud").checked);
  chatHistoryStatus();
@@ -1788,11 +1919,12 @@ function offlineChat(question,history){
 }
 let chatAdapter={scope:()=>graph?["offline",graph.site,graph.crawl_id,analytics?.property??null,analytics?.start??null,analytics?.end??null]:null,label:()=>graph?graph.site+" · "+(analytics?analytics.start+" / "+analytics.end:"Solo estructura"):"Carga un grafo.",ready:()=>!!graph,request:async(q,h)=>offlineChat(q,h),after:async()=>{}};
 if(!chatIsServer){const opt=text("option","Local · sin IA");opt.value="offline";$("chat-provider").replaceChildren(opt);$("chat-budget").textContent="Sin llamadas a modelos";$("chat-mode-note").textContent="Modo autónomo: consultas locales predefinidas, sin modelo de IA.";}
-const chatPrompts=["¿Cuáles son las consultas con más clics?","¿Qué páginas tienen más impresiones?","Muestra la evolución diaria","Resume la estructura del grafo"];
+const chatPrompts=["¿Cuáles son las consultas con más clics?","¿Qué páginas tienen más impresiones?","Muestra la evolución diaria","Resume la estructura del grafo",...(chatIsServer?["Compara el rendimiento con el periodo anterior"]:["Muestra una gráfica de la evolución diaria"])];
 for(const id of ["chat-starters","chat-more-starters"]){for(const prompt of chatPrompts){const b=text("button",prompt);b.type="button";b.addEventListener("click",()=>{$("chat-question").value=prompt;$("chat-question").focus();syncChat();});$(id).append(b);}}
-$("chat-advanced").addEventListener("change",()=>{$("chat-cloud").checked=false;syncChat();});
-$("chat-provider").addEventListener("change",()=>{$("chat-cloud").checked=false;syncChat();});$("chat-cloud").addEventListener("change",syncChat);$("chat-question").addEventListener("input",syncChat);
-$("chat-clear").addEventListener("click",()=>{chatEpoch++;chatTurns=[];chatPending=null;$("chat-question").value="";$("chat-cloud").checked=false;chatNotice("");persistChat();drawChat();syncChat();});
+$("chat-advanced").addEventListener("change",syncChat);
+$("chat-provider").addEventListener("change",syncChat);$("chat-cloud").addEventListener("change",syncChat);$("chat-question").addEventListener("input",syncChat);
+$("chat-use-page").addEventListener("click",()=>{const t=$("chat-question"),url=byId.get(selected)?.url;if(!url)return;const insertion=(t.selectionStart>0&&!/\s/.test(t.value[t.selectionStart-1])?" ":"")+url;if(t.value.length-(t.selectionEnd-t.selectionStart)+insertion.length>t.maxLength){chatNotice("La URL no cabe en la pregunta. Acorta el texto e inténtalo de nuevo.");return;}t.setRangeText(insertion,t.selectionStart,t.selectionEnd,"end");chatNotice("");t.focus();syncChat();});
+$("chat-clear").addEventListener("click",()=>{chatEpoch++;chatTurns=[];chatPending=null;$("chat-question").value="";chatNotice("");persistChat();drawChat();syncChat();});
 $("chat-clear-all").addEventListener("click",()=>{$("chat-clear").click();chatMemory={};try{localStorage.removeItem(CHAT_STORE);}catch{}chatNotice("Historiales locales eliminados.");});
 $("chat-remember").addEventListener("change",()=>{chatRemember=$("chat-remember").checked;try{localStorage.setItem(CHAT_PREF,String(chatRemember));if(!chatRemember)localStorage.removeItem(CHAT_STORE);}catch{chatStorageOK=false;}persistChat();syncChat();});
 for(const [id,marker] of [["chat-bold","**"],["chat-code","\x60"]])$(id).addEventListener("click",()=>{const t=$("chat-question"),start=t.selectionStart,end=t.selectionEnd;if(t.value.length+2*marker.length>1500)return;t.setRangeText(marker+t.value.slice(start,end)+marker,start,end,"select");t.setSelectionRange(start+marker.length,end+marker.length);t.focus();syncChat();});
@@ -1800,7 +1932,7 @@ $("chat-question").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKe
 $("chat-send").addEventListener("click",async()=>{
  if($("chat-send").disabled)return;
  const q=$("chat-question").value.trim(),history=chatContext(),provider=$("chat-provider").value,cloud=$("chat-cloud").checked,epoch=chatEpoch;
- chatBusy=true;chatPending=q;$("chat-question").value="";$("chat-cloud").checked=false;chatNotice("");drawChat();syncChat();
+ chatBusy=true;chatPending=q;$("chat-question").value="";chatNotice("");drawChat();syncChat();
  try{const result=await chatAdapter.request(q,history,provider,cloud);if(epoch===chatEpoch){const saved={...result,plan:compactChatPlan(result.plan)};if(chatBytes(saved)>CHAT_ENTRY_BYTES){saved.data=null;if(Array.isArray(saved.blocks))saved.blocks=[{type:"markdown",content:"Resultado extenso no conservado en el historial local."}];saved.warnings=[...(saved.warnings||[]),"Resultado extenso: datos no conservados en el historial local."];}chatTurns.push({question:q,result:saved});chatTurns=chatTurns.slice(-CHAT_TURNS);chatPending=null;persistChat();drawChat();if((saved.data===null&&result.data)||(saved.blocks!==result.blocks&&result.blocks)){$("chat-results").lastElementChild.remove();renderChatTurn(q,result);scrollChat();}}}
  catch(e){if(epoch===chatEpoch){$("chat-question").value=q;chatPending=null;drawChat();chatNotice(e instanceof Error?e.message:"No se pudo consultar.");}}
  finally{chatBusy=false;syncChat();await chatAdapter.after();}

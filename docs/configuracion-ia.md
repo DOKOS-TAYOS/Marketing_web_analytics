@@ -1,9 +1,13 @@
 # Configuración de IA
 
-La IA es opcional. Puedes instalar el servidor sin activarla. Elige uno o
-ambos perfiles de proveedor en config.server.example.toml; cada petición
-selecciona expresamente un perfil habilitado. Nunca hay cambio automático
-de proveedor, descarga de modelos o llamadas de comprobación facturables.
+La IA es opcional. Configura uno o ambos perfiles en config.toml o
+config.server.example.toml. El botón de cabecera selecciona Cloud por defecto
+si está configurado, Local si solo hay llama.cpp, o IA apagada si no hay
+perfiles. No realiza ninguna inferencia al cambiar la selección ni autoriza
+transferencias cloud. Cada petición sigue indicando un proveedor y no hay
+fallback automático. Los perfiles externos no descargan modelos; el modo
+administrado WSL puede descargar el GGUF configurado en la primera inferencia
+local. Véase [instalación WSL/CUDA](instalacion-llama-wsl.md).
 
 ## Instalación inicial
 

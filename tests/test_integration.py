@@ -139,10 +139,10 @@ class IntegrationTests(unittest.TestCase):
         def hop(transport: HttpTransport, url: str, _types: frozenset[str],
                 _deadline: float) -> tuple:
             seen.append(url)
-            self.assertEqual(transport.limits.max_pages, 5000)
-            self.assertEqual(transport.limits.max_requests, 15000)
-            self.assertEqual(transport.limits.max_links, 500000)
-            self.assertEqual(transport.limits.max_discovered_urls, 20000)
+            self.assertEqual(transport.limits.max_pages, 100000)
+            self.assertEqual(transport.limits.max_requests, 100000)
+            self.assertEqual(transport.limits.max_links, 2000000)
+            self.assertEqual(transport.limits.max_discovered_urls, 100000)
             self.assertGreaterEqual(transport._delay, 1)
             if url == ROOT + "/robots.txt":
                 return 200, "text/plain", None, b"User-agent: *\nDisallow: /private\n", None

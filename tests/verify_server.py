@@ -18,6 +18,7 @@ from marketing_web_analytics.ai.agent import AgentStep
 from marketing_web_analytics.ai.chat import ChatPlan
 from marketing_web_analytics.ai.config import AIConfig, Profile
 from marketing_web_analytics.ai.providers import Usage
+from marketing_web_analytics.ai.usage import Rates
 from marketing_web_analytics.demo import create_demo
 from marketing_web_analytics.server.app import create_app
 from marketing_web_analytics.server.settings import Dataset, Settings
@@ -33,8 +34,11 @@ def main() -> None:
         create_demo(demo)
         dataset = Dataset("demo", "Demo", demo / "graph.json",
                           demo / "analytics.sqlite", "sc-domain:example.com")
-        ai = AIConfig(root, (Profile("llama_cpp", "synthetic-model", "test",
-                                    "http://127.0.0.1:8080/v1", ""),), 0, 0, False)
+        ai = AIConfig(root, (
+            Profile("llama_cpp", "synthetic-model", "test", "http://127.0.0.1:8080/v1", ""),
+            Profile("openai", "synthetic-cloud", "test", "https://api.openai.com/v1",
+                    "synthetic-key", rates=Rates(100, 500)),
+        ), 0, 0, False)
         taxonomy = root / "taxonomy.toml"
         taxonomy.write_text('version="browser"\n[[categories]]\nid="product"\ndimension="topic"\n'
                             'label="Product"\naliases=["product"]\n', encoding="utf-8")

@@ -113,11 +113,10 @@ class ScopedSQL:
                     raise ValueError("SQL scope exceeds 100000 rows; narrow dates or use metrics")
                 actual: dict[str, int] = {}
                 size = 0
-                total = 0
-                for day, page, query, clicks, impressions, position in db.execute(
+                for total, (day, page, query, clicks, impressions, position) in enumerate(db.execute(
                     "SELECT day,page,query,clicks,impressions,position FROM observation "
                     "WHERE property=? AND day BETWEEN ? AND ? LIMIT 100001", args
-                ):
+                )):
                     if day not in counts or total >= MAX_ROWS:
                         raise ValueError("Invalid or excessive scoped observations")
                     row = parse_row({"keys": [page, query], "clicks": clicks,
@@ -125,7 +124,6 @@ class ScopedSQL:
                     size += len(page.encode("utf-8")) + len(query.encode("utf-8"))
                     if size > MAX_TEXT or monotonic() >= deadline:
                         raise SQLRejected("sql_scope_limit")
-                    total += 1
                     actual[day] = actual.get(day, 0) + 1
                     memory.execute("INSERT INTO observations VALUES (?,?,?,?,?,?)",
                                    (day, row.page, row.query, row.clicks, row.impressions, row.position))

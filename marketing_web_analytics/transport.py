@@ -357,6 +357,8 @@ class HttpTransport:
             self.check_deadline()
             raise AttemptDeadlineExceeded("HTTP attempt deadline exceeded") from exc
         except (OSError, subprocess.CalledProcessError) as exc:
+            # Ctrl+C can reach the child as well as the cooperative parent.
+            self.check_deadline()
             raise TransportError("HTTP worker failed") from exc
         if monotonic() >= deadline:
             self.check_deadline()

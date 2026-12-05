@@ -11,6 +11,8 @@ from threading import Lock
 from typing import Iterator
 from uuid import uuid4
 
+from ._sqlite import connect_untrusted
+
 MAX_EVENTS = 20_000
 REQUEST_ID: ContextVar[str | None] = ContextVar("mwa_request_id", default=None)
 JOB_ID: ContextVar[str | None] = ContextVar("mwa_job_id", default=None)
@@ -63,9 +65,7 @@ class Telemetry:
     def connect(self) -> sqlite3.Connection:
         if self.path is None:
             raise ValueError("Persistent telemetry disabled")
-        db = sqlite3.connect(self.path, timeout=0.25)
-        db.execute("PRAGMA trusted_schema=OFF")
-        return db
+        return connect_untrusted(self.path, timeout=0.25)
 
     def emit(self, kind: str, **fields: object) -> None:
         """Best effort; telemetry must not affect the budget or operation."""

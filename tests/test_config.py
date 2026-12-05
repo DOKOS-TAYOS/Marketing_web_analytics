@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from marketing_web_analytics.cli import _operational_config, _pilot_config
 from marketing_web_analytics.config import Config, CrawlLimits, load_config
 
 
@@ -28,6 +29,21 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(config.output_directory, path.parent / "data/output")
             self.assertEqual(config.limits, CrawlLimits())
             self.assertFalse(config.output_directory.exists())
+
+    def test_operator_budgets_are_not_silently_clamped(self) -> None:
+        from dataclasses import replace
+        limits = CrawlLimits(max_pages=100_000, max_requests=1_000_000,
+                             max_discovered_urls=1_000_000, max_links=2_000_000,
+                             max_total_response_bytes=64 * 1024**3,
+                             max_duration_seconds=604800, download_delay=0.1)
+        config = Config("https://example.com/", limits, Path("data"))
+        self.assertEqual(_operational_config(config).limits,
+                         replace(limits, download_delay=1.0))
+        pilot = _pilot_config(config).limits
+        self.assertEqual(pilot.max_pages, 25)
+        self.assertEqual(pilot.max_links, 5000)
+        self.assertEqual(pilot.max_duration_seconds, 120)
+        self.assertEqual(pilot.download_delay, 1.0)
 
     def test_invalid_config(self) -> None:
         valid = '[site]\nstart_url = "https://example.com/"\n'

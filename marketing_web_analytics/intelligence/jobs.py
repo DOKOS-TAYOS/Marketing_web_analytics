@@ -13,6 +13,7 @@ from pathlib import Path
 from threading import Event
 from time import monotonic
 
+from .._sqlite import connect_untrusted
 from ..telemetry import REQUEST_ID, Telemetry, correlation
 from typing import Callable
 from uuid import uuid4
@@ -45,8 +46,7 @@ class JobStore:
             db.execute("CREATE INDEX IF NOT EXISTS analysis_job_created ON analysis_job(created)")
 
     def connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=5)
-        db.execute("PRAGMA trusted_schema=OFF")
+        db = connect_untrusted(self.path)
         db.row_factory = sqlite3.Row
         return db
 

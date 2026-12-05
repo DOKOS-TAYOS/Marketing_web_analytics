@@ -1,17 +1,17 @@
 """Bounded offline validation of the structural graph contract."""
 
 import json
-from collections import defaultdict, deque
+from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .graph import normalize_url, page_id
+from .graph import _hyperlink_depths, normalize_url, page_id
 
 
-MAX_SNAPSHOT_BYTES = 64 * 1024**2
-MAX_NODES = 100_000
-MAX_EDGES = 500_000
+MAX_SNAPSHOT_BYTES = 512 * 1024**2
+MAX_NODES = 1_000_000
+MAX_EDGES = 2_000_000
 
 
 def _object(value: object) -> dict:
@@ -125,14 +125,7 @@ def validate_snapshot(data: object) -> dict:
         _integer(edge.get("count"), 1, 2_000_000)
         seen.add((source, target))
         adjacency[source].append(target)
-    depths = {seed: 0}
-    queue = deque([seed])
-    while queue:
-        source = queue.popleft()
-        for target in adjacency[source]:
-            if target not in depths:
-                depths[target] = depths[source] + 1
-                queue.append(target)
+    depths = _hyperlink_depths(seed, adjacency)
     if any(node.get("depth") != depths.get(identifier) for identifier, node in by_id.items()):
         raise ValueError("Graph depth does not match hyperlink distances")
     coverage = _object(graph.get("coverage"))
@@ -157,15 +150,24 @@ def _invalid_constant(value: str) -> None:
     raise ValueError("Non-finite JSON number")
 
 
-def load_snapshot(path: Path) -> dict:
-    """Read a bounded UTF-8 snapshot, rejecting duplicate JSON keys."""
+def _read_bounded_json(path: Path, *, max_bytes: int, limit_error: str,
+                       encoding_error: str) -> object:
+    """Read strict UTF-8 JSON with a caller-specific input bound."""
     with path.open("rb") as stream:
-        raw = stream.read(MAX_SNAPSHOT_BYTES + 1)
-    if len(raw) > MAX_SNAPSHOT_BYTES:
-        raise ValueError("Snapshot exceeds offline import limit")
+        raw = stream.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError(limit_error)
     try:
-        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs,
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs,
                           parse_constant=_invalid_constant)
     except (UnicodeError, RecursionError) as exc:
-        raise ValueError("Invalid snapshot encoding or nesting") from exc
-    return validate_snapshot(data)
+        raise ValueError(encoding_error) from exc
+
+
+def load_snapshot(path: Path) -> dict:
+    """Read a bounded UTF-8 snapshot, rejecting duplicate JSON keys."""
+    return validate_snapshot(_read_bounded_json(
+        path, max_bytes=MAX_SNAPSHOT_BYTES,
+        limit_error="Snapshot exceeds offline import limit",
+        encoding_error="Invalid snapshot encoding or nesting",
+    ))
