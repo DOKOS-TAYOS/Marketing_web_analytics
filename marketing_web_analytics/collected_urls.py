@@ -24,6 +24,8 @@ class UrlCandidate:
     source: str
     last_impression: str | None = None
     last_click: str | None = None
+    historical_clicks: int | None = None
+    historical_impressions: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.url, str) or not 1 <= len(self.url) <= 8192:
@@ -34,6 +36,12 @@ class UrlCandidate:
             if value is not None and (not isinstance(value, str) or len(value) != 10
                                       or date.fromisoformat(value).isoformat() != value):
                 raise ValueError("Invalid historical activity date")
+        for value in (self.historical_clicks, self.historical_impressions):
+            if value is not None and (type(value) is not int or not 0 <= value <= 2**53 - 1):
+                raise ValueError("Invalid historical activity count")
+        if (self.historical_clicks is not None and self.historical_impressions is not None
+                and self.historical_clicks > self.historical_impressions):
+            raise ValueError("Clicks exceed impressions")
 
 
 @dataclass(frozen=True)
@@ -54,13 +62,14 @@ def search_console_urls(database: Path, property_id: str) -> tuple[UrlCandidate,
     size = 0
     with read_analytics(database.resolve().as_uri() + "?mode=ro",
                         deadline_seconds=15.0) as connection:
-        for page, last_impression, last_click in connection.execute(
+        for page, last_impression, last_click, clicks, impressions in connection.execute(
             "SELECT page, MAX(CASE WHEN impressions > 0 THEN day END), "
-            "MAX(CASE WHEN clicks > 0 THEN day END) "
+            "MAX(CASE WHEN clicks > 0 THEN day END), SUM(clicks), SUM(impressions) "
             "FROM observation WHERE property=? GROUP BY page ORDER BY page LIMIT ?",
             (property_id, MAX_CANDIDATES + 1),
         ):
-            candidate = UrlCandidate(page, "search_console", last_impression, last_click)
+            candidate = UrlCandidate(page, "search_console", last_impression, last_click,
+                                     clicks, impressions)
             size += len(candidate.url.encode("utf-8"))
             if len(result) >= MAX_CANDIDATES or size > MAX_SOURCE_BYTES:
                 raise ValueError("Collected URL source exceeds local bounds")
@@ -119,7 +128,7 @@ def _state(node: dict | None, acquisition: dict, hop: dict | None, blocked: bool
     if status is not None and 500 <= status < 600:
         return "server_error"
     if status is not None and 200 <= status < 300:
-        return "http_success"
+        return "html_success" if acquisition.get("html_parsed") else "http_success"
     return "other_http" if status is not None else "not_observed"
 
 
@@ -155,6 +164,8 @@ def reconciliation(navigation: dict, expanded: dict,
         rows.append({
             "source": item.source, "url": item.url, "normalized_url": url,
             "last_impression": item.last_impression, "last_click": item.last_click,
+            "historical_clicks": item.historical_clicks,
+            "historical_impressions": item.historical_impressions,
             "state": state,
             "in_navigation": baseline_node is not None,
             "observed_in_navigation": bool(baseline_node and baseline_node["observed"]),
@@ -162,6 +173,8 @@ def reconciliation(navigation: dict, expanded: dict,
             "observed": bool(node and node["observed"]),
             "http_status": node["status"] if node else None,
             "acquisition_status": acquisition.get("status"),
+            "media_type": acquisition.get("media_type"),
+            "html_parsed": acquisition.get("html_parsed"),
             "final_url": acquisition.get("final"),
             "redirect_target": hop["target"] if hop is not None else None,
             "error": (node["error"] if node else None) or acquisition.get("error"),

@@ -40,8 +40,9 @@ For each run with stored candidates, the output directory contains:
   failures and redirects and retained unobserved discoveries as in the usual
   graph contract. It references the two companion files in crawl.supplemental.
 - `reconciliation-<timestamp>-<id>.json`: per-source, raw and normalized URL
-  identities, historical last visible click/impression dates, current observation
-  state, HTTP status, redirect and canonical information, reachability, observed
+  identities, historical visible click/impression totals and last activity dates,
+  current observation state, HTTP status, media type, HTML extraction result,
+  redirect and canonical information, reachability, observed
   incoming link-source count and original/expanded graph membership.
 
 The existing current graph publication policy and recovery filename convention

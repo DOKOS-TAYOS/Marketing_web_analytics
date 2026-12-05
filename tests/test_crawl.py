@@ -248,6 +248,8 @@ class CrawlTests(unittest.TestCase):
         self.assertEqual(states[ROOT + "old"]["state"], "redirect")
         self.assertEqual(states[ROOT + "old"]["redirect_target"], ROOT + "new")
         self.assertEqual(states[ROOT + "orphan"]["incoming_link_sources"], 0)
+        self.assertEqual(states[ROOT + "orphan"]["state"], "html_success")
+        self.assertEqual(states[ROOT + "orphan"]["media_type"], "text/html")
         self.assertEqual(states[ROOT + "private"]["state"], "blocked_by_policy")
         self.assertEqual(states["https://outside.example/page"]["state"], "outside_scope_or_network_policy")
         self.assertEqual(states["not-a-url"]["state"], "invalid_url")
@@ -278,3 +280,37 @@ class CrawlTests(unittest.TestCase):
                                 result.collected_candidates, result.blocked_collected_urls)
         self.assertFalse(report["candidates"][0]["in_expanded"])
         self.assertEqual(report["candidates"][0]["state"], "not_attempted")
+
+    def test_collected_root_promotes_depth_limited_url(self) -> None:
+        session = self.session(max_depth=0)
+        session.get.side_effect = [
+            html("", '<a href="/linked">Linked</a>'),
+            html("linked", '<a href="/child">Child</a>'),
+        ]
+        sitemap = SitemapDiscovery((), 0, 0, 0, 0, (), None)
+        with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+            result = crawl_pages(session, additional_urls=(UrlCandidate(ROOT + "linked", "search_console"),))
+        self.assertFalse(result.navigation.complete)
+        self.assertEqual(session.get.call_count, 2)
+        nodes = {node["url"]: node for node in result.graph("fixture")["nodes"]}
+        self.assertEqual(nodes[ROOT + "linked"]["depth"], 1)
+        self.assertTrue(nodes[ROOT + "linked"]["observed"])
+        self.assertEqual(nodes[ROOT + "linked"]["discovery_sources"], ["collected", "hyperlink"])
+        self.assertEqual(nodes[ROOT + "child"]["depth"], 2)
+        self.assertFalse(nodes[ROOT + "child"]["observed"])
+
+    def test_successful_non_html_collected_resource_is_not_an_html_page(self) -> None:
+        session = self.session()
+        session.get.side_effect = [
+            html("", "<title>Home</title>"),
+            Response(ROOT + "file.pdf", 200, "application/pdf", None, None, ()),
+        ]
+        sitemap = SitemapDiscovery((), 0, 0, 0, 0, (), None)
+        with patch("marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+            result = crawl_pages(session, additional_urls=(UrlCandidate(ROOT + "file.pdf", "search_console"),))
+        report = reconciliation(result.navigation.graph("fixture"), result.graph("fixture"),
+                                result.collected_candidates, result.blocked_collected_urls)
+        row = report["candidates"][0]
+        self.assertEqual(row["state"], "http_success")
+        self.assertEqual(row["media_type"], "application/pdf")
+        self.assertFalse(row["html_parsed"])

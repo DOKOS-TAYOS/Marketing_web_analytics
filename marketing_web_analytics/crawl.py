@@ -39,6 +39,8 @@ class Acquisition:
     error: str | None
     redirects: tuple[Redirect, ...] = ()
     retained_from: str | None = None
+    media_type: str | None = None
+    html_parsed: bool = False
 
 
 @dataclass(frozen=True)
@@ -341,6 +343,7 @@ def crawl_pages(session: SiteSession, *,
         error = None
         page = Page(final, response.status)
         targets: tuple[str, ...] = ()
+        html_parsed = False
         if retained is not None:
             page, targets = retained.page, retained.targets
             retained_pages += 1
@@ -351,6 +354,7 @@ def crawl_pages(session: SiteSession, *,
             if (cached is not None and final == url and not response.redirects
                     and response.etag == cached.etag):
                 page, targets = cached.page, cached.targets
+                html_parsed = True
                 revalidated += 1
                 page_cache.remember(cached)
             else:
@@ -365,6 +369,7 @@ def crawl_pages(session: SiteSession, *,
                     page, targets = parse_html(final, html, response.status,
                                                checkpoint=transport.check_deadline,
                                                allowed_hosts=policy.allowed_hosts)
+                    html_parsed = True
                 except (CrawlCancelled, SessionDeadlineExceeded) as exc:
                     stop = "cancelled" if isinstance(exc, CrawlCancelled) else "session_duration"
                     error = stop
@@ -377,7 +382,8 @@ def crawl_pages(session: SiteSession, *,
         if error is not None:
             page = Page(final, response.status, error=error)
         record(Acquisition(url, final, response.status, error, response.redirects,
-                           retained.source_crawl_id if retained is not None else None))
+                           retained.source_crawl_id if retained is not None else None,
+                           response.media_type, html_parsed))
         already_observed = final in pages
         pages.setdefault(final, page)
         if not already_observed and stop is None:

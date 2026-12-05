@@ -32,5 +32,5 @@ class CollectedUrlsTests(unittest.TestCase):
                       1, "visible_exhausted"))
             original = database.read_bytes()
             self.assertEqual(search_console_urls(database, prop),
-                             (UrlCandidate(url, "search_console", "2026-01-01", "2025-01-01"),))
+                             (UrlCandidate(url, "search_console", "2026-01-01", "2025-01-01", 1, 7),))
             self.assertEqual(database.read_bytes(), original)

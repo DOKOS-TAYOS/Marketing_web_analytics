@@ -1,4 +1,5 @@
 """One permanent configuration, bounded selection and stable graph publication."""
+import json
 import os
 import re
 import signal
@@ -18,6 +19,7 @@ from marketing_web_analytics.crawl import CrawlResult
 from marketing_web_analytics.discovery import SitemapDiscovery
 from marketing_web_analytics.graph import Page
 from marketing_web_analytics.snapshot import load_snapshot
+from marketing_web_analytics.transport import Response, TransportError
 from marketing_web_analytics.server.settings import load_settings
 from marketing_web_analytics.workspace import load_workspace, load_secrets
 
@@ -155,8 +157,61 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(main(["crawl", "--config", str(self.path), "--site", "alpha",
                                    "--confirm-authorized"]), 0)
             self.assertEqual(crawl.call_args.kwargs["additional_urls"],
-                             (UrlCandidate(url, "search_console", "2026-01-01", "2026-01-01"),))
+                             (UrlCandidate(url, "search_console", "2026-01-01", "2026-01-01", 1, 2),))
             google.assert_not_called()
+
+    def test_workspace_exports_three_matching_results_and_preserves_complete_alias(self) -> None:
+        site = load_workspace(self.path).sites[0]
+        site.database.parent.mkdir(parents=True)
+        seed = site.crawl.start_url
+        url = seed + "old"
+        store_day(site.database, SearchDay(site.property, date(2026, 1, 1),
+                  (SearchRow(url, "query", 1, 2, 1.0),), 1, "visible_exhausted"))
+        session = Mock()
+        session.transport.policy = site.crawl.scope.policy(seed)
+        session.transport.limits = site.crawl.limits
+        session.transport.attempts = 2
+        session.transport.body_bytes = 0
+        session.transport.pacing_seconds = 0.0
+        session.transport.hop_seconds = 0.0
+        session.transport.max_hop_seconds = 0.0
+        session.robots_revision = 1
+        session.scope = site.crawl.scope
+        session.stopped = False
+        session.may_fetch.side_effect = lambda value: session.scope.allows(session.transport.policy, value)
+        session.in_scope.side_effect = session.may_fetch.side_effect
+        home = Response(seed, 200, "text/html", "utf-8", b"<title>Home</title>", ())
+        old = Response(url, 200, "text/html", "utf-8",
+                       b'<title>Old</title><link rel="canonical" href="/replacement">', ())
+        session.get.side_effect = [home, old]
+        sitemap = SitemapDiscovery((), 0, 0, 0, 0, (), None)
+        args = ["crawl", "--config", str(self.path), "--site", "alpha", "--confirm-authorized"]
+        with patch("marketing_web_analytics.cli.SiteSession", return_value=session), patch(
+                "marketing_web_analytics.crawl.discover_sitemaps", return_value=sitemap):
+            self.assertEqual(main(args), 0)
+            expanded = load_snapshot(site.graph)
+            directory = site.crawl.output_directory
+            files = expanded["crawl"]["supplemental"]
+            navigation = load_snapshot(directory / files["navigation"])
+            report = json.loads((directory / files["reconciliation"]).read_text(encoding="utf-8"))
+            self.assertEqual(expanded["crawl_id"], navigation["crawl_id"])
+            self.assertEqual(expanded["crawl_id"], report["crawl_id"])
+            self.assertEqual({node["url"] for node in navigation["nodes"]}, {seed})
+            self.assertEqual({node["url"] for node in expanded["nodes"]}, {seed, url})
+            self.assertEqual(expanded["edges"], [])
+            row = report["candidates"][0]
+            self.assertEqual(row["state"], "html_success")
+            self.assertEqual(row["canonical"], seed + "replacement")
+            self.assertEqual(row["historical_clicks"], 1)
+            self.assertEqual(row["historical_impressions"], 2)
+            self.assertIsNone(row["depth"])
+            previous = site.graph.read_bytes()
+            session.get.side_effect = [home, TransportError("test")]
+            self.assertEqual(main(args), 1)
+            self.assertEqual(site.graph.read_bytes(), previous)
+            self.assertEqual(len(list(directory.glob("navigation-*.json"))), 2)
+            self.assertEqual(len(list(directory.glob("reconciliation-*.json"))), 2)
+            self.assertEqual(len(list(directory.glob("crawl-*.json"))), 2)
 
     def test_workspace_crawl_and_current_graph_policy(self) -> None:
         workspace = load_workspace(self.path)
