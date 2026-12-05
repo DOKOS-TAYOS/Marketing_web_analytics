@@ -16,16 +16,36 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m pip install ruff==0.11.13 vulture==2.14
-      - name: Static candidates only (no automatic fixes)
+      - name: Verify high-confidence Python checks after cleanup
         run: |
           echo '=== RUFF ==='
-          python -m ruff check --select PIE,RET,SIM,PERF --output-format concise marketing_web_analytics scripts tests || true
-          echo '=== VULTURE ==='
-          python -m vulture marketing_web_analytics scripts tests --min-confidence 60 || true
-          echo '=== AUDIT END ==='
-      - name: JavaScript whole-bundle candidates (no automatic fixes)
+          python -m ruff check --select F401,F841,F811,F821,F601,F602,B018,B012,RET505,PLW0120 marketing_web_analytics scripts tests
+          echo '=== RUFF END ==='
+      - name: Check legacy and current JavaScript bundles and shell scripts
         run: |
           echo '=== JAVASCRIPT ==='
-          python -c "from pathlib import Path; names = ['portable.js','analyst.js','office.js','hierarchy.js','chat.js','server.js','server-intelligence.js']; Path('/tmp/mwa-viewer.js').write_text('\n'.join(Path('web', name).read_text(encoding='utf-8') for name in names), encoding='utf-8')"
-          npx --yes --package eslint@9.39.1 eslint --no-config-lookup --stdin --stdin-filename viewer.js --rule 'no-unused-vars:["warn",{"args":"none","caughtErrors":"none"}]' --rule 'no-unreachable:error' --rule 'no-dupe-keys:error' --rule 'no-useless-assignment:warn' --format stylish < /tmp/mwa-viewer.js || true
-          echo '=== JAVASCRIPT END ==='
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          names = ['portable.js','analyst.js','office.js','hierarchy.js','chat.js','server.js','server-intelligence.js']
+          current = '\n'.join(Path('web', name).read_text(encoding='utf-8') for name in names)
+          legacy = re.search(r'<script>(.*?)</script>', Path('marketing_web_analytics/viewer.html').read_text(encoding='utf-8'), re.S).group(1)
+          for name, source in [('current',current),('legacy',legacy)]:
+              Path('/tmp/mwa-'+name+'.js').write_text(source, encoding='utf-8')
+              print(name, len(source.splitlines()), 'lines')
+          PY
+          npm install --prefix /tmp/mwa-lint --ignore-scripts --no-save --no-audit --no-fund --package-lock=false eslint@9.39.1
+          lint() {
+            /tmp/mwa-lint/node_modules/.bin/eslint --no-config-lookup --stdin --stdin-filename viewer.js --rule 'no-unused-vars:["warn",{"args":"none","caughtErrors":"none"}]' --rule 'no-unreachable:error' --rule 'no-dupe-keys:error' --rule 'no-useless-assignment:warn' --format stylish --max-warnings 0
+          }
+          for file in /tmp/mwa-current.js /tmp/mwa-legacy.js tests/*.mjs; do
+            echo "=== $file ==="
+            lint < "$file" && echo 'PASS' || echo 'CANDIDATES'
+          done
+          echo '=== SHELL ==='
+          if command -v shellcheck >/dev/null; then
+            shellcheck --severity=warning scripts/*.sh tests/*.sh && echo 'PASS' || echo 'CANDIDATES'
+          else
+            echo 'ShellCheck not installed'
+          fi
+          echo '=== AUDIT END ==='
