@@ -25,6 +25,30 @@ try{
  await send("Page.navigate",{url});
  await wait("typeof serverCurrent!=='undefined'&&serverCurrent!==null&&!serverBusy&&analytics!==null","server data not loaded");
  await check("$('nodes').querySelectorAll('circle').length===6","graph");
+ await check(`(()=>{
+  const payload={...analytics,records:analystData.records};
+  let freed=0;
+  const database={prepare(sql){
+   const rows=sql.includes("FROM collection")?payload.coverage:payload.records;
+   let index=-1;
+   return {bind(){},step(){return ++index<rows.length;},get(){return rows[index];},free(){freed++;}};
+  }};
+  const serialize=value=>JSON.stringify(value,(_,v)=>v instanceof Map?[...v]:v instanceof Set?[...v]:v);
+  const offline=calculate(database,payload.property,payload.start,payload.end);
+  const served=ingestServerRecords(payload);
+  if(freed!==2||serialize(offline)!==serialize(served))return false;
+  const original=payload.records;
+  payload.records=[...original,original[0]];
+  for(const [run,message] of [[()=>calculate(database,payload.property,payload.start,payload.end),"Observación duplicada."],[()=>ingestServerRecords(payload),"Observación duplicada."]]){
+   try{run();return false;}catch(e){if(e.message!==message)return false;}
+  }
+  if(freed!==4)return false;
+  payload.records=original.slice(1);
+  for(const [run,message] of [[()=>calculate(database,payload.property,payload.start,payload.end),"Número de observaciones inconsistente."],[()=>ingestServerRecords(payload),"Cobertura inconsistente."]]){
+   try{run();return false;}catch(e){if(e.message!==message)return false;}
+  }
+  return freed===6;
+ })()`,"shared aggregation equivalence and validation");
  for(const width of [1440,900,600]){
   await send("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
   await check("(()=>{const controls=['server-site','server-reload','diagnostics-toggle','ai-provider-toggle','theme-toggle'].map(id=>$(id).getBoundingClientRect());const sameRow=innerWidth<700||Math.max(...controls.map(r=>r.top))-Math.min(...controls.map(r=>r.top))<2;return sameRow&&Math.max(...controls.map(r=>r.height))-Math.min(...controls.map(r=>r.height))<2&&controls.every(r=>r.left>=0&&r.right<=innerWidth)&&document.documentElement.scrollWidth<=innerWidth+2})()","aligned responsive header "+width);

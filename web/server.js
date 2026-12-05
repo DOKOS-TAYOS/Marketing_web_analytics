@@ -48,21 +48,11 @@ function invalidateChat(){
 function ingestServerRecords(payload){
  const {property,start,end,days,coverage,records}=payload;
  if(!dateOK(start)||!dateOK(end)||start>end||days!==(Date.parse(end)-Date.parse(start))/86400000+1||days>500||!Array.isArray(coverage)||!Array.isArray(records)||records.length>MAX_ROWS)throw Error("Datos del servidor incompatibles.");
- const counts=new Map(),actual=new Map(),m=new Map(),q=new Map(),unmatched=new Set(),seen=new Set(),allPages=new Map(),terms=new Map(),termPages=new Map();
+ const counts=new Map();
  for(const [d,c,n] of coverage){if(!dateOK(d)||d<start||d>end||counts.has(d)||!["visible_exhausted","row_cap"].includes(c)||!integer(n,0,50000))throw Error("Cobertura inválida.");counts.set(d,n);}
- let textSize=0;
- for(const [d,page,term,c,i,p] of records){
-  if(!counts.has(d)||typeof page!=="string"||page.length>8192||typeof term!=="string"||term.length>8192||!integer(c,0,1e12)||!integer(i,0,1e12)||c>i||!Number.isFinite(p)||p<0||p>1e9||(i>0&&p<1))throw Error("Observación inválida.");
-  textSize+=page.length+term.length;if(textSize>MAX_ROW_TEXT)throw Error("Demasiado texto de consultas.");
-  const key=JSON.stringify([d,page,term]);if(seen.has(key))throw Error("Observación duplicada.");seen.add(key);actual.set(d,(actual.get(d)||0)+1);
-  add(allPages,page,c,i,p);add(terms,term,c,i,p);
-  if(i>0){if(!termPages.has(term))termPages.set(term,new Set());termPages.get(term).add(page);}
-  const id=byURL.get(page);if(!id){unmatched.add(page);continue;}
-  add(m,id,c,i,p);if(!q.has(id))q.set(id,new Map());add(q.get(id),term,c,i,p);
- }
- if(coverage.some(([d,,n])=>(actual.get(d)||0)!==n))throw Error("Cobertura inconsistente.");
- for(const map of [m,allPages,terms])for(const v of map.values()){v.ctr=v.impressions?v.clicks/v.impressions:null;v.position=v.impressions?v.weighted/v.impressions:null;}
- return {metrics:m,queries:q,analystData:{records,allPages,terms,termPages},analytics:{property,start,end,days,coverage,capped:coverage.filter(r=>r[1]==="row_cap").length,unmatched:unmatched.size}};
+ return aggregateObservations({property,start,end,days,coverage},counts,records,{
+  observation:"Observación inválida.",text:"Demasiado texto de consultas.",coverage:"Cobertura inconsistente."
+ });
 }
 async function applyServerDates(){
  if(!serverCurrent?.has_analytics)return;
@@ -116,7 +106,7 @@ chatAdapter={
   const fallback=new Date().toISOString().slice(0,10);
   const advanced=$("chat-advanced").checked;
   const body={provider,site_id:serverCurrent.id,start:analytics?.start||fallback,end:analytics?.end||fallback,question,allow_cloud:allowCloud,history,advanced,allow_cloud_results:advanced&&allowCloud};
-  while(history.length&&new TextEncoder().encode(JSON.stringify(body)).length>16000){history.shift();pruneChatPlans(history);}
+  while(history.length&&chatBytes(body)>16000){history.shift();pruneChatPlans(history);}
   return serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat"},body:JSON.stringify(body)});
  },
  after:async()=>{await updateChatBudget();}
@@ -141,7 +131,7 @@ let diagnosticSnapshot=null, diagnosticPending=false;
 const diagValue=v=>v==null?"No disponible":String(v);
 const diagMoney=v=>v==null?"Desconocido":"$"+(v/1e9).toFixed(6);
 const diagMiB=v=>v==null?"No disponible":(v/1048576).toFixed(1)+" MiB";
-function diagTable(root,id,headers,rows){
+function appendServerTable(root,id,headers,rows){
  const target=text("div",null,"analysis-table");target.id=id;root.append(target);table(id,headers,rows);
 }
 function renderDiagnostics(data,events){
@@ -153,20 +143,20 @@ function renderDiagnostics(data,events){
   text("h3","Consumo y presupuesto OpenAI"));
  if(b)root.append(text("p","Mes UTC "+b.month+" · Liquidado "+diagMoney(b.settled_nanos)+" · Retenido "+diagMoney(b.held_nanos)+" · Límite "+diagMoney(b.monthly_limit_nanos)));
  else root.append(text("p","OpenAI no configurado"));
- if(b)diagTable(root,"diag-months",["Mes UTC","Liquidado","Retenido","Reservas","Desconocidas","Pendientes"],b.history.map(m=>[m.month,diagMoney(m.settled_nanos),diagMoney(m.held_nanos),m.requests,m.unknown,m.pending]));
+ if(b)appendServerTable(root,"diag-months",["Mes UTC","Liquidado","Retenido","Reservas","Desconocidas","Pendientes"],b.history.map(m=>[m.month,diagMoney(m.settled_nanos),diagMoney(m.held_nanos),m.requests,m.unknown,m.pending]));
  root.append(text("h3","IA por modelo y operación"),text("p","Ventana retenida: "+t.retained_events+"/"+t.event_limit+" eventos · "+(t.persistent?"Persistente":"Memoria del proceso")+" · Fallos de escritura "+t.write_failures_current_process+" · Inicios sin final en ventana "+t.unmatched_ai_starts_in_retained_window));
- diagTable(root,"diag-ai",["Proveedor / modelo / revisión","Operación","Llamadas","Caché","Fallos","Bloqueadas","Tokens entrada","Tokens salida","Tokens caché","Coste conocido","Coste desconocido","Media coste conocido","Media proveedor ms"],t.ai.map(a=>[a.provider+" / "+a.model+" / "+a.revision,a.task,a.provider_calls,a.cache_hits,a.failures,a.budget_denied,a.input_tokens,a.output_tokens,a.cached_input_tokens,diagMoney(a.known_cost_nanos),a.unknown_cost_calls,diagMoney(a.mean_known_cost_nanos),diagValue(a.mean_provider_operation_ms)]));
+ appendServerTable(root,"diag-ai",["Proveedor / modelo / revisión","Operación","Llamadas","Caché","Fallos","Bloqueadas","Tokens entrada","Tokens salida","Tokens caché","Coste conocido","Coste desconocido","Media coste conocido","Media proveedor ms"],t.ai.map(a=>[a.provider+" / "+a.model+" / "+a.revision,a.task,a.provider_calls,a.cache_hits,a.failures,a.budget_denied,a.input_tokens,a.output_tokens,a.cached_input_tokens,diagMoney(a.known_cost_nanos),a.unknown_cost_calls,diagMoney(a.mean_known_cost_nanos),diagValue(a.mean_provider_operation_ms)]));
  root.append(text("p","Costes calculados según tarifas configuradas, no factura. Las llamadas locales no incluyen coste de energía ni hardware."));
  root.append(text("h3","Actividad diaria UTC"));
- diagTable(root,"diag-days",["Día","Llamadas IA","OpenAI","Coste OpenAI conocido","Coste desconocido"],t.daily.map(d=>[d.day,d.provider_calls,d.openai_calls,diagMoney(d.openai_known_cost_nanos),d.openai_unknown_cost_calls]));
+ appendServerTable(root,"diag-days",["Día","Llamadas IA","OpenAI","Coste OpenAI conocido","Coste desconocido"],t.daily.map(d=>[d.day,d.provider_calls,d.openai_calls,diagMoney(d.openai_known_cost_nanos),d.openai_unknown_cost_calls]));
  root.append(text("h3","Rutas HTTP (proceso actual)"));
- diagTable(root,"diag-routes",["Ruta","Peticiones","Errores 4xx/5xx","Media ms","P95 aprox.","Máximo ms"],p.routes.map(r=>[r.route,r.count,r.errors,r.mean_ms,r.p95_bucket_upper_ms==null?">30000 ms":"≤"+r.p95_bucket_upper_ms+" ms",r.max_ms]));
+ appendServerTable(root,"diag-routes",["Ruta","Peticiones","Errores 4xx/5xx","Media ms","P95 aprox.","Máximo ms"],p.routes.map(r=>[r.route,r.count,r.errors,r.mean_ms,r.p95_bucket_upper_ms==null?">30000 ms":"≤"+r.p95_bucket_upper_ms+" ms",r.max_ms]));
  root.append(text("h3","Agente analítico por modelo y prompt"),text("p","Inicios sin final en ventana: "+(t.unmatched_agent_starts_in_retained_window??0)));
- diagTable(root,"diag-agent-runs",["Proveedor / modelo / revisión","Prompt","Ejecuciones","Finalizaciones","Media ms"],(t.agent_runs||[]).map(a=>[a.provider+" / "+a.model+" / "+a.revision,a.prompt_revision,a.runs,Object.entries(a.outcomes).map(([k,v])=>k+": "+v).join(" · "),(a.elapsed_ms/a.runs).toFixed(1)]));
+ appendServerTable(root,"diag-agent-runs",["Proveedor / modelo / revisión","Prompt","Ejecuciones","Finalizaciones","Media ms"],(t.agent_runs||[]).map(a=>[a.provider+" / "+a.model+" / "+a.revision,a.prompt_revision,a.runs,Object.entries(a.outcomes).map(([k,v])=>k+": "+v).join(" · "),(a.elapsed_ms/a.runs).toFixed(1)]));
  root.append(text("h3","Herramientas del agente"));
- diagTable(root,"diag-agent-tools",["Herramienta","Pasos","Fallos","Errores","Media ms"],(t.agent_tools||[]).map(a=>[a.tool,a.steps,a.failures,Object.entries(a.errors).map(([k,v])=>k+": "+v).join(" · "),(a.elapsed_ms/a.steps).toFixed(1)]));
+ appendServerTable(root,"diag-agent-tools",["Herramienta","Pasos","Fallos","Errores","Media ms"],(t.agent_tools||[]).map(a=>[a.tool,a.steps,a.failures,Object.entries(a.errors).map(([k,v])=>k+": "+v).join(" · "),(a.elapsed_ms/a.steps).toFixed(1)]));
  root.append(text("h3",diagnosticSnapshot?.identifier?"Eventos del ID seleccionado":"Últimos eventos"));
- diagTable(root,"diag-events",["UTC","Evento / herramienta","Resultado / error","Petición / trabajo / intento / agente","Paso","Duración ms"],events.map(e=>[e.timestamp,[e.event,e.tool].filter(Boolean).join(" · "),[e.outcome??e.status,e.error,e.http_status].filter(v=>v!=null).join(" · "),[e.request_id,e.job_id,e.attempt_id,e.agent_id].filter(Boolean).join(" / "),diagValue(e.agent_step),diagValue(e.elapsed_ms)]));
+ appendServerTable(root,"diag-events",["UTC","Evento / herramienta","Resultado / error","Petición / trabajo / intento / agente","Paso","Duración ms"],events.map(e=>[e.timestamp,[e.event,e.tool].filter(Boolean).join(" · "),[e.outcome??e.status,e.error,e.http_status].filter(v=>v!=null).join(" · "),[e.request_id,e.job_id,e.attempt_id,e.agent_id].filter(Boolean).join(" / "),diagValue(e.agent_step),diagValue(e.elapsed_ms)]));
 }
 async function refreshDiagnostics(){
  if(diagnosticPending)return;

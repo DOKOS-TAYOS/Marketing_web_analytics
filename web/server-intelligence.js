@@ -1,5 +1,5 @@
 /* Commercial analysis: bounded server jobs, no implicit paid operations. */
-let intelConfig=null,intelProviders=[],intelJob=null,intelPending=false,intelTimer=null,intelGeneration=0;
+let intelConfig=null,intelJob=null,intelPending=false,intelTimer=null,intelGeneration=0;
 const intelLabels={visibility_growth:"Crecimiento de visibilidad",visibility_decline:"Descenso de visibilidad",newly_visible:"Nueva consulta visible",review_ctr:"Revisar CTR",review_page_overlap:"Revisar solapamiento de páginas",position_decline:"Descenso de posición",review_commercial_intent:"Posible intención comercial"};
 function syncIntelligence(){
  const provider=$("intel-provider").value,cloud=provider==="openai";
@@ -17,9 +17,6 @@ function syncIntelligence(){
  $("intel-review").hidden=!reviewActive;
 }
 function intelStatus(value){$("intel-status").textContent=value;}
-function intelTable(root,id,headers,rows){
- const target=text("div",null,"analysis-table");target.id=id;root.append(target);table(id,headers,rows);
-}
 function renderIntel(job){
  intelJob=job;const root=$("intel-result");root.replaceChildren();
  const scope=job.spec,active=serverCurrent?.id===scope.site_id&&analytics?.start===scope.start&&analytics?.end===scope.end;
@@ -33,7 +30,7 @@ function renderIntel(job){
   root.append(text("h3","Clasificación incremental"));
   if(data.stopped==="budget_limit")root.append(text("p","Presupuesto alcanzado: se conservan los lotes completados.","notice"));
   if(data.budget_limit_nanos!=null)root.append(text("p","Presupuesto del trabajo: $"+(data.committed_nanos/1e9).toFixed(6)+" contabilizados o retenidos / $"+(data.budget_limit_nanos/1e9).toFixed(6),"muted"));
-  intelTable(root,"intel-classification",["Indicador","Valor"],[["Términos elegibles",data.eligible],["Reutilizados",data.reused],["Clasificados",data.classified],["Pendientes",data.remaining],["Omitidos",data.skipped],["Llamadas",data.model_calls],["Coste API estimado",data.cost_nanos===null?"Desconocido":"$"+(data.cost_nanos/1e9).toFixed(6)]]);
+  appendServerTable(root,"intel-classification",["Indicador","Valor"],[["Términos elegibles",data.eligible],["Reutilizados",data.reused],["Clasificados",data.classified],["Pendientes",data.remaining],["Omitidos",data.skipped],["Llamadas",data.model_calls],["Coste API estimado",data.cost_nanos===null?"Desconocido":"$"+(data.cost_nanos/1e9).toFixed(6)]]);
   root.append(text("p","Genera un informe seleccionando el mismo proveedor para consultar las etiquetas guardadas.","muted"));
  }else if(data){
   const cov=data.current_coverage,prev=data.previous_coverage,tax=data.taxonomy;
@@ -44,13 +41,13 @@ function renderIntel(job){
    const row=text("div",null,"intel-bar");const meter=document.createElement("meter");meter.min=0;meter.max=max;meter.value=category.impressions;
    meter.setAttribute("aria-label",category.label+" impresiones");row.append(text("span",category.label),meter,text("strong",fmt(category.impressions)));root.append(row);
   }
-  intelTable(root,"intel-categories",["Dimensión","Categoría","Términos","Clics","Impr.","Impr. previas","Variación"],tax.categories.map(c=>[c.dimension,c.label,c.term_count,fmt(c.clicks),fmt(c.impressions),fmt(c.previous_impressions),ctr(c.impression_growth)]));
+  appendServerTable(root,"intel-categories",["Dimensión","Categoría","Términos","Clics","Impr.","Impr. previas","Variación"],tax.categories.map(c=>[c.dimension,c.label,c.term_count,fmt(c.clicks),fmt(c.impressions),fmt(c.previous_impressions),ctr(c.impression_growth)]));
   root.append(text("h3","Oportunidades para revisión ("+data.opportunity_count+")"),text("p","Ordenadas por puntuación heurística de revisión, no probabilidad de venta. Se muestran hasta "+data.opportunities.length+" señales.","muted"));
-  intelTable(root,"intel-opportunities",["Consulta","Longitud","Prioridad","Indicio","Clics","Impr.","CTR","Posición","Variación","Páginas"],data.opportunities.map(t=>[t.query,queryWordCount(t.query),fmt(t.priority),t.signals.map(s=>intelLabels[s]||s).join(" · "),...metricCells(t.current),ctr(t.impression_growth),t.page_count??""]));
-  if(data.technology_sector_pairs?.length){root.append(text("h3","Tecnologías y sectores"),text("p","Cruces de etiquetas; los totales pueden solaparse.","muted"));intelTable(root,"intel-pairs",["Tecnología","Sector","Términos","Impr.","Clics"],data.technology_sector_pairs.map(p=>[p.technology_label,p.sector_label,p.term_count,fmt(p.impressions),fmt(p.clicks)]));}
+  appendServerTable(root,"intel-opportunities",["Consulta","Longitud","Prioridad","Indicio","Clics","Impr.","CTR","Posición","Variación","Páginas"],data.opportunities.map(t=>[t.query,queryWordCount(t.query),fmt(t.priority),t.signals.map(s=>intelLabels[s]||s).join(" · "),...metricCells(t.current),ctr(t.impression_growth),t.page_count??""]));
+  if(data.technology_sector_pairs?.length){root.append(text("h3","Tecnologías y sectores"),text("p","Cruces de etiquetas; los totales pueden solaparse.","muted"));appendServerTable(root,"intel-pairs",["Tecnología","Sector","Términos","Impr.","Clics"],data.technology_sector_pairs.map(p=>[p.technology_label,p.sector_label,p.term_count,fmt(p.impressions),fmt(p.clicks)]));}
   root.append(text("h3","Términos ("+data.total_terms+")"));
-  intelTable(root,"intel-terms",["Consulta","Longitud","Categorías","Origen","Clics","Impr.","CTR","Posición"],data.terms.map(t=>[t.query,queryWordCount(t.query),t.labels.join(", "),t.label_source==="manual"?"Manual":t.label_source==="semantic"?"IA":"Léxico",...metricCells(t.current)]));
-  if(data.lexical){root.append(text("h3","Agrupaciones léxicas"),text("p",data.lexical.selected_raw_terms+" términos originales seleccionados de "+data.lexical.eligible_raw_terms+" elegibles.","muted"));intelTable(root,"intel-groups",["Grupo","Términos","Ejemplos"],data.lexical.groups.map(g=>[g.id,g.term_count,g.examples.join(" · ")]));}
+  appendServerTable(root,"intel-terms",["Consulta","Longitud","Categorías","Origen","Clics","Impr.","CTR","Posición"],data.terms.map(t=>[t.query,queryWordCount(t.query),t.labels.join(", "),t.label_source==="manual"?"Manual":t.label_source==="semantic"?"IA":"Léxico",...metricCells(t.current)]));
+  if(data.lexical){root.append(text("h3","Agrupaciones léxicas"),text("p",data.lexical.selected_raw_terms+" términos originales seleccionados de "+data.lexical.eligible_raw_terms+" elegibles.","muted"));appendServerTable(root,"intel-groups",["Grupo","Términos","Ejemplos"],data.lexical.groups.map(g=>[g.id,g.term_count,g.examples.join(" · ")]));}
   root.append(text("p","Las variaciones pueden deberse a cambios de posicionamiento o cobertura. No constituyen una predicción de ventas.","notice"));
  }
  fillReview();syncIntelligence();
@@ -103,7 +100,7 @@ async function initializeIntelligence(){
   intelConfig=await serverJSON("/api/v1/analysis/config");
   $("intel-taxonomy").textContent=intelConfig.enabled?"Taxonomía "+intelConfig.taxonomy:"Inteligencia comercial no configurada";
   if(intelConfig.enabled){
-   intelProviders=await getServerProfiles();
+   await getServerProfiles();
    await refreshIntelJobs();
   }
  }catch(e){intelStatus(serverError(e));}
