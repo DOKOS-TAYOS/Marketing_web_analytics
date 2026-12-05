@@ -104,6 +104,43 @@ class WorkspaceTests(unittest.TestCase):
             self.assertNotIn("--resume", worker.call_args.args[0])
         self.assertEqual(main(["plan", "--config", str(self.path), "--site", "alpha"]), 0)
 
+    def test_acquire_all_crawls_before_collection(self) -> None:
+        operations: list[tuple[str, str]] = []
+
+        def crawl(config, *args, **kwargs):
+            operations.append(("crawl", config.start_url))
+            return 1 if config.start_url == "https://example.com/" else 0
+
+        def collect(arguments, *args, **kwargs):
+            operations.append(("collect", arguments[arguments.index("--property") + 1]))
+            return 0
+
+        with patch("marketing_web_analytics.cli.run_crawl", side_effect=crawl), patch(
+                "marketing_web_analytics.cli.run_worker", side_effect=collect):
+            self.assertEqual(main(["acquire-all", "--config", str(self.path),
+                                   "--confirm-authorized"]), 1)
+        self.assertEqual(operations, [
+            ("crawl", "https://example.com/"),
+            ("collect", "sc-domain:example.com"),
+            ("crawl", "https://other.example/"),
+        ])
+
+    def test_acquire_all_stops_before_collection_when_crawl_cancelled(self) -> None:
+        with patch("marketing_web_analytics.cli.run_crawl", return_value=130) as crawl, patch(
+                "marketing_web_analytics.cli.run_worker") as collect:
+            self.assertEqual(main(["acquire-all", "--config", str(self.path),
+                                   "--confirm-authorized"]), 130)
+            crawl.assert_called_once()
+            collect.assert_not_called()
+
+    def test_acquire_all_stops_after_cancelled_collection(self) -> None:
+        with patch("marketing_web_analytics.cli.run_crawl", return_value=0) as crawl, patch(
+                "marketing_web_analytics.cli.run_worker", return_value=130) as collect:
+            self.assertEqual(main(["acquire-all", "--config", str(self.path),
+                                   "--confirm-authorized"]), 130)
+            crawl.assert_called_once()
+            collect.assert_called_once()
+
     def test_workspace_crawl_and_current_graph_policy(self) -> None:
         workspace = load_workspace(self.path)
         config = workspace.sites[0].crawl

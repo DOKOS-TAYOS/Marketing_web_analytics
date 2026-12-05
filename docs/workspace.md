@@ -95,8 +95,11 @@ retención móvil. Consulta plan para ver cobertura. Los logs se escriben
 por sitio con nombre UTC único. OAuth sigue siendo interactivo por propiedad
 pendiente, con sesión en memoria; no hay autorización desatendida persistente.
 
-crawl actualiza el grafo; acquire-all hace ambas operaciones. La adquisición
-no llama a la IA. La lista de sitios del servidor se construye a partir del
+crawl actualiza el grafo; acquire-all ejecuta primero crawl y después collect
+por cada sitio con propiedad Search Console. Un rastreo parcial o fallido
+no impide recuperar métricas históricas independientes; se conserva el código
+de estado más grave. Una cancelación detiene el lote inmediatamente.
+La adquisición no llama a la IA. La lista de sitios del servidor se construye a partir del
 mismo config. Los sitios sin grafo publicado se omiten hasta adquirirlo;
 si no hay ninguno, el servidor no arranca. Tras añadir/quitar sitios o
 incorporar una primera base SQLite, reinicia el servicio. Para un sitio
