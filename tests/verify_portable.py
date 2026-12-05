@@ -8,6 +8,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 from browser_paths import find_chromium
+from history_fixture import create_history
 
 from marketing_web_analytics.demo import create_demo
 from marketing_web_analytics.graph import Page, build_graph, write_snapshot
@@ -76,6 +77,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         create_demo(root / "demo")
+        create_history(root / "history.sqlite")
         replacement = root / "replacement.json"
         write_snapshot(replacement, build_graph("https://example.com/", "second",
             [Page("https://example.com/", 200, title="Replacement"), Page("https://example.com/new", 200)],

@@ -241,7 +241,7 @@ async function run(width,height){
   await evaluate("termScope.add('https://example.com/guide');renderHistory()");
   await check("selectedHistory()[2].rows[0].metrics.impressions===150&&historyRows('pair','example product','https://example.com/guide').every(r=>r.metrics===null)","pair independent of global term scope");
   await evaluate("termScope.clear();renderHistory()");
-  await check("calculate(db,analytics.property,'2025-10-01','2026-11-02').analytics.days>366","long viewer interval");
+  await check("calculate(db,analytics.property,'2024-01-01','2026-11-02').analytics.days>500","long viewer interval");
   await evaluate("$('history-clear').click()");
   await change("history-scope","all");await input("breakdown-page","https://example.com/");
   await check("breakdownPages.size===0&&!$('breakdown-suggestions').hidden","typing a root prefix does not select prematurely");
@@ -347,6 +347,13 @@ async function run(width,height){
   const {data}=await send("Page.captureScreenshot",{format:"png"});
   await writeFile(join(screenshots,"preview-"+width+".png"),Buffer.from(data,"base64"));
   if(width===1440){
+   await upload("db-file",join(root,"history.sqlite"));
+   await check("analytics.days===31","default short interval remains unchanged");
+   await evaluate("$('date-start').click()");
+   await check("$('start').value==='2024-01-01'&&analytics.days===31","Inicio selects the earliest date without applying");
+   await evaluate("$('date-all').click()");
+   await check("analytics.days===502&&analytics.coverage.length===502&&analystData.records.length===502000&&analystData.allPages.get('https://example.com/products').impressions===1004000","Todo includes all days and records");
+   await evaluate("$('clear-db').click()");
    await upload("graph-file",join(root,"dense.json"));
    await check("$('nodes').querySelectorAll('circle').length===43","dense graph nodes");
    await evaluate("$('clear-db').click()");

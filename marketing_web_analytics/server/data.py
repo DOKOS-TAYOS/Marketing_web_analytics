@@ -154,35 +154,29 @@ def viewer_dates(dataset: Dataset) -> dict:
 
 
 def viewer_records(dataset: Dataset, start: date, end: date) -> dict:
-    """Match the portable viewer's bounded record window, without transferring SQLite."""
+    """Read all observations in a valid calendar interval, without transferring SQLite."""
+    if type(start) is not date or type(end) is not date or start > end:
+        raise ValueError("Expected an ordered calendar interval")
     days = (end - start).days + 1
-    if not 1 <= days <= 500:
-        raise ValueError("Select between one and 500 days")
     uri, prop = _analytics_source(dataset)
     args = (prop, start.isoformat(), end.isoformat())
     records = []
     actual = {}
-    text_size = 0
     with _read_connection(uri, deadline_seconds=30) as connection:
         connection.execute("BEGIN")
         coverage = connection.execute(
             "SELECT day,coverage,row_count FROM collection "
-            "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day LIMIT 501", args
+            "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day", args
         ).fetchall()
         counts = _coverage_counts(coverage)
-        if sum(counts.values()) > 500_000:
-            raise ValueError("Viewer record limit exceeded; narrow the interval")
         for day, page, query, clicks, impressions, position in connection.execute(
             "SELECT day,page,query,clicks,impressions,position FROM observation "
-            "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day,page,query LIMIT 500001", args
+            "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day,page,query", args
         ):
-            if day not in counts or len(records) >= 500_000:
-                raise ValueError("Invalid or excessive observations")
+            if day not in counts:
+                raise ValueError("Observation outside stored coverage")
             row = parse_row({"keys": [page, query], "clicks": clicks,
                              "impressions": impressions, "position": position})
-            text_size += len(page.encode("utf-8")) + len(query.encode("utf-8"))
-            if text_size > 64 * 1024**2:
-                raise ValueError("Viewer text limit exceeded; narrow the interval")
             actual[day] = actual.get(day, 0) + 1
             records.append([day, row.page, row.query, row.clicks, row.impressions, row.position])
         if any(actual.get(day, 0) != count for day, count in counts.items()):
