@@ -85,7 +85,7 @@ function downloadURL(url){
 function setDownloadFilter(value){hideDownloads=value;$("hide-downloads").checked=value;}
 function filtered(){
  const q=$("search").value.toLowerCase(),s=$("state").value,order=$("sort").value;
- return graph.nodes.filter(n=>(!hideDownloads||n.url===graph.site||!downloadURL(n.url))&&(!hideWpContent||n.url===graph.site||!wpContentURL(n.url))&&(!q||(n.url+" "+(n.title||"")).toLowerCase().includes(q))&&(s==="all"||s==="error"&&bad(n)||s==="observed"&&n.observed||s==="unknown"&&!n.observed)).sort((a,b)=>{
+ return graph.nodes.filter(n=>(!hideDownloads||n.url===graph.site||!downloadURL(n.url))&&(!hideWpContent||n.url===graph.site||!wpContentURL(n.url))&&(!q||(n.url+" "+(n.title||"")).toLowerCase().includes(q))&&(s==="all"||s==="error"&&bad(n)||s==="observed"&&n.observed||s==="unknown"&&!n.observed||s==="redirect"&&([301,302,303,307,308].includes(n.status)||redirectIndex.has(n.url))||s==="gone"&&[404,410].includes(n.status)||s==="collected"&&Array.isArray(n.discovery_sources)&&n.discovery_sources.includes("collected"))).sort((a,b)=>{
  const diff=order==="links"?count(b)-count(a):order==="outgoing"?outgoing.get(b.id).length-outgoing.get(a.id).length:order==="depth"?(a.depth??Infinity)-(b.depth??Infinity):order==="position"?(metrics.get(a.id)?.position??Infinity)-(metrics.get(b.id)?.position??Infinity):order==="url"?0:(metrics.get(b.id)?.[order]??-1)-(metrics.get(a.id)?.[order]??-1);return diff||a.url.localeCompare(b.url);
  });
 }
@@ -356,7 +356,7 @@ async function loadGraph(file){
 }
 function installGraph(g,name){
  const checked=validateGraph(g);
- graph=g;redirectIndex=buildRedirectIndex(g);byId=checked.ids;byURL=new Map(g.nodes.map(n=>[n.url,n.id]));incoming=checked.ins;outgoing=checked.outs;selected=checked.seed.id;graphName=name;offset=0;tab="detail";resetAnalytics();$("search").value="";$("state").value="all";$("site").replaceChildren(externalPageLink(g.site));$("n-observed").textContent=g.coverage.observed;$("n-nodes").textContent=g.nodes.length;$("n-edges").textContent=g.edges.length;$("n-errors").textContent=g.nodes.filter(bad).length;$("workspace").hidden=false;$("toolbar").hidden=false;$("welcome").hidden=true;controls();setDownloadFilter(false);setWpContentFilter(false);manualPositions=new Map();coords=new Map();nodeElements=new Map();edgeElements=[];geometryScale=0;view=[0,0,1000,800];setView();refresh();resetAnalysisGraph();info();if(db)apply();
+ graph=g;redirectIndex=buildRedirectIndex(g);byId=checked.ids;byURL=new Map(g.nodes.map(n=>[n.url,n.id]));incoming=checked.ins;outgoing=checked.outs;selected=checked.seed.id;graphName=name;offset=0;tab="detail";resetAnalytics();$("search").value="";$("state").value="all";$("site").replaceChildren(externalPageLink(g.site));$("n-observed").textContent=g.coverage.observed;$("n-nodes").textContent=g.nodes.length;$("n-edges").textContent=g.edges.length;$("n-errors").textContent=g.nodes.filter(bad).length;$("workspace").hidden=false;$("toolbar").hidden=false;$("welcome").hidden=true;controls();setDownloadFilter(false);setWpContentFilter(false);manualPositions=new Map();coords=new Map();nodeElements=new Map();edgeElements=[];geometryScale=0;view=[0,0,1000,800];setView();refresh();resetLinkHistory();resetAnalysisGraph();info();if(db)apply();
 }
 async function loadDB(file){
  const bytes=await fileBytes(file,MAX_DB_FILE);if(new TextDecoder().decode(bytes.slice(0,16))!=="SQLite format 3\u0000")throw Error("No es un archivo SQLite.");

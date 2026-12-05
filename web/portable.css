@@ -230,3 +230,12 @@ header #diagnostics-panel{max-height:min(65dvh,700px);overflow:auto;overscroll-b
 .chat-spinner{width:16px;height:16px;flex:none;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:chat-spin .8s linear infinite}
 @keyframes chat-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.chat-spinner{animation:none;border-color:var(--accent);border-right-color:transparent}}
+
+/* URL evidence has distinct, textual states in both themes. */
+.url-evidence-state{display:inline-block;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.url-evidence-redirect{background:#fff0ce;color:#855300;border:1px solid #e1bc71}
+.url-evidence-active{background:#e2f5ea;color:#206442;border:1px solid #abd7bc}
+:root[data-theme=dark] .url-evidence-redirect{background:#4b3617;color:#ffd999;border-color:#96733d}
+:root[data-theme=dark] .url-evidence-active{background:#153a2a;color:#a6e4be;border-color:#3c7455}
+#backlinks-status,#url-history-status{overflow-wrap:anywhere}
+#backlinks-table small,#url-history-table small{display:block;margin-top:3px;overflow-wrap:anywhere}
