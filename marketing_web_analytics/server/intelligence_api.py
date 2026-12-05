@@ -13,7 +13,7 @@ from ..intelligence.review import ReviewStore
 from .data import aggregate
 from .request_body import read_json_body, require_same_origin
 from ..intelligence.taxonomy import Taxonomy
-from ..intelligence.trends import analyze_terms
+from ..intelligence.trends import classification_terms
 
 
 class JobRequest(BaseModel):
@@ -25,14 +25,14 @@ class JobRequest(BaseModel):
     provider: Literal["openai", "llama_cpp"] | None = None
     allow_cloud: bool = False
     clusters: bool = False
-    max_new: int = 120
+    max_new: int = 1200
     max_cost_nanos: int | None = None
 
     @model_validator(mode="after")
     def check(self) -> Self:
         days = (self.end - self.start).days + 1
         if (not 1 <= days <= 250 or self.start.toordinal() <= days
-                or not 1 <= len(self.site_id) <= 64 or not 1 <= self.max_new <= 1200):
+                or not 1 <= len(self.site_id) <= 64 or not 1 <= self.max_new <= 10000):
             raise ValueError("Invalid analysis scope")
         if self.kind == "classify" and (self.provider is None or self.clusters):
             raise ValueError("Classification requires a provider; no clustering")
@@ -137,8 +137,7 @@ def intelligence_router(runner: JobRunner, taxonomy: Taxonomy, authenticate: Cal
             if not gate.acquire(blocking=False):
                 raise JobBusy("Inference busy")
             try:
-                data = analyze_terms(selected, spec.start, spec.end)
-                terms = [term["query"] for term in data["terms"] if term["current"] is not None]
+                terms = classification_terms(selected, spec.start, spec.end)
                 reviewed = reviews.get(selected.id, taxonomy, terms)
                 terms = [term for term in terms if term not in reviewed]
                 return classify_terms(selected.id, terms, taxonomy, engine, labels,

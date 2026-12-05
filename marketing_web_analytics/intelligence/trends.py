@@ -33,6 +33,21 @@ def _coverage(coverage: list, start: date, end: date) -> dict:
             "comparable": len(rows) == expected and not capped}
 
 
+def classification_terms(dataset: Dataset, start: date, end: date) -> list[str]:
+    """Only current terms, in descending visible impression order, with stable ties."""
+    if not 1 <= (end - start).days + 1 <= 250:
+        raise ValueError("Select one to 250 days")
+    current: dict[str, list] = {}
+    for _, _, query, clicks, impressions, position in viewer_records(dataset, start, end)["records"]:
+        _add(current, query, clicks, impressions, position)
+        if len(current) > MAX_TERMS:
+            raise ValueError("Too many distinct terms; narrow the interval")
+    for values in current.values():
+        if values[0] > 2**53 - 1 or values[1] > 2**53 - 1 or not math.isfinite(values[2]):
+            raise ValueError("Metric exceeds safe display limits")
+    return sorted(current, key=lambda query: (-current[query][1], query))
+
+
 def analyze_terms(dataset: Dataset, start: date, end: date, *,
                   min_impressions: int = 100, growth_threshold: float = .25) -> dict:
     """Analyze the selected window and its immediate predecessor in one DB snapshot.

@@ -21,13 +21,20 @@ property = "sc-domain:example.com"
 # Set positive limits explicitly only after authorizing paid inference.
 # monthly_budget_nanos = 0
 # per_call_budget_nanos = 0
+# Optional independent limit for a complete advanced answer (omit to use per-call limit).
+# agent_budget_nanos = 0
+# agent_max_calls = 12
+# agent_timeout_seconds = 300
 # cache = false
 #
 # [ai.openai]
 # model = "gpt-6-luna"
 # revision = "operator-verified-model-v1"
-# max_output_tokens = 512
-# timeout_seconds = 60
+# max_output_tokens = 8192
+# classification_batch_size = 24
+# classification_max_output_tokens = 4096
+# reasoning_effort = "low"
+# timeout_seconds = 120
 # input_rate = 100
 # output_rate = 500
 # Set OPENAI_API_KEY in the process environment.
@@ -36,7 +43,7 @@ property = "sc-domain:example.com"
 # model = "local-model"
 # revision = "gguf-content-version"
 # base_url = "http://127.0.0.1:8080/v1"
-# max_output_tokens = 512
+# max_output_tokens = 4096
 # timeout_seconds = 120
 # Optional MWA_LLAMA_API_KEY in the process environment.
 # For a private HTTPS endpoint: ca_file = "trusted-inference-ca.pem"

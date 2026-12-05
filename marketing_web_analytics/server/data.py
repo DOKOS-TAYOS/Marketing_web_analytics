@@ -78,7 +78,8 @@ def _metric(key: str, clicks: int, impressions: int, weighted: float) -> dict:
 
 def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
               page: str | None = None, query: str | None = None,
-              limit: int = 100, offset: int = 0, sort: Sort = 'impressions') -> dict:
+              limit: int = 100, offset: int = 0, sort: Sort = 'impressions',
+              query_contains: str | None = None) -> dict:
     """Aggregate visible page/query rows with fixed SQL and an explicit coverage window."""
     days = _range(start, end)
     if group not in _GROUPS or sort not in _SORT or type(limit) is not int or not 1 <= limit <= 500:
@@ -88,6 +89,10 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
     for value in (page, query):
         if value is not None and (not isinstance(value, str) or len(value) > 8192):
             raise ValueError("Invalid exact filter")
+    if query_contains is not None and (query is not None or not isinstance(query_contains, str)
+            or not 1 <= len(query_contains.strip()) <= 200 or len(query_contains) > 200
+            or any(ord(char) < 32 for char in query_contains)):
+        raise ValueError("Invalid literal query substring")
     uri, prop = _analytics_source(dataset)
     column = _GROUPS[group]
     args = [prop, start.isoformat(), end.isoformat()]
@@ -99,6 +104,10 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
     if query is not None:
         where += " AND query=?"
         filters.append(query)
+    if query_contains is not None:
+        # Literal substring, not LIKE pattern or model-generated SQL. SQLite lower is ASCII-only.
+        where += " AND instr(lower(query), lower(?)) > 0"
+        filters.append(query_contains)
     order = column if group in {"day", "total"} else _SORT[sort] + ", " + column
     with _read_connection(uri, deadline_seconds=15) as connection:
         connection.execute("BEGIN")

@@ -8,9 +8,9 @@ from pathlib import Path
 from ..ai.config import private_database
 from ..ai.runtime import build_engines
 from ..server.settings import load_settings
-from .semantic import LabelStore, classify_terms
+from .semantic import DEFAULT_MAX_NEW, LabelStore, classify_terms
 from .taxonomy import load_taxonomy
-from .trends import analyze_terms
+from .trends import classification_terms
 
 
 def main() -> None:
@@ -21,7 +21,7 @@ def main() -> None:
     parser.add_argument("--start", type=date.fromisoformat, required=True)
     parser.add_argument("--end", type=date.fromisoformat, required=True)
     parser.add_argument("--provider", choices=("openai", "llama_cpp"), required=True)
-    parser.add_argument("--max-new", type=int, default=120)
+    parser.add_argument("--max-new", type=int, default=DEFAULT_MAX_NEW)
     parser.add_argument("--allow-cloud", action="store_true")
     parser.add_argument("--max-cost-nanos", type=int, help="Optional estimated job budget in nano-USD")
     args = parser.parse_args()
@@ -34,8 +34,7 @@ def main() -> None:
     engine = build_engines(settings.ai).get(args.provider)
     if engine is None:
         parser.error("Selected provider not configured")
-    report = analyze_terms(dataset, args.start, args.end)
-    terms = [term["query"] for term in report["terms"] if term["current"] is not None]
+    terms = classification_terms(dataset, args.start, args.end)
     taxonomy = load_taxonomy(args.taxonomy)
     if settings.analysis_state is not None:
         from .review import ReviewStore

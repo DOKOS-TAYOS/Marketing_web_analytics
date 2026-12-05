@@ -62,11 +62,11 @@ sintéticos y no incurre en gasto de API.
 ## Clasificación semántica incremental
 
 Tras configurar un proveedor de IA, puedes clasificar los términos únicos
-del intervalo mediante lotes de hasta 12. Por defecto procesa como máximo
-120 términos nuevos por ejecución; no se envían observaciones históricas,
+del intervalo mediante lotes de 12 por defecto (configurables de 1 a 48 por perfil, con reducción adaptativa). La preparación lee únicamente el intervalo actual, sin calcular tendencias históricas ni estadísticas por página que no se utilizan para clasificar. Los informes mantienen su análisis de ambos intervalos. Por defecto procesa como máximo
+1.200 términos nuevos por ejecución (máximo configurable: 10.000); no se envían observaciones históricas,
 métricas ni documentos al proveedor. Ejemplo local:
 
-    python -m marketing_web_analytics.intelligence.classify --config server.toml --taxonomy config.taxonomy.toml --site demo --start 2026-11-02 --end 2026-11-02 --provider llama_cpp --max-new 120
+    python -m marketing_web_analytics.intelligence.classify --config server.toml --taxonomy config.taxonomy.toml --site demo --start 2026-11-02 --end 2026-11-02 --provider llama_cpp --max-new 1200
 
 Para OpenAI, selecciona --provider openai y añade --allow-cloud únicamente
 si autorizas la transferencia y el gasto. Las reservas se comparten con
@@ -77,7 +77,7 @@ El resultado de cada lote se guarda en query-labels.sqlite, incluyendo
 clasificaciones vacías, y se reutiliza al repetir el comando. El ámbito
 incluye dataset, revisión de taxonomía, proveedor, modelo, endpoint y
 revisión del modelo. Si una ejecución falla, los lotes ya guardados se
-conservan. Las respuestas deben contener exactamente un índice por término
+conservan. El progreso expresa etiquetas reutilizadas y nuevas respecto a todos los términos elegibles, no solo el lote seleccionado. Si el límite de términos nuevos impide completar la cobertura, se devuelve `term_limit`. Ante una salida inválida o truncada, se reduce el lote hasta una unidad; no se reintentan errores de transporte, rechazo o HTTP. Si una ejecución parcial no puede continuar, se conserva su resultado y el motivo. Cada intento cloud mantiene las reservas existentes. Las respuestas deben contener exactamente un índice por término
 y solo IDs de categorías existentes. El informe CLI permite seleccionar etiquetas persistentes mediante --provider; sin ese argumento utiliza reglas léxicas y revisiones manuales disponibles. Las revisiones manuales se gestionan desde la interfaz. No se han validado modelos
 reales ni calibrado la calidad de clasificación.
 

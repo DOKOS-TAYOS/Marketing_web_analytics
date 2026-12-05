@@ -20,9 +20,12 @@ def build_engines(config: AIConfig, telemetry: Telemetry | None = None) -> dict[
         p.kind: InferenceEngine(
             StructuredProvider(p.kind, p.base_url, p.api_key, p.max_output_tokens,
                                p.timeout_seconds, p.ca_file,
-                               managed=ManagedLlama(p.launch, p.base_url, p.model) if p.launch else None),
+                               managed=ManagedLlama(p.launch, p.base_url, p.model) if p.launch else None,
+                               reasoning_effort=p.reasoning_effort),
             p.model, p.revision, cache, ledger if p.kind == "openai" else None,
             p.rates, config.monthly_limit, config.per_call_limit, telemetry,
+            config.agent_budget_nanos, config.agent_max_calls, config.agent_timeout_seconds,
+            p.classification_batch_size, p.classification_max_output_tokens,
         )
         for p in config.profiles
     }

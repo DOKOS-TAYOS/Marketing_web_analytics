@@ -14,6 +14,37 @@ from marketing_web_analytics.server.settings import Dataset
 
 
 class IntelligenceTests(unittest.TestCase):
+    def test_classification_terms_match_report_order(self) -> None:
+        from unittest.mock import patch
+        from marketing_web_analytics.intelligence.trends import analyze_terms, classification_terms
+        from marketing_web_analytics.server.data import viewer_records
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "source.sqlite"
+            prop = "sc-domain:example.com"
+            first, second = date(2026, 11, 1), date(2026, 11, 2)
+            page = "https://example.com/a"
+            store_day(db, SearchDay(prop, first, (SearchRow(page, "previous only", 1, 500, 7),),
+                                     1, "visible_exhausted"))
+            store_day(db, SearchDay(prop, second, (
+                SearchRow(page, "b", 1, 10, 7),
+                SearchRow(page, "a", 1, 10, 7),
+                SearchRow(page, "zero", 0, 0, 7),
+                SearchRow(page + "/b", "c", 2, 20, 7),
+            ), 1, "visible_exhausted"))
+            store_day(db, SearchDay("sc-domain:other.example", second,
+                                     (SearchRow(page, "private", 1, 500, 7),),
+                                     1, "visible_exhausted"))
+            dataset = Dataset("demo", "Demo", root / "graph.json", db, prop)
+            baseline = [t["query"] for t in analyze_terms(dataset, second, second)["terms"]
+                        if t["current"] is not None]
+            with patch("marketing_web_analytics.intelligence.trends.viewer_records",
+                       wraps=viewer_records) as read:
+                self.assertEqual(classification_terms(dataset, second, second), baseline)
+                read.assert_called_once_with(dataset, second, second)
+            self.assertEqual(baseline, ["c", "a", "b", "zero"])
+
     def test_normalization_and_coverage(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

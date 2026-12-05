@@ -34,7 +34,7 @@ No se admiten fechas libres fuera del intervalo seleccionado.
 
 ## Análisis avanzado
 
-Activa **Análisis avanzado** junto al cuadro de escritura. Usa el proveedor local para datos privados; con OpenAI debes autorizar el envío de preguntas, historial y resultados acotados. El modo básico permanece como opción de bajo coste, y sigue siendo el predeterminado.
+Activa **Análisis avanzado** junto al cuadro de escritura. Usa el proveedor local para datos privados; con OpenAI debes autorizar el envío de preguntas, historial y resultados acotados. El modo básico permanece como opción de bajo coste.
 
 Ejemplos:
 
@@ -50,6 +50,7 @@ El orquestador solicita una decisión JSON validada por paso, compatible con los
 | --- | --- |
 | schema | Esquema lógico disponible |
 | metrics | SQL fijo, agregación directa y cobertura |
+| query_contains | Métricas de consultas que contienen un fragmento literal (sin comodines; mayúsculas ASCII indistintas), desglosadas por página, consulta o día, o como total |
 | sql | SQLite de solo lectura sobre una copia aislada de la propiedad y fechas |
 | calculate | Aritmética, potencias, raíz, logaritmo, exponencial y valor absoluto mediante AST restringido |
 | statistics | Descriptiva, Pearson, regresión lineal, media móvil y histograma |
@@ -65,7 +66,7 @@ Las estadísticas trabajan sobre filas devueltas por la herramienta, no sobre fi
 
 SQL generado nunca se ejecuta en la fuente original. Al primer uso se copian exclusivamente las filas del ámbito autorizado a SQLite en memoria (hasta 100.000 filas y 16 MiB de texto), y se reutiliza esa copia en el mismo turno. Se rechazan ámbitos mayores, no se muestrean silenciosamente. El motor aplica query_only, autorizador de operaciones/columnas/funciones, límites de SQLite, plazo y progreso; no admite escrituras, ATTACH, PRAGMA, extensiones ni acceso a tablas internas. Se permiten SELECT y CTE no recursivas. La salida requiere alias únicos y hasta 500 filas/64 KiB. Para grandes intervalos usa metrics, que agrega en origen sin copiar filas. No existe aislamiento de proceso independiente para esta primera versión; el servicio sigue siendo de operador privado.
 
-Hasta siete inferencias por turno, con presupuesto acumulado limitado al presupuesto configurado por llamada, y plazo cooperativo de 120 segundos (no cancelación estricta); cada llamada tiene timeout de hasta 30 segundos o el tiempo restante. Cada resultado para el modelo está limitado a 24 kB y el contexto total de datos a 48 kB; la respuesta visual a 96 kB. Los resultados se mantienen en memoria y no se guardan en la caché de inferencia del servidor. Se conserva la contabilidad duradera. El historial del navegador sigue limitado a diez mensajes; los resultados intermedios no se reenvían en turnos posteriores. El modelo puede equivocarse al interpretar datos; consulta las tablas y los avisos. El filtro de identificadores cloud es conservador, no una garantía de anonimización.
+Por defecto, hasta doce inferencias por turno y plazo cooperativo de 300 segundos (no cancelación estricta); cada llamada tiene el timeout del perfil o el tiempo restante. `agent_max_calls`, `agent_timeout_seconds` y `agent_budget_nanos` se pueden configurar en `[ai]`; sin presupuesto de agente explícito, se conserva el límite por llamada como máximo acumulado. Cada resultado para el modelo está limitado a 24 kB y el contexto total de datos a 48 kB; la cobertura se representa de forma compacta y se referencia si es idéntica a una anterior, conservando todas las fechas y recuentos en los resultados originales; la respuesta visual a 96 kB. Los resultados se mantienen en memoria y no se guardan en la caché de inferencia del servidor. Se conserva la contabilidad duradera. El historial del navegador sigue limitado a diez mensajes; los resultados intermedios no se reenvían en turnos posteriores. El modelo puede equivocarse al interpretar datos; consulta las tablas y los avisos. El filtro de identificadores cloud es conservador, no una garantía de anonimización.
 
 ## Petición HTTP
 
@@ -121,4 +122,4 @@ con casos representativos y autorización explícita para las llamadas pagadas.
 
 ### Diagnóstico y resultados parciales
 
-El modo avanzado rechaza llamadas idénticas repetidas y exige referencias a resultados existentes. Las respuestas sin ninguna evidencia se sustituyen por un mensaje determinista. Con llama.cpp se permiten hasta dos reparaciones de JSON, truncación o cierre inválido dentro de las siete llamadas totales. No se repiten llamadas de transporte ni se cambia de proveedor. Si se agotan límites o falla el proveedor local tras obtener datos, se muestran los resultados verificados parciales. `termination` distingue `completed`, `no_evidence`, `step_limit`, `context_limit`, `deadline`, `repair_limit` y `provider_error` cuando se devuelve una respuesta. `completed` acredita el formato y referencias, no la exactitud de todas las afirmaciones del Markdown. Consulta la traza de herramientas y filtra el ID del agente en [Diagnóstico](observabilidad.md). La evaluación del modelo real se describe en [evaluación de IA](evaluacion-ia.md).
+El modo avanzado rechaza llamadas idénticas repetidas y exige referencias a resultados existentes. Las respuestas sin ninguna evidencia se sustituyen por un mensaje determinista. Se permiten hasta dos reparaciones de JSON, truncación o cierre inválido dentro del máximo total de llamadas configurado. No se repiten llamadas de transporte ni de rechazo ni se cambia de proveedor. Si se agotan límites, se deniega el presupuesto o falla cualquiera de los proveedores tras obtener datos, se muestran los resultados verificados parciales y el motivo. `termination` distingue `completed`, `no_evidence`, `step_limit`, `context_limit`, `deadline`, `repair_limit`, `provider_error` y `budget_denied` cuando se devuelve una respuesta. `completed` acredita el formato y referencias, no la exactitud de todas las afirmaciones del Markdown. Consulta la traza de herramientas y filtra el ID del agente en [Diagnóstico](observabilidad.md). La evaluación del modelo real se describe en [evaluación de IA](evaluacion-ia.md).
