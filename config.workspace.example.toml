@@ -71,6 +71,9 @@ cache = false
 model = "gpt-6-luna"
 revision = "operator-verified-model-v1"
 max_output_tokens = 8192
+# Larger batches reduce repeated prompt overhead; validate quality on your model.
+classification_batch_size = 24
+classification_max_output_tokens = 4096
 reasoning_effort = "low"
 timeout_seconds = 120
 # Illustrative only: replace with verified rates in USD nanos/token.

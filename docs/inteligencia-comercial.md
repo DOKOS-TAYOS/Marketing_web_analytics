@@ -62,7 +62,7 @@ sintéticos y no incurre en gasto de API.
 ## Clasificación semántica incremental
 
 Tras configurar un proveedor de IA, puedes clasificar los términos únicos
-del intervalo mediante lotes de hasta 12. Por defecto procesa como máximo
+del intervalo mediante lotes de 12 por defecto (configurables de 1 a 48 por perfil, con reducción adaptativa). La preparación lee únicamente el intervalo actual, sin calcular tendencias históricas ni estadísticas por página que no se utilizan para clasificar. Los informes mantienen su análisis de ambos intervalos. Por defecto procesa como máximo
 1.200 términos nuevos por ejecución (máximo configurable: 10.000); no se envían observaciones históricas,
 métricas ni documentos al proveedor. Ejemplo local:
 

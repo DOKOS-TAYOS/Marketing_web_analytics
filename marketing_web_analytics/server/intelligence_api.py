@@ -13,7 +13,7 @@ from ..intelligence.review import ReviewStore
 from .data import aggregate
 from .request_body import read_json_body, require_same_origin
 from ..intelligence.taxonomy import Taxonomy
-from ..intelligence.trends import analyze_terms
+from ..intelligence.trends import classification_terms
 
 
 class JobRequest(BaseModel):
@@ -137,8 +137,7 @@ def intelligence_router(runner: JobRunner, taxonomy: Taxonomy, authenticate: Cal
             if not gate.acquire(blocking=False):
                 raise JobBusy("Inference busy")
             try:
-                data = analyze_terms(selected, spec.start, spec.end)
-                terms = [term["query"] for term in data["terms"] if term["current"] is not None]
+                terms = classification_terms(selected, spec.start, spec.end)
                 reviewed = reviews.get(selected.id, taxonomy, terms)
                 terms = [term for term in terms if term not in reviewed]
                 return classify_terms(selected.id, terms, taxonomy, engine, labels,

@@ -226,6 +226,31 @@ class AgentTests(unittest.TestCase):
         self.assertIsNone(AGENT_ID.get())
         self.assertIsNone(AGENT_STEP.get())
 
+    def test_long_coverage_is_losslessly_compact_and_reused(self) -> None:
+        from datetime import timedelta
+        from marketing_web_analytics.ai.agent import Tools, _context_result, _context_size, _json_size
+        from marketing_web_analytics.ai.agent import MAX_RESULT_BYTES_FOR_AGENT
+
+        coverage = [{"day": (date(2025, 1, 1) + timedelta(days=i)).isoformat(),
+                     "status": "visible_exhausted", "row_count": 5000} for i in range(366)]
+        result = {"kind": "table", "columns": ["key", "clicks", "impressions", "ctr", "position"],
+                  "rows": [["total", 1000, 20000, .05, 7.0]], "coverage": coverage,
+                  "requested_days": 366, "has_next": False, "group": "total"}
+        compact = _context_result(result, [])
+        self.assertGreater(_json_size(result), MAX_RESULT_BYTES_FOR_AGENT)
+        self.assertLess(_context_size(compact), MAX_RESULT_BYTES_FOR_AGENT)
+        self.assertEqual([dict(zip(compact["coverage"]["columns"], row))
+                          for row in compact["coverage"]["rows"]], coverage)
+        steps = [{"tool": "calculate", "expression": "1+1"},
+                 {"tool": "calculate", "expression": "2+2"},
+                 {"tool": "finish", "blocks": [{"type": "result", "ref": "r2"}]}]
+        with patch.object(Tools, "run", return_value=result):
+            answer, _, captured = self._run_steps(steps)
+        self.assertEqual(answer["termination"], "completed")
+        self.assertEqual(captured[1]["results"][0]["result"]["coverage"], compact["coverage"])
+        self.assertEqual(captured[2]["results"][1]["result"]["coverage_ref"], "r1")
+        self.assertEqual(answer["blocks"][0]["value"]["coverage"], coverage)
+
     def test_agent_can_complete_more_than_seven_steps(self) -> None:
         steps = [{"tool": "calculate", "expression": f"{i}+1"} for i in range(8)]
         steps.append({"tool": "finish", "blocks": [{"type": "result", "ref": "r8"}]})

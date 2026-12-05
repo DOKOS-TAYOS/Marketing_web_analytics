@@ -66,7 +66,8 @@ class RuntimeTests(unittest.TestCase):
                   "agent_timeout_seconds": 400,
                   "openai": {"model": "synthetic", "revision": "v1", "max_output_tokens": 16384,
                              "timeout_seconds": 120, "input_rate": 1, "output_rate": 1,
-                             "reasoning_effort": "low"}}
+                             "reasoning_effort": "low", "classification_batch_size": 24,
+                             "classification_max_output_tokens": 4096}}
         with patch.dict(os.environ, {"OPENAI_API_KEY": "synthetic"}):
             ai = load_ai_config(config, Path(self.temp.name))
             engine = build_engines(ai)["openai"]
@@ -74,6 +75,8 @@ class RuntimeTests(unittest.TestCase):
                               engine.agent_timeout_seconds), (5_000_000, 16, 400))
             _, encoded = engine.provider.encode(engine.model, StructuredRequest("test", {}, ChatPlan, "chat_plan"))
             self.assertEqual(json.loads(encoded)["reasoning"], {"effort": "low"})
+            self.assertEqual((engine.classification_batch_size, engine.classification_max_output_tokens),
+                             (24, 4096))
             for invalid in ({"agent_budget_nanos": 10_000_001}, {"agent_max_calls": 25},
                             {"agent_timeout_seconds": 601}):
                 with self.assertRaises(ValueError):
@@ -81,6 +84,11 @@ class RuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_ai_config({**config, "openai": {**config["openai"], "reasoning_effort": "invalid"}},
                                Path(self.temp.name))
+            for invalid in ({"classification_batch_size": 49},
+                            {"classification_max_output_tokens": 16385}):
+                with self.assertRaises(ValueError):
+                    load_ai_config({**config, "openai": {**config["openai"], **invalid}},
+                                   Path(self.temp.name))
 
     def test_api_comparison_and_exact_cache(self):
         from fastapi.testclient import TestClient

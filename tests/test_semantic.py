@@ -79,6 +79,38 @@ class SemanticTests(unittest.TestCase):
                 self.assertEqual(progress[-1], (15, 15))
                 self.assertIsNone(second["stopped"])
 
+    def test_larger_configured_batch_and_separate_output_cap(self) -> None:
+        from marketing_web_analytics.ai.pipeline import InferenceEngine
+        from marketing_web_analytics.ai.providers import StructuredProvider, Usage
+        from marketing_web_analytics.intelligence.semantic import LabelStore, LabelBatch, LabelItem, classify_terms
+        from marketing_web_analytics.intelligence.taxonomy import Taxonomy, Category
+
+        with TemporaryDirectory() as directory:
+            taxonomy = Taxonomy("v1", "hash", (Category("ai", "technology", "AI", ("ai",)),))
+            provider = StructuredProvider("llama_cpp", "http://127.0.0.1:8080/v1", "",
+                                          max_output_tokens=8192)
+            terms = [f"AI term {i}" for i in range(120)]
+            def generate(instance: StructuredProvider, model: str, request: object) -> tuple:
+                return LabelBatch(items=[LabelItem(index=item["index"], labels=["ai"])
+                                         for item in request.data["terms"]]), Usage(10, 5)
+            root = Path(directory)
+            baseline = InferenceEngine(provider, "model", "revision")
+            optimized = InferenceEngine(provider, "model", "revision",
+                                        classification_batch_size=24,
+                                        classification_max_output_tokens=4096)
+            with patch.object(StructuredProvider, "generate", autospec=True, side_effect=generate) as calls:
+                first = classify_terms("demo", terms, taxonomy, baseline, LabelStore(root / "before.sqlite"))
+                self.assertEqual(calls.call_count, 10)
+                calls.reset_mock()
+                after_store = LabelStore(root / "after.sqlite")
+                second = classify_terms("demo", terms, taxonomy, optimized, after_store)
+                self.assertEqual(calls.call_count, 5)
+                self.assertTrue(all(call.args[0].max_output_tokens == 4096 for call in calls.call_args_list))
+                self.assertEqual(second["classified"], first["classified"])
+                self.assertEqual(LabelStore(root / "before.sqlite").get(first["scope"], terms),
+                                 after_store.get(second["scope"], terms))
+            self.assertEqual(provider.max_output_tokens, 8192)
+
     def test_document_search_only_registered_and_no_document_transfer(self):
         from datetime import date
         from marketing_web_analytics.ai.chat import ChatPlan, ChatRequest, answer

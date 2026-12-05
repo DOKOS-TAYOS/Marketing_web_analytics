@@ -8,6 +8,7 @@ import hashlib
 import json
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +21,7 @@ from ..ai.pipeline import InferenceEngine, RunBudget
 from ..ai.usage import BudgetExceeded
 from ..ai.privacy import check_cloud_text
 from ..ai.providers import ProviderError, StructuredRequest
+from ..ai.config import MAX_CLASSIFICATION_BATCH_SIZE
 from .taxonomy import Taxonomy
 
 BATCH_SIZE = 12
@@ -114,6 +116,13 @@ def classify_terms(site_id: str, terms: list[str], taxonomy: Taxonomy,
     if engine.provider.kind == "openai" and not allow_cloud:
         raise ValueError("Explicit cloud permission required")
     cloud = engine.provider.kind == "openai"
+    if type(engine.classification_batch_size) is not int or not 1 <= engine.classification_batch_size <= MAX_CLASSIFICATION_BATCH_SIZE:
+        raise ValueError("Invalid classification batch size")
+    if engine.classification_max_output_tokens is not None:
+        cap = engine.classification_max_output_tokens
+        if type(cap) is not int or not 1 <= cap <= engine.provider.max_output_tokens:
+            raise ValueError("Invalid classification output token limit")
+        engine = replace(engine, provider=replace(engine.provider, max_output_tokens=cap))
     if max_cost_nanos is not None and not cloud:
         raise ValueError("Job cost limit only applies to OpenAI")
     run_budget = (RunBudget(min(engine.monthly_limit, engine.per_call_limit * 10)
@@ -155,7 +164,7 @@ def classify_terms(site_id: str, terms: list[str], taxonomy: Taxonomy,
     classified = 0
     stopped = None
     failed_batches = 0
-    batch_size = BATCH_SIZE
+    batch_size = engine.classification_batch_size
     if checkpoint is not None:
         checkpoint(len(existing), len(eligible))
     while classified < len(selected):

@@ -10,7 +10,7 @@ from ..ai.runtime import build_engines
 from ..server.settings import load_settings
 from .semantic import DEFAULT_MAX_NEW, LabelStore, classify_terms
 from .taxonomy import load_taxonomy
-from .trends import analyze_terms
+from .trends import classification_terms
 
 
 def main() -> None:
@@ -34,8 +34,7 @@ def main() -> None:
     engine = build_engines(settings.ai).get(args.provider)
     if engine is None:
         parser.error("Selected provider not configured")
-    report = analyze_terms(dataset, args.start, args.end)
-    terms = [term["query"] for term in report["terms"] if term["current"] is not None]
+    terms = classification_terms(dataset, args.start, args.end)
     taxonomy = load_taxonomy(args.taxonomy)
     if settings.analysis_state is not None:
         from .review import ReviewStore

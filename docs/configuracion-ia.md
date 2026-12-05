@@ -100,12 +100,14 @@ El modo avanzado del chatbot utiliza el mismo proveedor estructurado y las misma
 
 En `[ai]`, `agent_budget_nanos` permite separar el presupuesto acumulado de una respuesta avanzada del presupuesto por llamada. Si se omite, conserva el límite anterior (`per_call_budget_nanos`); no incrementa el gasto sin configuración explícita. Debe estar entre cero y el límite mensual. `agent_max_calls` (2–24, por defecto 12) y `agent_timeout_seconds` (30–600, por defecto 300) regulan la profundidad y el plazo cooperativo del agente.
 
-En `[ai.openai]`, `reasoning_effort` es opcional; usa un valor admitido por el modelo de tu cuenta (por ejemplo, `low` para operaciones estructuradas o `medium` para preguntas más difíciles). `max_output_tokens` admite hasta 32768 y en modelos de razonamiento incluye los tokens internos, no solo el JSON visible. Los ejemplos suben a 8192; los archivos privados existentes no se modifican. Ajusta también el presupuesto por llamada y el timeout, porque reservar más tokens requiere mayor presupuesto. Comprueba el modelo, tarifas y esfuerzos admitidos en https://developers.openai.com/api/docs/guides/reasoning. No se cambia automáticamente de modelo ni de proveedor. Véase [manual](manual-chatbot.md#análisis-avanzado). No se necesitan nuevas dependencias para las gráficas SVG ni el subconjunto MathML.
+En `[ai.openai]`, `reasoning_effort` es opcional; usa un valor admitido por el modelo de tu cuenta (por ejemplo, `low` para operaciones estructuradas o `medium` para preguntas más difíciles). `max_output_tokens` admite hasta 32768 y en modelos de razonamiento incluye los tokens internos, no solo el JSON visible. Los ejemplos suben a 8192; los archivos privados existentes no se modifican. Ajusta también el presupuesto por llamada y el timeout, porque reservar más tokens requiere mayor presupuesto. Comprueba el modelo, tarifas y esfuerzos admitidos en https://developers.openai.com/api/docs/guides/reasoning. No se cambia automáticamente de modelo ni de proveedor.
+
+Cada perfil admite `classification_batch_size` (1–48, por defecto 12) y `classification_max_output_tokens` (opcional, no superior a `max_output_tokens`). Así se puede reducir la sobrecarga por lote y separar el límite de salida de la clasificación del chatbot. Los ejemplos cloud prueban 24 términos y 4096 tokens; valida la calidad y el presupuesto antes de aplicarlo a tu modelo. Los archivos privados existentes conservan sus valores y los lotes siguen reduciéndose ante respuestas inválidas. Véase [manual](manual-chatbot.md#análisis-avanzado). No se necesitan nuevas dependencias para las gráficas SVG ni el subconjunto MathML.
 
 ## Perfil para modelos locales pequeños
 
 El prompt del plan básico es `chat-plan-v4` y el del agente avanzado
-`agent-v3`. Ambos incluyen ejemplos JSON específicos para llama.cpp.
+`agent-v4`. Ambos incluyen ejemplos JSON específicos para llama.cpp.
 El adaptador solicita temperatura 0 para las salidas estructuradas locales;
 la reproducibilidad exacta no está garantizada por el runtime. Para un GGUF
 pequeño, empieza con modo básico y comprueba la evaluación avanzada antes

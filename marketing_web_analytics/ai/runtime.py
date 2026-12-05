@@ -25,6 +25,7 @@ def build_engines(config: AIConfig, telemetry: Telemetry | None = None) -> dict[
             p.model, p.revision, cache, ledger if p.kind == "openai" else None,
             p.rates, config.monthly_limit, config.per_call_limit, telemetry,
             config.agent_budget_nanos, config.agent_max_calls, config.agent_timeout_seconds,
+            p.classification_batch_size, p.classification_max_output_tokens,
         )
         for p in config.profiles
     }

@@ -11,6 +11,7 @@ from .usage import MAX_NANOS, Rates
 
 REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"})
 MAX_OUTPUT_TOKENS = 32768
+MAX_CLASSIFICATION_BATCH_SIZE = 48
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,8 @@ class Profile:
     ca_file: Path | None = None
     launch: LocalLaunch | None = None
     reasoning_effort: str | None = None
+    classification_batch_size: int = 12
+    classification_max_output_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -138,11 +141,16 @@ def load_ai_config(value: object, config_directory: Path) -> AIConfig:
         extra = ({"input_rate", "output_rate", "cached_input_rate", "reasoning_effort"} if kind == "openai"
                  else {"base_url", "ca_file", "launch"})
         needed = common | ({"input_rate", "output_rate"} if kind == "openai" else {"base_url"})
-        if not isinstance(entry, dict) or not needed <= set(entry) <= common | extra:
+        optional = {"classification_batch_size", "classification_max_output_tokens"}
+        if not isinstance(entry, dict) or not needed <= set(entry) <= common | extra | optional:
             raise ValueError("Invalid AI profile keys")
         model, revision = _string(entry["model"]), _string(entry["revision"])
         output = _integer(entry["max_output_tokens"], 1, MAX_OUTPUT_TOKENS)
         timeout = _integer(entry["timeout_seconds"], 1, 600)
+        classification_batch = _integer(entry.get("classification_batch_size", 12),
+                                        1, MAX_CLASSIFICATION_BATCH_SIZE)
+        classification_output = (_integer(entry["classification_max_output_tokens"], 1, output)
+                                 if "classification_max_output_tokens" in entry else None)
         rates = None
         ca_file = None
         launch = None
@@ -172,7 +180,7 @@ def load_ai_config(value: object, config_directory: Path) -> AIConfig:
             if "launch" in entry:
                 launch = _local_launch(entry["launch"], endpoint, model, key)
         profiles.append(Profile(kind, model, revision, endpoint, key, output, timeout, rates,
-                                ca_file, launch, effort))
+                                ca_file, launch, effort, classification_batch, classification_output))
     return AIConfig(root, tuple(profiles), monthly, per_call, value["cache"],
                     agent_budget, agent_calls, agent_timeout)
 

@@ -114,7 +114,10 @@ class StructuredProvider:
     def encode(self, model: str, request: StructuredRequest) -> tuple[str, bytes]:
         """Build the exact bounded outbound payload for accounting and transport."""
         schema = request.schema.model_json_schema()
-        data = json.dumps(request.data, ensure_ascii=False, allow_nan=False)
+        # Advanced chat is never cached; compact JSON reduces repeated context
+        # without invalidating existing basic-plan or classification cache keys.
+        separators = (",", ":") if request.name == "chat_agent" else None
+        data = json.dumps(request.data, ensure_ascii=False, allow_nan=False, separators=separators)
         if self.kind == "openai":
             route = "/responses"
             body = {"model": model, "store": False, "instructions": request.instructions,
@@ -130,7 +133,8 @@ class StructuredProvider:
                 {"role": "user", "content": data}], "stream": False,
                 "max_tokens": self.max_output_tokens, "temperature": 0.0,
                 "response_format": {"type": "json_schema", "schema": schema}}
-        encoded = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        encoded = json.dumps(body, ensure_ascii=False, allow_nan=False,
+                             separators=separators).encode("utf-8")
         if len(encoded) > MAX_REQUEST_BYTES:
             raise ValueError("Inference request exceeds size limit")
         return route, encoded
