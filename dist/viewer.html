@@ -1779,14 +1779,14 @@ function chatMath(value,display=false){
    while(value[i]==="_"||value[i]==="^"){const op=value[i++],script=atom(depth+1);if(op==="_"){if(subscript)throw Error("Math script");subscript=script;}else{if(superscript)throw Error("Math script");superscript=script;}skip();}
    if(subscript||superscript){const wrap=node(subscript&&superscript?"msubsup":subscript?"msub":"msup");wrap.append(base);if(subscript)wrap.append(subscript);if(superscript)wrap.append(superscript);base=wrap;}row.append(base);
   }return row;}
- try{if(value.length>800)throw Error("Math limit");const row=sequence(0);if(i!==value.length)throw Error("Math syntax");root.append(row);return root;}catch{return text(display?"pre":"code",display?"$"+value+"$":"$"+value+"$");}
+ try{if(value.length>800)throw Error("Math limit");const row=sequence(0);if(i!==value.length)throw Error("Math syntax");root.append(row);return root;}catch{return text(display?"pre":"code",display?"$$"+value+"$$":"$"+value+"$");}
 }
 function chatMarkdown(value){
  const root=text("div",null,"chat-markdown");const lines=String(value??"").slice(0,16000).split(/\r?\n/);let code=null,list=null,formula=null;
  function inline(target,line){const re=/(\x60[^\x60\n]+\x60|\[[^\]\n]{1,160}\]\(https?:\/\/[^\s)]+\)|\$\$[^$\n]+\$\$|\$[^$\n]+\$|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;let cursor=0;
   for(const m of line.matchAll(re)){target.append(document.createTextNode(line.slice(cursor,m.index)));const token=m[0],link=token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
    if(link)target.append(externalPageLink(link[2],link[1]));
-   else if(token.startsWith("$")){const n=token.startsWith("$")?2:1;target.append(chatMath(token.slice(n,-n),n===2));}
+   else if(token.startsWith("$")){const n=token.startsWith("$$")?2:1;target.append(chatMath(token.slice(n,-n),n===2));}
    else{const tag=token.startsWith("\x60")?"code":token.startsWith("**")?"strong":"em",width=tag==="strong"?2:1;target.append(text(tag,token.slice(width,-width)));}
    cursor=m.index+token.length;
   }target.append(document.createTextNode(line.slice(cursor)));
@@ -1794,16 +1794,16 @@ function chatMarkdown(value){
  const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(s=>s.trim());
  for(let i=0;i<lines.length;i++){const line=lines[i];
   if(code){if(/^\x60{3}/.test(line))code=null;else code.append(document.createTextNode(line+"\n"));continue;}
-  if(formula!==null){if(line.trim()==="$"){root.append(chatMath(formula.join(" "),true));formula=null;}else formula.push(line);continue;}
+  if(formula!==null){if(line.trim()==="$$"){root.append(chatMath(formula.join(" "),true));formula=null;}else formula.push(line);continue;}
   if(/^\x60{3}/.test(line)){const pre=text("pre");code=text("code");pre.append(code);root.append(pre);list=null;continue;}
-  if(line.trim()==="$"){formula=[];list=null;continue;}
+  if(line.trim()==="$$"){formula=[];list=null;continue;}
   if(line.includes("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])){
    const headers=cells(line);if(headers.length<=20&&headers.length===cells(lines[i+1]).length){const wrap=text("div",null,"analysis-table"),tableEl=text("table",null,"data-table"),thead=text("thead"),tr=text("tr"),tbody=text("tbody");for(const h of headers){const th=text("th");inline(th,h);tr.append(th);}thead.append(tr);tableEl.append(thead,tbody);wrap.append(tableEl);root.append(wrap);i++;
     for(let n=0;n<100&&i+1<lines.length&&lines[i+1].includes("|");n++){const row=cells(lines[i+1]);if(row.length!==headers.length)break;i++;const tr=text("tr");for(const v of row){const td=text("td");inline(td,v);tr.append(td);}tbody.append(tr);}list=null;continue;}
   }
   const bullet=line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);if(bullet){const tag=/^\s*\d/.test(line)?"ol":"ul";if(!list||list.localName!==tag){list=text(tag);root.append(list);}const li=text("li");inline(li,bullet[1]);list.append(li);continue;}
   list=null;if(!line.trim())continue;const heading=line.match(/^#{1,6}\s+(.*)$/),element=text(heading?"h3":"p");inline(element,heading?heading[1]:line);root.append(element);
- }if(formula!==null)root.append(text("pre","$\n"+formula.join("\n")));return root;
+ }if(formula!==null)root.append(text("pre","$$\n"+formula.join("\n")));return root;
 }
 const CHAT_COLORS=["#268c9b","#4f83cc","#c07838","#a26ac3"];
 function chatSvgText(parent,x,y,label,attrs={}){const t=svg("text",{x,y,fill:"currentColor","font-size":11,...attrs});t.textContent=label;parent.append(t);return t;}
