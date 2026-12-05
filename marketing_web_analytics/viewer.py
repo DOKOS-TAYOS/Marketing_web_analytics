@@ -3,10 +3,9 @@
 import base64
 import hashlib
 import json
-import os
-import tempfile
 from pathlib import Path
 
+from ._atomic import atomic_output
 from .snapshot import load_snapshot, validate_snapshot
 from .analytics import associate_pages
 from .opportunities import review_signals
@@ -55,15 +54,5 @@ def export_viewer(source: Path, destination: Path, *, summary: dict | None = Non
     if source.resolve() == destination.resolve():
         raise ValueError("Viewer destination must differ from graph source")
     document = render_viewer(load_snapshot(source), summary=summary)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n",
-                                         dir=destination.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(document)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, destination)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    with atomic_output(destination, newline="\n") as stream:
+        stream.write(document)

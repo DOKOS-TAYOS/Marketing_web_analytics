@@ -104,7 +104,7 @@ def collect_range(query: Query, database: Path, property_id: str, start: date,
         return result
 
     for target, status in plan:
-        if resume and status == "visible_exhausted":
+        if status == "visible_exhausted":
             reused += 1
             _LOG.info("Day %s reused (%d/%d finished)", target, stored + reused, requested)
             continue

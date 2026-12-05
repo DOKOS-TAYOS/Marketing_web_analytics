@@ -4,7 +4,6 @@ import hashlib
 import json
 import logging
 from dataclasses import asdict, dataclass, fields
-from pathlib import Path
 
 from .config import Config, matches_crawl_scope
 from .graph import Page, normalize_url, write_snapshot
