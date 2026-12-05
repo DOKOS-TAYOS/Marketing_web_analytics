@@ -33,7 +33,29 @@ async function run(width,height){
    await check("!document.getElementById("+JSON.stringify(id)+").disabled","file load timeout "+id);
    if(await evaluate("document.getElementById('status').dataset.error==='true'"))throw Error(await evaluate("document.getElementById('status').textContent"));
   }
+  await upload("graph-file",join(root,"history-graph.json"));
+  await evaluate("$('state').value='redirect';$('state').dispatchEvent(new Event('change'))");
+  await check("filtered().length===1&&filtered()[0].url.endsWith('/old')","map redirect filter");
+  await evaluate("$('state').value='collected';$('state').dispatchEvent(new Event('change'))");
+  await check("filtered().length===1&&filtered()[0].url.endsWith('/orphan')","map historical discovery filter");
+  await evaluate("$('state').value='all';$('state').dispatchEvent(new Event('change'))");
+  await evaluate("document.querySelector('[data-view=url-history]').click()");
+  await check("!$('analysis-url-history').hidden&&$('url-history-table').textContent.includes('Retirada (410)')&&$('url-history-table').textContent.includes('https://example.com/new')","historical graph fallback and actual redirect");
+  await upload("url-history-file",join(root,"reconciliation.json"));
+  await check("$('url-history-table').textContent.includes('Fuera del ámbito')&&$('url-history-table').textContent.includes('42')&&$('url-history-table').textContent.includes('Solo ampliado')","reconciliation upload and historical evidence");
+  await evaluate("$('url-history-filter').value='redirect';$('url-history-filter').dispatchEvent(new Event('change'))");
+  await check("$('url-history-table').querySelectorAll('tbody tr').length===1&&$('url-history-table').textContent.includes('https://example.com/new')","redirect filter");
+  await evaluate("document.querySelector('[data-view=backlinks]').click()");
+  await upload("backlinks-file",join(root,"backlinks.csv"));
+  await check("backlinkData.rows.length===2&&backlinkData.rows.every(r=>r.target===null)&&backlinkData.skipped===1&&$('backlinks-table').textContent.includes('No indicado')&&graph.nodes.length===6","source-only CSV does not fabricate edges or destinations");
+  await evaluate("$('backlinks-context').value='https://example.com/new'");
+  await upload("backlinks-file",join(root,"backlinks-detailed.csv"));
+  await check("backlinkData.rows.length===1&&backlinkData.rows[0].target==='https://example.com/new'&&backlinkData.rows[0].alternate==='https://example.com/gone'&&$('backlinks-table').textContent.includes('destino indicado')","localized target-specific CSV and alternate URL");
+  await check("parseGscBacklinks('Source URL;Target URL\\nhttps://external.example/a;https://example.com/gone',['example.com']).rows[0].target==='https://example.com/gone'","explicit target and semicolon CSV");
+  await check("(()=>{try{parseGscBacklinks('URL,Incoming links\\nhttps://example.com/a,2',['example.com']);return false}catch{return true}})()","aggregate CSV rejected");
+  await check("(()=>{try{validateReconciliation({...urlHistoryReport,crawl_id:'different'},graph);return false}catch{return true}})()","mismatched report rejected");
   await upload("graph-file",join(root,"demo","graph.json"));
+  await check("backlinkData===null&&urlHistoryReport===null","dataset replacement clears supplementary imports");
   await evaluate("$('sidebar-toggle').click()");
   await check("$('workspace').classList.contains('sidebar-collapsed')&&$('sidebar-toggle').getAttribute('aria-expanded')==='false'&&$('map').getBoundingClientRect().width>100", "collapsed sidebar preserves map");
   await evaluate("$('sidebar-toggle').click()");
@@ -341,7 +363,7 @@ async function run(width,height){
   await upload("db-file",join(root,"demo","analytics.sqlite"));
   await evaluate(product+".dispatchEvent(new MouseEvent('click'))");
   await check("document.documentElement.scrollWidth<=innerWidth+2","horizontal overflow");
-  for(const name of ["pages","terms","history","routes","audit","reports"]){await show(name);await check("document.documentElement.scrollWidth<=innerWidth+2","analysis overflow "+name);}
+  for(const name of ["pages","terms","history","routes","audit","backlinks","url-history","reports"]){await show(name);await check("document.documentElement.scrollWidth<=innerWidth+2","analysis overflow "+name);}
   await show("explore");
   if(errors.length)throw Error("Runtime exceptions: "+errors.join("; "));
   const {data}=await send("Page.captureScreenshot",{format:"png"});
