@@ -2,11 +2,11 @@
 
 import json
 import sqlite3
-from time import monotonic
 from contextlib import closing
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from ._sqlite import read_analytics
 from .gsc import SearchDay, parse_row, validate_property
 from .snapshot import validate_snapshot
 
@@ -87,13 +87,7 @@ def summarize_pages(path: Path, property_id: str, start: date, end: date, *,
     if type(start) is not date or type(end) is not date or not 0 <= (end-start).days <= 365:
         raise ValueError("Invalid date range")
     uri = path.resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as connection:
-        connection.execute("PRAGMA trusted_schema=OFF")
-        connection.execute("PRAGMA query_only=ON")
-        deadline = monotonic() + 15.0
-        connection.set_progress_handler(lambda: int(monotonic() >= deadline), 10_000)
-        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
-            raise ValueError("Unsupported analytics schema version")
+    with read_analytics(uri, deadline_seconds=15.0) as connection:
         connection.execute("BEGIN")
         args = property_id, start.isoformat(), end.isoformat()
         coverage = connection.execute(

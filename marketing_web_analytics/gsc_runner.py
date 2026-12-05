@@ -1,12 +1,11 @@
 """Bounded sequential range collection with atomic daily checkpoints."""
 import logging
-import sqlite3
-from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from time import monotonic, sleep
 
+from ._sqlite import read_analytics
 from .analytics import store_day
 from .gsc import Query, collect_day, validate_property
 
@@ -54,13 +53,7 @@ def plan_range(database: Path, property_id: str, start: date,
     except FileNotFoundError:
         return tuple((day, "missing") for day in days)
     uri = database.resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as connection:
-        connection.execute("PRAGMA trusted_schema=OFF")
-        connection.execute("PRAGMA query_only=ON")
-        deadline = monotonic() + 5.0
-        connection.set_progress_handler(lambda: int(monotonic() >= deadline), 10000)
-        if connection.execute("PRAGMA user_version").fetchone()[0] != 1:
-            raise ValueError("Unsupported analytics schema version")
+    with read_analytics(uri, deadline_seconds=5.0) as connection:
         rows = connection.execute(
             "SELECT day, coverage FROM collection WHERE property=? AND day BETWEEN ? AND ?",
             (property_id, start.isoformat(), end.isoformat()),

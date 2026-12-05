@@ -15,6 +15,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from .._sqlite import connect_untrusted
 from ..ai.pipeline import InferenceEngine, RunBudget
 from ..ai.usage import BudgetExceeded
 from ..ai.privacy import check_cloud_text
@@ -56,9 +57,7 @@ class LabelStore:
                        "classified_at TEXT NOT NULL, PRIMARY KEY(scope,term))")
 
     def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=5)
-        db.execute("PRAGMA trusted_schema=OFF")
-        return db
+        return connect_untrusted(self.path)
 
     def get(self, scope: str, terms: list[str]) -> dict[str, list[str]]:
         result = {}

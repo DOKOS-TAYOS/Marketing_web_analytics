@@ -5,6 +5,7 @@ from contextlib import closing
 from pathlib import Path
 from time import monotonic
 
+from .._sqlite import connect_untrusted
 from .content import Document, MAX_TEXT
 
 MAX_DOCUMENTS = 10_000
@@ -21,9 +22,7 @@ class DocumentStore:
                        "PRIMARY KEY(site_id,url))")
 
     def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=5)
-        db.execute("PRAGMA trusted_schema=OFF")
-        return db
+        return connect_untrusted(self.path)
 
     def put(self, document: Document) -> None:
         if len(document.text) > MAX_TEXT:
