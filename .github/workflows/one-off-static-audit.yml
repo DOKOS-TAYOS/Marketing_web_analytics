@@ -40,11 +40,13 @@ jobs:
           }
           for file in /tmp/mwa-current.js /tmp/mwa-legacy.js tests/*.mjs; do
             echo "=== $file ==="
-            lint < "$file" && echo 'PASS' || echo 'CANDIDATES'
+            lint < "$file"
+            echo 'PASS'
           done
           echo '=== SHELL ==='
           if command -v shellcheck >/dev/null; then
-            shellcheck --severity=warning scripts/*.sh tests/*.sh && echo 'PASS' || echo 'CANDIDATES'
+            shellcheck --severity=warning scripts/*.sh tests/*.sh
+            echo 'PASS'
           else
             echo 'ShellCheck not installed'
           fi
