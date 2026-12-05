@@ -101,9 +101,9 @@ def validate_snapshot(data: object) -> dict:
             "status", "title", "description", "error", "language", "robots", "canonical", "h1"
         )):
             raise ValueError("Unobserved node contains observed metadata")
-        sources = _array(node.get("discovery_sources", []), 4)
+        sources = _array(node.get("discovery_sources", []), 5)
         if any(not isinstance(item, str) or item not in
-               ("seed", "sitemap", "hyperlink", "redirect") for item in sources):
+               ("seed", "sitemap", "hyperlink", "redirect", "collected") for item in sources):
             raise ValueError("Invalid discovery source")
         if len(set(sources)) != len(sources):
             raise ValueError("Duplicate discovery source")

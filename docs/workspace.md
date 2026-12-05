@@ -99,6 +99,12 @@ crawl actualiza el grafo; acquire-all ejecuta primero crawl y después collect
 por cada sitio con propiedad Search Console. Un rastreo parcial o fallido
 no impide recuperar métricas históricas independientes; se conserva el código
 de estado más grave. Una cancelación detiene el lote inmediatamente.
+Si ya existe histórico de Search Console de ese sitio, `crawl` reutiliza sus
+URLs automáticamente como raíces adicionales tras agotar la navegación normal.
+No requiere nuevas credenciales ni consultas a Google; se respetan el alcance,
+robots.txt y los mismos presupuestos. En `acquire-all` se reutilizan los datos
+que ya existían antes de comenzar ese rastreo. Si no queda presupuesto, las URLs
+pendientes se registran como no comprobadas; no se consideran eliminadas.
 La adquisición no llama a la IA. La lista de sitios del servidor se construye a partir del
 mismo config. Los sitios sin grafo publicado se omiten hasta adquirirlo;
 si no hay ninguno, el servidor no arranca. Tras añadir/quitar sitios o
@@ -147,6 +153,13 @@ Por cada sitio:
   una parcial no sustituye un grafo completo anterior del mismo alcance. Antes de obtener
   el primero completo, se publica el último parcial no cancelado y
   se marca complete=false. Un error o cancelación no borra el anterior.
+- navigation-AAAAMMDDTHHMMSS.microsegundosZ-ID.json: grafo de navegación
+  antes de explorar las URLs del histórico, si existían candidatos.
+- reconciliation-AAAAMMDDTHHMMSS.microsegundosZ-ID.json: auditoría de las
+  URLs del histórico, con métricas visibles acumuladas, estados HTTP,
+  redirecciones, canonicalización y conectividad observada. Comparte ID con
+  el snapshot expandido, que referencia ambos archivos en `crawl.supplemental`.
+  Los dos grafos son compatibles con el visor existente. Consulta [crawl.md](crawl.md#reusing-collected-urls-automatically).
 - page-cache.json: extracción reutilizable del grafo publicado.
 - analytics.sqlite (o el nombre configurado), logs de GSC y crawler.
 

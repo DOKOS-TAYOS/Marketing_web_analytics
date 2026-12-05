@@ -11,3 +11,50 @@ Synthetic integration tests exercise the real site policy, transport dispatch, f
 Sitemap discovery is cumulative across newly acquired origin policies. Late sitemap roots can promote an unobserved depth-limited URL into the frontier; they do not replay already observed pages. The exploration order is deterministic for the observed responses, but is not a global shortest-path traversal over future sitemap roots. Graph hyperlink depth remains independently computed from the seed.
 
 The operational CLI preserves validated TOML acquisition budgets rather than clamping them to a second, smaller profile. The restricted pilot remains unchanged. Terminal SIGINT first sets the existing cancellation event, allowing the acquisition to return a partial snapshot after robots bootstrap; a second SIGINT forces interruption. The current published graph is not replaced on cancellation. See the [workspace recovery procedure](workspace.md#recuperar-un-rastreo-incompleto).
+
+## Reusing collected URLs automatically
+
+A workspace crawl reads the existing SQLite history for its own configured Search
+Console property, in read-only mode. There is no additional OAuth or Google API
+request and no new configuration option. A missing database or an empty property
+leaves the normal crawl unchanged; an unreadable or oversized source is logged
+as unavailable rather than interrupting the ordinary crawl. `acquire-all` retains
+its crawl-before-collection order: it uses the history already stored at the start
+of the crawl, not data collected afterwards in that same command. Standalone
+crawler configurations without a workspace database remain unchanged.
+
+The ordinary seed, sitemap and hyperlink frontier has priority. Once exhausted,
+normalized candidate URLs without a page observation are admitted as extra roots,
+including previously depth-limited discoveries. All acquisition, scope, robots,
+pacing, redirect, cancellation, depth and resource budgets remain shared. A
+primary crawl stopped by a budget or error does not start another session. Links
+discovered from supplemental roots are real extracted hyperlinks; no edge is
+created by URL membership in Search Console. Node hyperlink depth is still
+computed from the original seed. Collected roots carry the additive
+`collected` discovery source in the expanded snapshot.
+
+For each run with stored candidates, the output directory contains:
+
+- `navigation-<timestamp>-<id>.json`: the ordinary graph before extra roots.
+- `crawl-<timestamp>-<id>.json`: the expanded native graph, including observed
+  failures and redirects and retained unobserved discoveries as in the usual
+  graph contract. It references the two companion files in crawl.supplemental.
+- `reconciliation-<timestamp>-<id>.json`: per-source, raw and normalized URL
+  identities, historical visible click/impression totals and last activity dates,
+  current observation state, HTTP status, media type, HTML extraction result,
+  redirect and canonical information, reachability, observed
+  incoming link-source count and original/expanded graph membership.
+
+The existing current graph publication policy and recovery filename convention
+are unchanged. A partial expanded run never replaces an existing compatible
+complete graph; its dated snapshots and reconciliation remain available.
+A 200 response does not prove indexability or rule out a soft 404; an unattempted
+or policy-blocked URL is not evidence that the page no longer exists. No observed
+incoming links is not proof of an orphan when coverage is incomplete. Retained
+recovery observations are explicitly distinguished from new HTTP observations.
+The historical data is query-visible Search Console data, not property totals.
+Raw analytics identities are not silently merged; normalization only controls
+frontier admission.
+
+Additional local providers can supply the same typed UrlCandidate records with a
+source identifier. Only the Search Console SQLite adapter is currently enabled.
