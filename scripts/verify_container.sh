@@ -26,7 +26,7 @@ docker run -d --name "$name" \
   -p 127.0.0.1::8000 "$image"
 port="$(docker port "$name" 8000/tcp | cut -d: -f2)"
 url="http://127.0.0.1:$port"
-for i in $(seq 1 60); do
+for ((i=1; i<=60; i++)); do
   if curl --silent --fail --max-time 2 "$url/health" >/dev/null; then break; fi
   sleep 1
 done

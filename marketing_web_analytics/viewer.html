@@ -221,7 +221,7 @@ function applyDates(){
  if(!start||!end||start<a.start||end>a.end||start>end){el("date-error").textContent=t("dateError");return;}
  el("date-error").textContent="";
  const totals=new Map();
- for(const [day,page,query,c,i,p] of a.records){if(day>=start&&day<=end)addMetrics(totals,page,c,i,p);}
+ for(const [day,page,,c,i,p] of a.records){if(day>=start&&day<=end)addMetrics(totals,page,c,i,p);}
  const matched={},unmatched=[];
  for(const [page,value] of totals){
   const metrics=ratios(value),id=byUrl.get(page);
