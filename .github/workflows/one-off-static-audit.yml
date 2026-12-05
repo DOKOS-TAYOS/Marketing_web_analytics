@@ -19,7 +19,7 @@ jobs:
       - name: Static candidates only (no automatic fixes)
         run: |
           echo '=== RUFF ==='
-          python -m ruff check --select F401,F841,F811,F821,F601,F602,B018,B012,RET505,PLW0120 --output-format concise marketing_web_analytics scripts tests || true
+          python -m ruff check --select PIE,RET,SIM,PERF --output-format concise marketing_web_analytics scripts tests || true
           echo '=== VULTURE ==='
-          python -m vulture marketing_web_analytics scripts tests --min-confidence 80 || true
+          python -m vulture marketing_web_analytics scripts tests --min-confidence 60 || true
           echo '=== AUDIT END ==='
