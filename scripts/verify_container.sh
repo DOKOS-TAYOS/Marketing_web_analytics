@@ -15,6 +15,9 @@ python -m marketing_web_analytics demo --output "$root/data/demo"
 cp deployment/server.container.example.toml "$root/config/server.toml"
 cp config.taxonomy.example.toml "$root/config/taxonomy.toml"
 docker build -t "$image" .
+if [[ "${MWA_SCAN_IMAGE:-0}" == 1 ]]; then
+  trivy image --image-src docker --scanners vuln --no-progress --severity HIGH,CRITICAL "$image"
+fi
 docker run -d --name "$name" \
   --user "$(id -u):$(id -g)" --read-only --cap-drop ALL \
   --security-opt no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
