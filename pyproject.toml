@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=84.1.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -12,7 +12,7 @@ dependencies = []
 
 [project.optional-dependencies]
 # FastAPI 0.165.1 uses the legacy logger API removed in OpenTelemetry 1.46.
-server = ["fastapi>=0.115,<1", "uvicorn>=0.32,<1", "opentelemetry-api>=1.45.3,<1.46"]
+server = ["fastapi>=0.163.2,<1", "uvicorn>=0.32,<1", "opentelemetry-api>=1.45.3,<1.46"]
 ai = ["httpx>=0.28,<1", "pydantic>=2.10,<3"]
 intelligence = ["scikit-learn>=1.6,<2"]
 
