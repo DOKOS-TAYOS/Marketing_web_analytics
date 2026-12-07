@@ -4,9 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   unit-tests:
@@ -86,19 +91,21 @@ jobs:
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
         run: python tests/verify_portable.py dist/viewer.html portable-previews
       - name: Upload reusable offline viewer
-        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: portable-viewer
           path: dist/viewer.html
           if-no-files-found: error
+          retention-days: 3
       - name: Upload synthetic viewer screenshots
-        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: portable-preview
           path: portable-previews/
           if-no-files-found: error
+          retention-days: 3
 
 
       - name: Install optional web and inference dependencies
