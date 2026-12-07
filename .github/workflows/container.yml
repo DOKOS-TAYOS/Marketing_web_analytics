@@ -1,10 +1,33 @@
 name: Container smoke
 on:
   pull_request:
+    paths: &container_paths
+      - '.dockerignore'
+      - '.github/workflows/container.yml'
+      - 'Dockerfile*'
+      - 'MANIFEST.in'
+      - 'README.md'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'config.taxonomy.example.toml'
+      - 'constraints-linux-py313.txt'
+      - 'deployment/server.container.example.toml'
+      - 'marketing_web_analytics/**'
+      - 'pyproject.toml'
+      - 'scripts/verify_container.sh'
+      - 'setup.py'
+      - 'web/**'
   push:
     branches: [main]
+    paths: *container_paths
+  schedule:
+    - cron: '39 7 * * 2'
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   container:
     runs-on: ubuntu-latest
