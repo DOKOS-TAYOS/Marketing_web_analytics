@@ -36,7 +36,7 @@ python -m marketing_web_analytics demo --output data/demo
 
 Open `data/demo/viewer.html` in Chromium. The command creates a new directory containing a synthetic graph, SQLite analytics and a self-contained HTML report. It performs no network requests and refuses to replace an existing directory. Explore the graph, page details, dates, query metrics and review opportunities. All demo data is fictional.
 
-To install locally in an isolated virtual environment instead of running from the checkout, use `python -m pip install .`. The development package includes the viewer template and the `marketing-web-analytics` command. It is not a public release; distribution licensing is pending. See [local setup and pilot](docs/pilot.md).
+To install locally in an isolated virtual environment instead of running from the checkout, use `python -m pip install .`. The development package includes the viewer template and the `marketing-web-analytics` command. Project-authored software is licensed under [MIT](LICENSE); a release-specific third-party compliance review remains pending. It is not a public release. See [local setup and pilot](docs/pilot.md).
 
 For existing snapshots:
 
@@ -82,7 +82,7 @@ The synthetic functional validation is recorded in
 [implementation history](docs/ai-platform-plan.md) records the development
 increments. Code integration does not authorize production deployment,
 real model use, transfer of corporate data or paid inference. Distribution
-licensing and operational acceptance remain pending.
+release-specific third-party license verification and operational acceptance remain pending.
 
 ## Maintenance
 
@@ -94,4 +94,9 @@ python -m unittest discover -s tests -v
 
 CI runs on Linux and Windows with Python 3.11/3.13 matrix coverage and real offline Chromium tests. See [graph contract](docs/graph-contract.md), [network policy](docs/native-network.md), [HTTP transport](docs/http-transport.md), [crawler](docs/crawl.md) and [scope and CLI](docs/scope-cli.md). The structural viewer uses native SVG and JavaScript. An experimental [offline CrawlSEO 0.3.6 importer](docs/crawlseo.md) accepts an authorized bounded structural export; it is not required by the native workflow.
 
-See the [delivery plan](docs/delivery-plan.md) and [roadmap](docs/roadmap.md) for verified work, current priorities and release blockers. Distribution licensing must be confirmed before a release.
+See the [delivery plan](docs/delivery-plan.md) and [roadmap](docs/roadmap.md) for verified work, current priorities and release blockers. Verify third-party and bundled asset licenses before a release.
+
+
+## License
+
+Project-authored software is licensed under the [MIT License](LICENSE). Third-party dependencies and bundled assets (including sql.js) retain their own license terms and notices. This does not grant rights to collected website content, analytics data, models, or external services. Commercial distribution and deployment still require a review of the exact artifacts and applicable third-party terms.
