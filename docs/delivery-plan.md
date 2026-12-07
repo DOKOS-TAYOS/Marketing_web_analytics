@@ -13,7 +13,7 @@ Baseline: main at 1bea41f; PRs 1–11 merged and push CI passed. This plan compl
 | 21 | Explainable SEO opportunities | Transparent thresholds and evidence, no causal claims; tests for missing data, partial coverage and false positives. |
 | 22 | Optional CrawlSEO adapter | Identify actual upstream and verify API/version/license; map supported fields and provenance; native mode independent of external tooling. |
 | 23 | Scheduling and packaging | Weekly local refresh with bounded retention, safe failure/recovery, credential isolation and platform installation tests. |
-| 24 | Release consolidation | License confirmation, dependency review, security and performance evidence, Windows/Linux x64 and explicit ARM64 evaluation, documented supported scope. |
+| 24 | Release consolidation | Third-party license and dependency review, security and performance evidence, Windows/Linux x64 and explicit ARM64 evaluation, documented supported scope. |
 
 ## Execution principles
 
@@ -35,7 +35,7 @@ The foundations are substantial, but repeated crawler hardening without a user-v
 | P1 real Search Console | Install optional libraries, complete explicit read-only consent, retrieve historical data for authorized property | Actual API response and database/viewer verification. No tokens in logs or Git. |
 | P2 usable installation | Reproducible source or package install on Windows/Linux, local refresh procedure and measured performance | Verified user workflow and recovery; no extra orchestration unless necessary. |
 | P3 optional features | CrawlSEO adapter, unattended scheduling, larger graph layout, advanced heuristics | Verify upstream and license, demonstrate need and validate contracts. Do not block native pilot on optional features. |
-| Release | Resolve distribution license, document supported platforms and limits, audit real pilot | No production claim until evidence exists. |
+| Release | Verify distribution-specific third-party compliance, document supported platforms and limits, audit real pilot | No production claim until evidence exists. |
 
 ## Stop conditions and decisions
 
