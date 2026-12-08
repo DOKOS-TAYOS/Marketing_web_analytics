@@ -124,10 +124,12 @@ Cada perfil admite `classification_batch_size` (1–48, por defecto 12) y `class
 ## Perfil para modelos locales pequeños
 
 El prompt del plan básico es `chat-plan-v4` y el del agente avanzado
-`agent-v7`. Local utiliza un catálogo fijo de operaciones frecuentes y
+`agent-v8`. Local utiliza un catálogo fijo de operaciones frecuentes y
 una salida de planificación acotada a 512 tokens; las consultas sencillas
-no requieren una segunda generación. El agente general conserva las
-herramientas y los límites configurados.
+no requieren una segunda generación. Las operaciones especializadas reciben
+un único esquema adicional de familia, con el mismo límite de 512 tokens.
+No cargan los tres catálogos ni devuelven sus resultados al modelo.
+El agente general conserva las herramientas y los límites configurados.
 
 El objetivo de hardware es una RTX 4060 Laptop de 8 GB de VRAM con Qwen
 3.5 4B Q4_K_M y una única secuencia. No se aumenta el tamaño del modelo.

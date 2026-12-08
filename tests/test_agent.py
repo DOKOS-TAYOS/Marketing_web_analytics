@@ -182,7 +182,7 @@ class AgentTests(unittest.TestCase):
     def _run_steps(self, steps: list, *, local_plan: bool = False,
                    question: str = "SENSITIVE QUESTION SENTINEL",
                    history: bool = False) -> tuple[dict, object, list]:
-        from marketing_web_analytics.ai.agent import LocalPlanStep, answer_agent
+        from marketing_web_analytics.ai.agent import LocalPlanStep, SpecialistPresentation, answer_agent
         from marketing_web_analytics.ai.chat import ChatHistoryTurn, ChatRequest
         from marketing_web_analytics.ai.pipeline import InferenceEngine
         from marketing_web_analytics.ai.providers import StructuredProvider, Usage
@@ -205,7 +205,8 @@ class AgentTests(unittest.TestCase):
             step = next(responses)
             if isinstance(step, Exception):
                 raise step
-            data = step if prompt.schema is LocalPlanStep else {"step": step}
+            data = step if prompt.schema is LocalPlanStep or issubclass(
+                prompt.schema, SpecialistPresentation) else {"step": step}
             return prompt.schema.model_validate(data), Usage(10, 5)
 
         # Existing tests target the general tool loop independently of the
@@ -215,6 +216,57 @@ class AgentTests(unittest.TestCase):
         with planner, patch.object(StructuredProvider, "generate", side_effect=generate):
             result = answer_agent(self.dataset, request, engine)
         return result, telemetry, captured
+
+    def test_specialist_only_loads_selected_family_and_uses_two_inferences(self) -> None:
+        result, _, captured = self._run_steps([
+            {"step":{"tool":"specialized","family":"seo"},"presentation":"table","language":"es"},
+            {"step":{"tool":"traffic_changes","direction":"gains","limit":10},
+             "presentation":"table","language":"es"}],
+            local_plan=True, question="¿Qué páginas han ganado más clics respecto al periodo anterior?")
+        self.assertEqual([c["_schema"] for c in captured], ["LocalPlanStep","SEOPlanStep"])
+        self.assertNotIn("TrafficChanges", captured[0]["_definitions"])
+        self.assertIn("TrafficChanges", captured[1]["_definitions"])
+        self.assertNotIn("StructureIssues", captured[1]["_definitions"])
+        self.assertNotIn("DailyAnalysis", captured[1]["_definitions"])
+        self.assertNotIn("SQL", captured[1]["_definitions"])
+        self.assertFalse(captured[1]["results"])
+        self.assertEqual(result["inference_attempts"], 2)
+        self.assertEqual(result["execution_mode"], "direct")
+        self.assertEqual(result["blocks"][1]["value"]["rows"],
+                         [["https://example.com/products",1,2,1,100.0]])
+
+    def test_specialist_chart_and_evidence_preserve_format(self) -> None:
+        result, _, captured = self._run_steps([
+            {"step":{"tool":"specialized","family":"seo"},"presentation":"bar","language":"es"},
+            {"step":{"tool":"seo_opportunities","group":"page","limit":10},
+             "presentation":"bar","language":"es"}],
+            local_plan=True, question="Gráfica de barras de impresiones para oportunidades SEO")
+        self.assertEqual(result["inference_attempts"], 2)
+        self.assertEqual(result["blocks"][1]["value"]["series"][0]["values"], [200])
+        self.assertIn("2 %", result["blocks"][0]["content"])
+        self.assertEqual([t["tool"] for t in result["tools"]], ["plan","seo_opportunities","chart"])
+        result, _, captured = self._run_steps([
+            {"step":{"tool":"specialized","family":"structure"},"presentation":"text","language":"es"},
+            {"step":{"tool":"structure_issues","operation":"broken_links","limit":10},
+             "presentation":"text","language":"es"}],
+            local_plan=True, question="¿Hay enlaces rotos? Solo texto.")
+        self.assertEqual([c["_schema"] for c in captured], ["LocalPlanStep","StructurePlanStep"])
+        self.assertEqual([b["type"] for b in result["blocks"]], ["markdown","evidence"])
+        self.assertIn("https://example.com/gone", result["blocks"][0]["content"])
+
+    def test_specialist_delegation_is_bounded_and_keeps_general_agent(self) -> None:
+        result, _, captured = self._run_steps([
+            {"step":{"tool":"specialized","family":"trend"},"presentation":"auto","language":"es"},
+            {"step":{"tool":"advanced"},"presentation":"auto","language":"es"},
+            {"tool":"calculate","expression":"2+2"},
+            {"tool":"finish","blocks":[{"type":"result","ref":"r3"}]}],
+            local_plan=True, question="Analiza y compara varias tendencias")
+        self.assertEqual([c["_schema"] for c in captured],
+                         ["LocalPlanStep","TrendPlanStep","AgentStep","AgentStep"])
+        self.assertNotIn("Family", captured[1]["_definitions"])
+        self.assertEqual(result["inference_attempts"], 4)
+        self.assertEqual(result["execution_mode"], "agent")
+        self.assertEqual(result["blocks"][0]["value"]["rows"], [["2+2",4]])
 
     def test_direct_total_uses_one_inference_and_preserves_scope(self) -> None:
         before = hashlib.sha256(self.dataset.database.read_bytes()).digest()
@@ -571,6 +623,40 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["passed"],len(CASES)+len(EXTENDED_CASES),result)
         self.assertEqual(result["inference_attempts"],len(steps))
         self.assertEqual(generate.call_count,len(steps))
+        self.assertTrue(all(c["source_unchanged"] for c in result["cases"]))
+
+    def test_specialist_evaluation_oracles(self) -> None:
+        from marketing_web_analytics.ai.agent import LocalPlanStep, SEOPlanStep, StructurePlanStep, TrendPlanStep
+        from marketing_web_analytics.ai.evaluate_agent import SPECIALIST_CASES, evaluate
+        from marketing_web_analytics.ai.pipeline import InferenceEngine
+        from marketing_web_analytics.ai.providers import StructuredProvider, Usage
+
+        specs = [
+            ("seo", SEOPlanStep, {"tool":"compare_previous"}, "table"),
+            ("seo", SEOPlanStep, {"tool":"traffic_changes","direction":"gains","limit":10}, "table"),
+            ("seo", SEOPlanStep, {"tool":"seo_opportunities","group":"page","limit":10}, "table"),
+            ("structure", StructurePlanStep, {"tool":"structure_issues","operation":"broken_links","limit":10}, "table"),
+            ("structure", StructurePlanStep, {"tool":"structure_issues","operation":"orphan_candidates","limit":10}, "table"),
+            ("trend", TrendPlanStep, {"tool":"daily_analysis","operation":"trend","metric":"clicks","window":7}, "table"),
+            ("trend", TrendPlanStep, {"tool":"daily_analysis","operation":"moving_average","metric":"clicks","window":2}, "line"),
+        ]
+        responses = []
+        for family,schema,step,presentation in specs:
+            responses.append((LocalPlanStep.model_validate({"step":{"tool":"specialized","family":family},
+                              "presentation":presentation,"language":"es"}),Usage(10,5)))
+            responses.append((schema.model_validate({"step":step,"presentation":presentation,
+                              "language":"es"}),Usage(10,5)))
+        engine = InferenceEngine(StructuredProvider("llama_cpp","http://127.0.0.1:8080/v1",""),
+                                 "synthetic","v2")
+        # The existing suite tests preserve the original eight and extended
+        # five cases. Isolate the seven specialist cases here.
+        with patch("marketing_web_analytics.ai.evaluate_agent.CASES",()), patch(
+                "marketing_web_analytics.ai.evaluate_agent.EXTENDED_CASES",()), patch.object(
+                StructuredProvider,"generate",side_effect=responses) as generate:
+            result = evaluate(engine,specialized=True)
+        self.assertEqual(result["passed"],len(SPECIALIST_CASES),result)
+        self.assertEqual(result["inference_attempts"],2*len(SPECIALIST_CASES))
+        self.assertEqual(generate.call_count,2*len(SPECIALIST_CASES))
         self.assertTrue(all(c["source_unchanged"] for c in result["cases"]))
 
     def test_advanced_evaluation_oracles(self) -> None:

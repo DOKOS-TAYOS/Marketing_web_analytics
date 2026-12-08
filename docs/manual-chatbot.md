@@ -47,9 +47,12 @@ Ejemplos:
 En Local, un turno sin historial y con al menos tres pasos disponibles empieza
 con un catálogo fijo y compacto: totales, rankings de páginas/consultas,
 evolución diaria, métricas por fragmento de consulta, resumen/ranking/vecindario
-del grafo, búsqueda de páginas, rutas y aritmética. No busca herramientas ni
-carga sus instrucciones especializadas en una llamada separada. Una sola
-inferencia de hasta 512 tokens elige operación, argumentos y presentación.
+del grafo, búsqueda de páginas, rutas y aritmética. No busca herramientas
+externas. Una sola inferencia de hasta 512 tokens elige operación, argumentos
+y presentación en las consultas habituales. Para análisis especializados el
+primer catálogo solo añade tres familias; una segunda inferencia, también
+limitada a 512 tokens, recibe exclusivamente el esquema de la familia elegida.
+No hay descubrimiento recursivo de herramientas.
 Python valida los filtros literales, ejecuta las herramientas autorizadas y
 construye texto, tabla, gráfica o diagrama directamente. Los valores no vuelven
 al modelo en esta vía; se conservan los datos de respaldo y los límites de
@@ -57,6 +60,30 @@ salida. Las preguntas ambiguas, análisis complejos, idiomas no cubiertos y
 turnos con historial usan el agente general (la selección inicial, cuando
 se realiza, cuenta dentro de su presupuesto de llamadas). El modelo todavía
 puede interpretar mal una pregunta; comprueba el ámbito y los datos.
+
+Las familias especializadas de Local incluyen:
+
+| Familia | Operaciones deterministas |
+| --- | --- |
+| SEO | Comparación de totales con el intervalo inmediatamente anterior de igual duración (hasta 183 días), ganancias/pérdidas de clics por página y oportunidades por página/consulta |
+| Estructura | Páginas con errores observados, enlaces a destinos HTTP 4xx/5xx y candidatas sin enlaces entrantes de otras páginas (excluye la raíz) |
+| Tendencias | Pendiente lineal diaria, media móvil retrospectiva de 2–100 días y candidatos a anomalías por z-score |
+
+Los comparativos solo calculan diferencias si ambos periodos están recogidos
+y sin límites de filas; los rankings de cambio excluyen páginas sin filas
+visibles en cualquiera de los periodos. No se convierte la ausencia de
+observación en cero. Los porcentajes relativos solo se calculan para
+denominadores no nulos; CTR se compara en puntos porcentuales.
+Oportunidades SEO usa un criterio inicial fijo (≥100 impresiones y CTR ≤2 %)
+sobre todas las filas visibles agrupadas, antes de limitar a 50 resultados
+como máximo. No estima tráfico futuro. Los problemas estructurales describen
+el último grafo, no una comprobación en directo. Las huérfanas son candidatas,
+pues un rastreo incompleto no prueba la inexistencia de enlaces.
+Las tendencias requieren días consecutivos con filas visibles y cobertura
+sin límites: dos para la pendiente, una ventana completa para media móvil,
+14 para anomalías (|z| ≥3 con desviación muestral, sin estacionalidad ni
+inferencia causal). Las solicitudes de varios análisis o formatos no
+admitidos delegan al agente general, sin repetir la selección de familia.
 
 En el agente general, el orquestador solicita una decisión JSON validada por paso, compatible con los adaptadores de salida estructurada existentes. No depende de tool calling nativo ni ejecuta HTML, JavaScript o Python del modelo. Las herramientas comparten resultados por referencias efímeras r1, r2… dentro del turno:
 
