@@ -226,7 +226,7 @@ function hgLayout(tree,projection,expanded){
      if(x!==n)includes.delete(x.key);for(const child of x.children)todo.push(child);}
     for(let p=n.parent;p;p=p.parent)excludes.delete(p.key);
    }
-   else{excludes.add(n.key);includes.delete(n.key);}
+   else{excludes.add(n.key);}
    if(action!=="hide")scopeAncestors();
   });
  }
@@ -277,6 +277,7 @@ function hgLayout(tree,projection,expanded){
   for(const n of list.slice(0,60)){const o=text("option",(n.page?.url||n.path)+" · "+n.pages+" URL");o.value=n.key;scopeSelect.append(o);}
   if([...scopeSelect.options].some(o=>o.value===old))scopeSelect.value=old;
   if(!scopeSelect.options.length){const o=text("option","Sin coincidencias");o.value="";scopeSelect.append(o);}
+  scopeSelect.title=list.length>60?"60 de "+fmt(list.length)+" coincidencias. Especifica más la búsqueda.":fmt(list.length)+" coincidencias";
  }
  search.addEventListener("input",searchZones);
  level.addEventListener("change",()=>{if(projection)render();});
@@ -327,7 +328,8 @@ function hgLayout(tree,projection,expanded){
   appendRows();
  }
  function bindNode(el,n,action){
-  el.setAttribute("tabindex","0");el.setAttribute("role","button");el.setAttribute("aria-label",(n.batch?n.label:n.path)+" · "+n.pages+" URL"+(n.page?"":" · "+(expanded.has(n.key)?"Contraer":"Desplegar")));
+  el.setAttribute("tabindex","0");el.setAttribute("role","button");el.setAttribute("aria-label",(n.batch?n.label:(n.page?.url||n.path))+" · "+n.pages+" URL"+(n.page?"":" · "+(expanded.has(n.key)?"Contraer":"Desplegar")));
+  if(!n.page)el.setAttribute("aria-expanded",String(expanded.has(n.key)));
   el.addEventListener("pointerenter",()=>{if(active!==n.key){moreLimit=30;showDetail(n.key);}});
   el.addEventListener("focus",()=>{if(active!==n.key){moreLimit=30;showDetail(n.key);}});
   el.addEventListener("click",action);
@@ -337,7 +339,7 @@ function hgLayout(tree,projection,expanded){
   renderChips();layout=hgLayout(tree,projection,expanded);
   drawing.setAttribute("viewBox",layout.bounds.join(" "));drawing.replaceChildren();nodeViews=new Map();edgeViews=[];
   const defs=svg("defs"),marker=svg("marker",{id:"hg-arrow",viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:5,markerHeight:5,orient:"auto-start-reverse"});
-  marker.append(svg("path",{d:"M0 0L10 5L0 10Z",fill:"currentColor"}));defs.append(marker);drawing.append(defs);
+  marker.append(svg("path",{d:"M0 0L10 5L0 10Z",fill:"currentColor",opacity:.5}));defs.append(marker);drawing.append(defs);
   const halos=svg("g"),edges=svg("g"),nodes=svg("g");drawing.append(halos,edges,nodes);
   const eligible=projection.edges.filter(e=>e.count>=Number(level.value));
   const shown=eligible.slice(0,HG_EDGES),maximum=Math.max(1,shown[0]?.count||1);
@@ -351,9 +353,9 @@ function hgLayout(tree,projection,expanded){
   }
   for(const h of layout.halos){
    const el=svg("g",{class:"hg-halo"});
-   const ring=svg("circle",{cx:h.x,cy:h.y,r:h.r});ring.style.stroke=color(h.node);
+   const ring=svg("circle",{cx:h.x,cy:h.y,r:h.r});el.style.setProperty("--hg-branch-color",color(h.node));
    el.append(ring,svg("rect",{x:h.x-78,y:h.y-h.r-10,width:156,height:26,rx:13,class:"hg-halo-label-bg"}));
-   const label=svg("text",{x:h.x,y:h.y-h.r+8,"text-anchor":"middle",class:"hg-halo-label"});label.textContent="− "+h.node.label.slice(0,20);el.append(label);
+   const label=svg("text",{x:h.x,y:h.y-h.r+8,"text-anchor":"middle",class:"hg-halo-label"});label.textContent="− "+h.node.label.slice(0,13)+" · "+fmt(projection.counts.get(h.node.key));el.append(label);
    // Only the label is interactive; the filled enclosure must not intercept
    // clicks on edges or sibling nodes.
    const hit=svg("rect",{x:h.x-80,y:h.y-h.r-12,width:160,height:30,rx:14,class:"hg-halo-hit"});

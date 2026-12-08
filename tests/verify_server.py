@@ -21,6 +21,7 @@ from marketing_web_analytics.ai.config import AIConfig, Profile
 from marketing_web_analytics.ai.providers import Usage
 from marketing_web_analytics.ai.usage import Rates
 from marketing_web_analytics.demo import create_demo
+from marketing_web_analytics.graph import Page, build_graph, write_snapshot
 from marketing_web_analytics.server.app import create_app
 from marketing_web_analytics.server.settings import Dataset, Settings
 
@@ -39,6 +40,18 @@ def main() -> None:
         create_history(history_db, rows_per_day=101)
         history = Dataset("history", "History", demo / "graph.json",
                           history_db, "sc-domain:example.com")
+        base_url = "https://example.com/"
+        suffixes = ("", "blog/a", "blog/b", "services", "services/x", "technologies")
+        hierarchy_graph = root / "hierarchy.json"
+        write_snapshot(hierarchy_graph, build_graph(
+            base_url, "synthetic-hierarchy",
+            [Page(base_url + suffix, 200, suffix or "Home") for suffix in suffixes],
+            [(base_url + a, base_url + b) for a, b in (
+                ("", "blog/a"), ("blog/a", "blog/b"), ("blog/b", "services"),
+                ("blog/a", "services/x"), ("services/x", "blog/a"), ("technologies", "services"),
+            )],
+        ))
+        hierarchy = Dataset("hierarchy", "Hierarchy", hierarchy_graph, None, None)
         ai = AIConfig(root, (
             Profile("llama_cpp", "synthetic-model", "test", "http://127.0.0.1:8080/v1", ""),
             Profile("openai", "synthetic-cloud", "test", "https://api.openai.com/v1",
@@ -47,7 +60,7 @@ def main() -> None:
         taxonomy = root / "taxonomy.toml"
         taxonomy.write_text('version="browser"\n[[categories]]\nid="product"\ndimension="topic"\n'
                             'label="Product"\naliases=["product"]\n', encoding="utf-8")
-        settings = Settings((dataset, history), ("127.0.0.1",), "operator", "x" * 24, ai,
+        settings = Settings((dataset, history, hierarchy), ("127.0.0.1",), "operator", "x" * 24, ai,
                             taxonomy, root)
         app = create_app(settings)
         plan = ChatPlan(operation="metrics", group="query", sort="clicks",

@@ -20,8 +20,10 @@ aristas del snapshot validado. Los datos no se modifican.
   contraer conservando los filtros.
 - Los grupos expandidos se mantienen en islas anidadas sin inferir enlaces
   parentales. El empaquetado es determinista, basado en la jerarquía y el
-  tamaño de los grupos; las posiciones pueden cambiar al desplegar ramas.
-  Usa los botones de zoom y Ajustar para leer etiquetas.
+  tamaño de los grupos y la afinidad entre ramas enlazadas; las posiciones
+  pueden cambiar al desplegar ramas. El color identifica la zona superior,
+  no una métrica SEO. Usa los botones de zoom, Ctrl+rueda o Ajustar para leer
+  etiquetas y arrastra el fondo para desplazar el lienzo ampliado.
 - Se muestran hasta 160 nodos simultáneos; las ramas anchas tienen grupos
   explícitos Más zonas que permiten acceder a todos sus hijos. Si una
   expansión supera el presupuesto, contrae otras ramas o acota el alcance.

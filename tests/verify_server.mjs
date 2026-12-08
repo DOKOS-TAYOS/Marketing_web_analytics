@@ -203,6 +203,24 @@ try{
  await evaluate("document.querySelector('[data-view=pages]').click();$('apply').click()");
  await wait("!serverBusy&&analytics?.days===502","explicit viewer application");
  await check("analytics.coverage.length===502&&analystData.records.length===50702&&analystData.allPages.get('https://example.com/products').impressions===101404","server full history totals");
+ await evaluate("$('server-site').value='hierarchy';$('server-site').dispatchEvent(new Event('change'))");
+ await wait("serverCurrent?.id==='hierarchy'&&!serverBusy&&graph.nodes.length===6","nested graph dataset loaded");
+ await evaluate("document.querySelector('[data-view=hierarchical-map]').click()");
+ await check("document.querySelectorAll('.hg-node').length===4&&document.querySelector('.hg-panel .notice').textContent.includes('6/6 URL representadas')","overview aggregates sections");
+ await evaluate("Array.from(document.querySelectorAll('.hg-branch')).find(n=>n.getAttribute('aria-label').includes('example.com/blog')).dispatchEvent(new MouseEvent('click',{bubbles:true}))");
+ await check("document.querySelectorAll('.hg-node').length===5&&document.querySelectorAll('.hg-halo-hit').length===1","expand blog via SVG");
+ await evaluate("document.querySelector('.hg-halo-hit').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+ await check("document.querySelectorAll('.hg-node').length===4&&document.querySelectorAll('.hg-halo-hit').length===0","collapse via keyboard");
+ await evaluate("globalThis.hgSelectZone=(term,label)=>{const p=$('analysis-hierarchical-map'),input=p.querySelector('input[type=search]');input.value=term;input.dispatchEvent(new Event('input'));Array.from(p.querySelectorAll('.analysis-controls button')).find(b=>b.textContent===label).click();};hgSelectZone('blog','Mostrar solo')");
+ await check("document.querySelector('.hg-panel .notice').textContent.includes('2/6 URL representadas')","only blog");
+ await evaluate("hgSelectZone('services','Añadir zona')");
+ await check("document.querySelector('.hg-panel .notice').textContent.includes('4/6 URL representadas')","add services at same level");
+ await evaluate("hgSelectZone('blog','Ocultar zona')");
+ await check("document.querySelector('.hg-panel .notice').textContent.includes('2/6 URL representadas')","hide one included branch");
+ await evaluate("hgSelectZone('blog','Añadir zona')");
+ await check("document.querySelector('.hg-panel .notice').textContent.includes('4/6 URL representadas')","restore hidden branch");
+ await evaluate("Array.from($('analysis-hierarchical-map').querySelectorAll('.analysis-controls button')).find(b=>b.textContent==='Toda la web').click()");
+ await check("document.querySelector('.hg-panel .notice').textContent.includes('6/6 URL representadas')","restore whole site");
  if(errors.length)throw Error(errors.join("; "));
  console.log("Server browser smoke passed");
 }finally{ws?.close();chrome.kill();}
