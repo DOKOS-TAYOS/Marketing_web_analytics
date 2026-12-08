@@ -58,7 +58,15 @@ El orquestador solicita una decisión JSON validada por paso, compatible con los
 | search_pages | Búsqueda literal de URL o título en el grafo |
 | route | Camino dirigido mínimo entre dos URL del último grafo, mediante BFS |
 | chart | Líneas, barras y dispersión con hasta cuatro series, derivadas de tablas reales |
-| finish | Bloques ordenados de Markdown y referencias a tablas, gráficas o diagramas |
+| finish | Markdown y referencias a resultados visibles o datos de respaldo desplegables |
+
+Una respuesta breve puede mostrar únicamente texto y los datos de respaldo
+desplegables. Los resultados visibles (tablas, gráficas, diagramas) son
+opcionales y se eligen según la pregunta. «Visitas» se interpreta como clics
+de búsqueda, no tráfico web total. El perfil local usa instrucciones más
+compactas y un esquema de cierre reducido al reparar una salida inválida
+tras obtener evidencia o al alcanzar el último paso; los límites de llamadas,
+plazo, permisos y presupuesto no cambian.
 
 Las estadísticas trabajan sobre filas devueltas por la herramienta, no sobre filas omitidas; una media móvil usa el orden de las filas y no interpola días ausentes. Correlación no implica causalidad. Las gráficas usan SVG local con leyendas, hover y tabla de datos. El Markdown admite enlaces HTTP(S), tablas, listas, código y fórmulas MathML básicas (fracciones, raíces, índices, potencias y símbolos comunes); no es un motor LaTeX completo. Las expresiones no reconocidas se muestran como texto. No se carga contenido remoto.
 
@@ -94,7 +102,8 @@ GET /api/v1/sites/{site_id}/metrics directamente.
 
 El campo opcional `history` admite hasta cuatro objetos `{"question":"…","plan":null}` o un plan completo con el mismo esquema devuelto por la API. Se valida cada pregunta y filtro, se aplica el consentimiento de nube a todo el contexto y no se aceptan resultados anteriores arbitrarios. Los clientes existentes pueden omitirlo.
 
-Para el modo avanzado añade `"advanced":true` y, exclusivamente con consentimiento de transferencia de resultados a OpenAI, `"allow_cloud_results":true`. La respuesta avanzada incluye `blocks` (Markdown y resultados tipados), `tools` (traza sin argumentos, con estado, duración, código de error e ID del agente), `agent_id`, `prompt_revision`, `termination` y consumo acumulado; no contiene un plan básico. Los clientes anteriores conservan el comportamiento actual.
+Para el modo avanzado añade `"advanced":true` y, exclusivamente con consentimiento de transferencia de resultados a OpenAI, `"allow_cloud_results":true`. La respuesta avanzada incluye `blocks` (Markdown, resultados tipados visibles
+`result` y referencias de respaldo `evidence` con los mismos datos verificados), `tools` (traza sin argumentos, con estado, duración, código de error e ID del agente), `agent_id`, `prompt_revision`, `termination` y consumo acumulado; no contiene un plan básico. Los clientes anteriores conservan el comportamiento actual.
 
 La respuesta básica incluye el plan validado, datos, advertencias, proveedor,
 modelo, estado de caché, tokens reportados y coste estimado. El campo data

@@ -180,7 +180,7 @@ class AgentTests(unittest.TestCase):
             step = next(responses)
             if isinstance(step, Exception):
                 raise step
-            return AgentStep.model_validate({"step": step}), Usage(10, 5)
+            return prompt.schema.model_validate({"step": step}), Usage(10, 5)
 
         with patch.object(StructuredProvider, "generate", side_effect=generate):
             result = answer_agent(self.dataset, request, engine)
@@ -225,6 +225,52 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(next(t for t in summary["agent_tools"] if t["tool"] == "calculate")["failures"], 1)
         self.assertIsNone(AGENT_ID.get())
         self.assertIsNone(AGENT_STEP.get())
+
+    def test_text_answer_can_cite_evidence_without_visible_table(self) -> None:
+        result, _, captured = self._run_steps([
+            {"tool": "calculate", "expression": "6*7"},
+            {"tool": "finish", "blocks": [
+                {"type": "markdown", "content": "The answer is 42."},
+                {"type": "evidence", "ref": "r1"}]},
+        ])
+        self.assertEqual(len(captured), 2)
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual([b["type"] for b in result["blocks"]], ["markdown", "evidence"])
+        self.assertEqual(result["blocks"][1]["value"]["rows"], [["6*7", 42]])
+
+    def test_local_repair_uses_finish_only_schema_and_preserves_evidence(self) -> None:
+        from marketing_web_analytics.ai.agent import AgentFinishStep, AgentStep
+        from marketing_web_analytics.ai.providers import ProviderError
+
+        self.assertNotEqual(AgentStep.model_json_schema(), AgentFinishStep.model_json_schema())
+        self.assertNotIn("SQL", AgentFinishStep.model_json_schema().get("$defs", {}))
+        result, _, captured = self._run_steps([
+            {"tool": "calculate", "expression": "6*7"},
+            ProviderError("invalid format", code="invalid_response"),
+            {"tool": "finish", "blocks": [
+                {"type": "markdown", "content": "Answer"},
+                {"type": "evidence", "ref": "r999"}]},
+            {"tool": "finish", "blocks": [
+                {"type": "markdown", "content": "42"},
+                {"type": "evidence", "ref": "r1"}]},
+        ])
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual([t["error"] for t in result["tools"]],
+                         [None, "invalid_response", "invalid_finish", None])
+        self.assertIn("repair", captured[2])
+        self.assertEqual(result["blocks"][1]["value"]["rows"], [["6*7", 42]])
+
+    def test_evidence_alone_is_not_a_visible_answer(self) -> None:
+        result, _, captured = self._run_steps([
+            {"tool": "calculate", "expression": "2+3"},
+            {"tool": "finish", "blocks": [{"type": "evidence", "ref": "r1"}]},
+            {"tool": "finish", "blocks": [
+                {"type": "markdown", "content": "5"},
+                {"type": "evidence", "ref": "r1"}]},
+        ])
+        self.assertEqual(len(captured), 3)
+        self.assertEqual(result["tools"][1]["error"], "invalid_finish")
+        self.assertEqual(result["termination"], "completed")
 
     def test_long_coverage_is_losslessly_compact_and_reused(self) -> None:
         from datetime import timedelta

@@ -120,7 +120,9 @@ function chatDiagram(value){
 }
 function chatRichBlocks(blocks){
  const root=text("div",null,"chat-rich-blocks");if(!Array.isArray(blocks)||blocks.length>12)return root;
- for(const block of blocks){if(block?.type==="markdown")root.append(chatMarkdown(block.content));else if(block?.type==="result"){
+ for(const block of blocks){if(block?.type==="markdown")root.append(chatMarkdown(block.content));else if(block?.type==="evidence"){
+   if(block.value&&typeof block.value==="object")root.append(chatDetails("Datos de respaldo ("+String(block.ref??"")+")",chatRichBlocks([{...block,type:"result"}])));
+  }else if(block?.type==="result"){
    const value=block.value;if(!value||typeof value!=="object")continue;
    if(value.kind==="chart")root.append(chatChart(value));else if(value.kind==="diagram")root.append(chatDiagram(value));else if(value.kind==="table"){
     root.append(chatResultTable(value));if(value.has_next||value.source_truncated)root.append(text("p","Resultado limitado: no equivale al conjunto completo.","muted"));
