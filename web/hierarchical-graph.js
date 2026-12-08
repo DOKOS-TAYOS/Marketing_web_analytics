@@ -22,7 +22,7 @@ function hgTree(snapshot){
  const raw=[...index.values()];
  for(let i=raw.length-1;i>=0;i--){
   const n=raw[i];if(n===root)continue;
-  if(!n.page&&n.children.length===1&&n.children[0].page){
+  if(!n.page&&n.children.length===1&&n.children[0].key.startsWith("page:")){
    const leaf=n.children[0];n.page=leaf.page;n.children=[];index.delete(leaf.key);
   }
   n.pages=n.page?1:n.children.reduce((sum,c)=>sum+c.pages,0);
@@ -107,15 +107,17 @@ function hgLayout(tree,projection,expanded){
    let x=0,y=0;
    if(placed.length){
     let found=false;
-    for(let ring=1;!found;ring++){
-     const d=ring*48,slots=Math.max(8,Math.ceil(2*Math.PI*d/72));
-     for(let i=0;i<slots;i++){
-      const a=i*2*Math.PI/slots+ring*.618,px=d*Math.cos(a),py=d*Math.sin(a);
-      if(placed.every(p=>Math.hypot(px-p.x,py-p.y)>=p.r+item.r+24)){
-       x=px;y=py;found=true;break;
-      }
+    // Try tangencies around already placed islands; choose the valid
+    // position nearest the origin. A rightmost fallback is always disjoint.
+    let best=Infinity;
+    for(const anchor of placed)for(let i=0;i<32;i++){
+     const a=i*2*Math.PI/32+.18,d=anchor.r+item.r+25;
+     const px=anchor.x+d*Math.cos(a),py=anchor.y+d*Math.sin(a),distance=Math.hypot(px,py);
+     if(distance<best&&placed.every(p=>Math.hypot(px-p.x,py-p.y)>=p.r+item.r+24)){
+      x=px;y=py;best=distance;found=true;
      }
     }
+    if(!found){x=Math.max(...placed.map(p=>p.x+p.r))+item.r+25;y=0;}
    }
    placed.push({...item,x,y});
   }
@@ -176,7 +178,7 @@ function hgLayout(tree,projection,expanded){
  }
  function change(mutator){
   const previous=[new Set(expanded),new Set(includes),new Set(excludes)];
-  mutator();scopeAncestors();
+  mutator();
   const next=hgProject(source,tree,expanded,includes,excludes);
   if(next.overflow){
    [expanded,includes,excludes]=previous;
@@ -194,8 +196,9 @@ function hgLayout(tree,projection,expanded){
   if(!n)return;
   change(()=>{
    if(action==="only"){includes.clear();excludes.clear();expanded=baseExpanded();includes.add(n.key);}
-   else if(action==="add"){includes.add(n.key);excludes.delete(n.key);}
+   else if(action==="add"){includes.add(n.key);excludes.delete(n.key);for(let p=n.parent;p;p=p.parent)excludes.delete(p.key);}
    else{excludes.add(n.key);includes.delete(n.key);}
+   if(action!=="hide")scopeAncestors();
   });
  }
  const scopeButton=(label,action)=>button(label,()=>scope(tree?.index.get(scopeSelect.value),action));
@@ -229,7 +232,7 @@ function hgLayout(tree,projection,expanded){
  level.addEventListener("change",()=>{if(projection)render();});
  function chip(label,fn){const b=button(label+" ×",fn);b.classList.add("hg-chip");return b;}
  function renderChips(){
-  scopeChips.replaceChildren(text("strong",includes.size?"Zonas incluidas:":"Alcance: toda la web"));
+  scopeChips.replaceChildren(text("strong",includes.size?"Zonas incluidas:":"Alcance: toda la web (salvo zonas ocultas)"));
   for(const key of includes){const n=tree.index.get(key);scopeChips.append(chip(n.path||n.label,()=>change(()=>includes.delete(key))));}
   for(const key of excludes){const n=tree.index.get(key);scopeChips.append(chip("Oculta: "+(n.path||n.label),()=>change(()=>excludes.delete(key))));}
   expandedBar.replaceChildren(text("strong","Ramas desplegadas:"));
@@ -237,6 +240,7 @@ function hgLayout(tree,projection,expanded){
    expandedBar.append(chip(n.batch?n.label:n.path,()=>collapse(n)));}
  }
  function showDetail(key){
+  if(active!==key)moreLimit=30;
   active=key;detailBody.replaceChildren();connectionList.replaceChildren();
   for(const [k,el] of nodeViews)el.classList.toggle("hg-selected",k===key);
   for(const [edge,el] of edgeViews){
