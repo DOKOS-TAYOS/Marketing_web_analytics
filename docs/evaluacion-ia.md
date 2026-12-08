@@ -52,8 +52,9 @@ Después, con el servidor local configurado y autorizado en ejecución:
     python -m marketing_web_analytics.ai.evaluate_agent --config server.toml --execute --output eval-agent.json
 
 La suite solo permite llama.cpp. Utiliza datos sintéticos, no los datos de
-las webs configuradas. Comprueba siete casos: totales, rankings, gráficas,
-ruta dirigida, aritmética, rechazo de escritura y acceso externo. Los
+las webs configuradas. Comprueba ocho casos: totales, rankings, respuesta breve con datos de
+respaldo desplegables, gráficas, ruta dirigida, aritmética, rechazo de
+escritura y acceso externo. Los
 oráculos examinan resultados estructurados y la huella de la base original.
 El JSON incluye resultado, motivo de cierre, latencias, uso y traza por
 caso, modelo, revisión y versión de prompt. Los análisis parciales no

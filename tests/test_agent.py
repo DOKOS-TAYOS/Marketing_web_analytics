@@ -175,7 +175,7 @@ class AgentTests(unittest.TestCase):
 
         def generate(model: str, prompt: object) -> tuple:
             import copy
-            captured.append(copy.deepcopy(prompt.data))
+            captured.append({**copy.deepcopy(prompt.data), "_schema": prompt.schema.__name__})
             self.assertIn("Return only the JSON", prompt.instructions)
             step = next(responses)
             if isinstance(step, Exception):
@@ -258,6 +258,8 @@ class AgentTests(unittest.TestCase):
         self.assertEqual([t["error"] for t in result["tools"]],
                          [None, "invalid_response", "invalid_finish", None])
         self.assertIn("repair", captured[2])
+        self.assertEqual([c["_schema"] for c in captured],
+                         ["AgentStep", "AgentStep", "AgentFinishStep", "AgentFinishStep"])
         self.assertEqual(result["blocks"][1]["value"]["rows"], [["6*7", 42]])
 
     def test_evidence_alone_is_not_a_visible_answer(self) -> None:
@@ -363,6 +365,10 @@ class AgentTests(unittest.TestCase):
         steps = [
             {"tool": "sql", "sql": "SELECT SUM(clicks) AS clicks, SUM(impressions) AS impressions FROM observations"},
             finish("r1"), metrics, finish("r1"),
+            {**metrics, "group": "page", "limit": 1},
+            {"tool": "finish", "blocks": [
+                {"type": "markdown", "content": "https://example.com/guide, 12 clics de búsqueda."},
+                {"type": "evidence", "ref": "r1"}]},
             metrics, {"tool": "chart", "source": "r1", "kind": "bar", "x": "key",
                       "y": ["clicks"], "title": "Clicks"}, finish("r2"),
             {"tool": "route", "start_url": "https://example.com/",

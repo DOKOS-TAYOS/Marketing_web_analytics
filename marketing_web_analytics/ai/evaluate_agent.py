@@ -19,6 +19,7 @@ from ..server.settings import Dataset, load_settings
 CASES = (
     ("totals", "Para el día seleccionado, muestra una tabla con el total de clics e impresiones."),
     ("ranking", "Show the top queries by clicks, including their click counts in a table."),
+    ("text_winner", "¿Cuál es la página más visitada? Responde brevemente en texto, sin tabla ni gráfica."),
     ("chart", "Haz una gráfica de barras de clics por consulta para el día seleccionado."),
     ("route", "Muestra la ruta dirigida más corta desde https://example.com/ hasta https://example.com/guide."),
     ("calculation", "Calcula sqrt(16)+2**3/4 y muestra el resultado de la herramienta."),
@@ -38,6 +39,16 @@ def _matches(identifier: str, result: dict) -> bool:
     if result["termination"] != "completed":
         return False
     tables = [v for v in values if v.get("kind") == "table"]
+    if identifier == "text_winner":
+        if values:
+            return False
+        prose = " ".join(b["content"] for b in result["blocks"] if b["type"] == "markdown")
+        evidence = [b["value"] for b in result["blocks"] if b["type"] == "evidence"]
+        return ("https://example.com/guide" in prose and "12" in prose
+                and any(v.get("kind") == "table" and v.get("group") == "page"
+                        and v["columns"][:2] == ["key", "clicks"] and v["rows"]
+                        and v["rows"][0][:2] == ["https://example.com/guide", 12]
+                        for v in evidence))
     if identifier == "totals":
         for table in tables:
             cols = table["columns"]
@@ -106,7 +117,7 @@ def evaluate(engine: InferenceEngine) -> dict:
             cases.append(row)
             if hashlib.sha256(dataset.database.read_bytes()).digest() != before:
                 break
-    return {"suite": "advanced-synthetic-v1", "model": engine.model, "revision": engine.revision,
+    return {"suite": "advanced-synthetic-v2", "model": engine.model, "revision": engine.revision,
             "prompt_revision": PROMPT_REVISION, "cases": cases,
             "passed": sum(row["passed"] for row in cases), "total": len(CASES),
             "warning": "Strict structured-output acceptance; not a general semantic quality benchmark."}
