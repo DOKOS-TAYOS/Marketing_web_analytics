@@ -58,7 +58,7 @@ function hgProject(snapshot,tree,expanded,includes,excludes,allowedIds=null,limi
     for(const c of n.children)admit(c);
     return;
    }
-   owner={key:n.key,node:n,pages:counts.get(n.key),internal:0,incoming:0,outgoing:0};
+   owner={key:n.key,index:frontier.length,node:n,pages:counts.get(n.key),internal:0,incoming:0,outgoing:0};
    groups.set(n.key,owner);frontier.push(owner);
   }
   if(n.page)assignment.set(n.page.id,owner);
@@ -79,18 +79,25 @@ function hgProject(snapshot,tree,expanded,includes,excludes,allowedIds=null,limi
   total++;occurrences+=e.count;
   if(a===b){a.internal++;continue;}
   a.outgoing++;b.incoming++;
-  const key=JSON.stringify([a.key,b.key]);let edge=pairs.get(key);
-  if(!edge){edge={source:a.key,target:b.key,count:0,occurrences:0};pairs.set(key,edge);}
+  // Numeric pair keys are collision-free within the admitted frontier
+  // (bounded by 20,000 in the viewer), avoiding repeated long URL strings.
+  const key=a.index*frontier.length+b.index;let edge=pairs.get(key);
+  if(!edge){edge={source:a.key,target:b.key,count:0,occurrences:0,order:key};pairs.set(key,edge);}
   edge.count++;edge.occurrences+=e.count;
  }
- const edges=[...pairs.values()].sort((a,b)=>b.count-a.count||a.source.localeCompare(b.source)||a.target.localeCompare(b.target));
+ const edges=[...pairs.values()].sort((a,b)=>b.count-a.count||a.order-b.order);
  return {frontier,counts,groups,assignment,edges,pages:assignment.size,total,occurrences,internal:frontier.reduce((sum,g)=>sum+g.internal,0)};
 }
 function hgLayout(tree,projection,expanded,offsets=new Map()){
  // Aggregate the undirected placement affinity at the lowest common
  // ancestor of the two visible endpoints. This changes placement only;
  // the actual graph edges remain directed and exactly counted.
- const ancestors=new Map(),affinity=new Map();
+ const ancestors=new Map(),affinity=new Map(),localParents=new Set();
+ for(const n of tree.index.values()){
+  if(!projection.counts.get(n.key)||projection.groups.has(n.key)||n.page)continue;
+  const count=n.children.reduce((sum,c)=>sum+Number(!!projection.counts.get(c.key)),0);
+  if(count>1&&count<=24)localParents.add(n.key);
+ }
  for(const group of projection.frontier){
   const chain=[];for(let n=group.node;n;n=n.parent)chain.push(n.key);
   ancestors.set(group.key,chain.reverse());
@@ -99,7 +106,7 @@ function hgLayout(tree,projection,expanded,offsets=new Map()){
  for(const edge of projection.edges){
   const a=ancestors.get(edge.source),b=ancestors.get(edge.target);
   let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;
-  if(i>=a.length||i>=b.length)continue;
+  if(i>=a.length||i>=b.length||!localParents.has(a[i-1]))continue;
   const key=pair(a[i],b[i]);affinity.set(key,(affinity.get(key)||0)+edge.count);
  }
  // Pack bounded sibling circles in deterministic radial islands. A branch
@@ -361,7 +368,14 @@ function hgSelection(tree,projection,incident,key){
  });selectTool.setAttribute("aria-pressed","false");
  controls.append(searchWrap,toolbarGroup(selectTool,iconButton("hide","Ocultar zona",hideTarget),hiddenMenu),
   toolbarGroup(iconButton("world","Toda la web",()=>{if(tree)change(()=>{excludes.clear();expanded=baseExpanded();});}),
-   iconButton("level","Desplegar nivel",()=>{if(projection)expandSelection(selection.size?selection:new Set(projection.frontier.map(g=>g.key)));}),
+   iconButton("level","Desplegar nivel",()=>{if(projection){
+    const keys=new Set();
+    for(const key of selection.size?selection:projection.frontier.map(g=>g.key)){
+     if(haloViews.has(key)){for(const g of projection.frontier){for(let p=g.node.parent;p;p=p.parent)if(p.key===key){keys.add(g.key);break;}}}
+     else keys.add(key);
+    }
+    expandSelection(keys);
+   }}),
    iconButton("expand","Desplegar todo",()=>{if(tree)expandSelection(new Set([tree.root.key]),true);}),
    iconButton("collapse","Contraer todo",()=>{if(tree)change(()=>{expanded=baseExpanded();});})),
   toolbarGroup(iconButton("focus","Quitar foco",()=>{if(projection)showDetail(null);}),
@@ -570,7 +584,7 @@ function hgSelection(tree,projection,incident,key){
   for(const el of focusedEdges)el.classList.remove("hg-focused-source");
   focusedEdges=[];batchFocus=[];
   if(selection.size&&drawEdge){
-   if(dense){batchFocus=links.slice(0,edgeLimit);scheduleBatches();}
+   if(dense){batchFocus=links.length>edgeLimit?links.slice().sort((a,b)=>b.count-a.count||a.order-b.order).slice(0,edgeLimit):links;scheduleBatches();}
    else for(const edge of links){
     const original=edgeViews.get(edge);
     if(original){original.classList.add("hg-focused-source");focusedEdges.push(original);}

@@ -262,6 +262,16 @@ try{
  await evaluate("hgBlog().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2}));document.querySelector('.hg-page').dispatchEvent(new MouseEvent('click',{bubbles:true}))");
  await check("!$('selected').hidden&&!$('inspector').hidden&&document.querySelector('.hg-detail summary').textContent==='Enlaces en el mapa'","page inspector");
  await evaluate("document.querySelector('.hg-page').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2}))");
+ // Exercise a real rectangular drag on the canvas background.
+ await evaluate("document.querySelector('.hg-viewport').scrollIntoView({block:'center'});Array.from($('hg-toolbar').querySelectorAll('button')).find(b=>b.title.startsWith('Selección rectangular')).click()");
+ const rect=await evaluate("(()=>{const r=document.querySelector('.hg-viewport').getBoundingClientRect();return {x:r.left+5,y:r.top+5,x2:r.right-8,y2:r.bottom-8};})()");
+ await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:rect.x,y:rect.y});
+ await send("Input.dispatchMouseEvent",{type:"mousePressed",x:rect.x,y:rect.y,button:"left",buttons:1,clickCount:1});
+ await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:rect.x2,y:rect.y2,button:"left",buttons:1});
+ await check("!!document.querySelector('.hg-marquee')","marquee displayed while dragging");
+ await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:rect.x2,y:rect.y2,button:"left",buttons:0,clickCount:1});
+ await check("document.querySelectorAll('.hg-node.hg-selected').length===4&&!document.querySelector('.hg-marquee')","rectangle selects all visible nodes");
+ await evaluate("Array.from($('hg-toolbar').querySelectorAll('button')).find(b=>b.title.startsWith('Selección rectangular')).click();Array.from($('hg-toolbar').querySelectorAll('button')).find(b=>b.title==='Quitar foco').click()");
  // Use real CDP pointer gestures, not only synthetic click events.
  async function dragMap(selector,dx,dy){
   const point=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:"center",inline:"center"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
