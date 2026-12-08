@@ -417,8 +417,9 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
             raw = read_config(args.config)
             if "sites" in raw or args.command in ("init", "collect", "plan", "acquire-all", "serve"):
                 from .workspace_runner import run_workspace
-                return run_workspace(load_workspace(args.config, raw), args, main, run_crawl,
-                                     _operational_config)
+                return run_workspace(load_workspace(args.config, raw), args,
+                                     lambda arguments: main(arguments, _collection_worker=_collection_worker),
+                                     run_crawl, _operational_config)
             if getattr(args, "site", None) or getattr(args, "all", False) or getattr(args, "full", False) or getattr(args, "recover", False):
                 raise ValueError("Site selection requires a workspace config")
         config = load_config(args.config)

@@ -145,6 +145,16 @@ en tu cuenta; no asumas acceso a túneles privados Enterprise. Los
 invitados no necesitan instalar la aplicación ni recibir sus secretos.
 No les otorgues permisos de edición del Site.
 
+## Adquisición opcional
+
+El frontend original incluye Collect y Crawl cuando se activa
+[adquisición web](acquisition-ui.md) en el workspace. El gateway admite
+POST /api/v1/acquisition solo con --allow-actions y --allow-acquisition.
+El Site debe restringir ese POST a operadores explícitamente autorizados,
+con X-MWA-Request: acquisition, X-MWA-Site-Actor y protección CSRF.
+El consentimiento Google, si se requiere, ocurre en el ordenador servidor.
+No se guardan tokens ni se transfieren credenciales de Google al Site.
+
 ## Contrato de rutas
 
 Requieren token **todas** las rutas, incluida /health. La API y sus
@@ -160,6 +170,8 @@ explícita de acceso remoto:
 | GET | /api/v1/sites/{site_id}/{graph,reconciliation,dates,viewer-data,viewer-records,metrics} |
 | GET | /api/v1/ai/providers, /api/v1/ai/usage, /api/v1/analysis/config |
 | GET | /api/v1/jobs, /api/v1/jobs/{id} |
+| GET | /api/v1/acquisition |
+| POST | /api/v1/acquisition (X-MWA-Request: acquisition; requires --allow-acquisition) |
 | POST | /api/v1/chat (X-MWA-Request: chat) |
 | POST | /api/v1/jobs, /api/v1/jobs/{id}/cancel, /api/v1/analysis/review (X-MWA-Request: analysis) |
 

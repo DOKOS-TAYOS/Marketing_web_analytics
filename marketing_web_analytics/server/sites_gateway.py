@@ -18,7 +18,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-Operation = Literal["read", "chat", "analysis"]
+Operation = Literal["read", "chat", "analysis", "acquisition"]
 MAX_BODY = 32 * 1024
 MAX_QUERY = 64 * 1024
 MAX_RESPONSE = 64 * 1024 * 1024
@@ -28,7 +28,7 @@ _READ = frozenset({
     "/", "/health", "/ready", "/assets/portable.css", "/assets/server.css",
     "/assets/viewer.js", "/api/v1/status", "/api/v1/diagnostics",
     "/api/v1/diagnostics/events", "/api/v1/sites", "/api/v1/ai/providers",
-    "/api/v1/ai/usage", "/api/v1/analysis/config", "/api/v1/jobs",
+    "/api/v1/ai/usage", "/api/v1/analysis/config", "/api/v1/jobs", "/api/v1/acquisition",
 })
 _DATASET = re.compile(
     r"/api/v1/sites/[a-z0-9_-]{1,64}/"
@@ -44,6 +44,8 @@ def route_operation(method: str, path: str) -> Operation | None:
         if path in _READ or _DATASET.fullmatch(path) or _JOB.fullmatch(path):
             return "read"
     if method == "POST":
+        if path == "/api/v1/acquisition":
+            return "acquisition"
         if path == "/api/v1/chat":
             return "chat"
         if path in {"/api/v1/jobs", "/api/v1/analysis/review"} or (
@@ -60,6 +62,7 @@ class GatewayConfig:
     token: str = field(repr=False)
     allow_actions: bool = False
     timeout: int = 300
+    allow_acquisition: bool = False
 
     def __post_init__(self) -> None:
         if not 1 <= self.backend_port <= 65535 or not 1 <= self.timeout <= 600:
@@ -192,6 +195,8 @@ def create_gateway(config: GatewayConfig) -> FastAPI:
         actor = None
         body = bytearray()
         if operation != "read":
+            if operation == "acquisition" and not config.allow_acquisition:
+                return _error(403, "Remote acquisition disabled")
             if not config.allow_actions:
                 return _error(403, "Remote actions disabled")
             actors = request.headers.getlist("x-mwa-site-actor")
@@ -227,6 +232,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--username", default="operator")
     parser.add_argument("--allow-actions", action="store_true",
                         help="Enable chat and analysis mutations on an authorized synthetic pilot")
+    parser.add_argument("--allow-acquisition", action="store_true",
+                        help="Also enable remote acquisition for authorized operators")
     parser.add_argument("--timeout", type=int, default=300,
                         help="Loopback socket timeout in seconds (1-600)")
     args = parser.parse_args(argv)
@@ -236,7 +243,7 @@ def main(argv: list[str] | None = None) -> None:
         config = GatewayConfig(args.backend_port, args.username,
                                os.environ.get("MWA_OPERATOR_PASSWORD", ""),
                                os.environ.get("MWA_SITE_API_TOKEN", ""),
-                               args.allow_actions, args.timeout)
+                               args.allow_actions, args.timeout, args.allow_acquisition)
     except ValueError as exc:
         parser.error(str(exc))
     uvicorn.run(create_gateway(config), host="127.0.0.1", port=args.port,

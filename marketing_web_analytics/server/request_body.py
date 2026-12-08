@@ -5,7 +5,7 @@ from typing import Literal, TypeVar
 from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
-Operation = Literal["chat", "analysis"]
+Operation = Literal["chat", "analysis", "acquisition"]
 Model = TypeVar("Model", bound=BaseModel)
 
 

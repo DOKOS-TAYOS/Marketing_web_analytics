@@ -8,7 +8,7 @@ Local-first website structure and organic search analytics for authorized websit
 | --- | --- |
 | View existing JSON / SQLite without installation | [Portable HTML viewer](docs/portable-viewer.md) |
 | Install and collect authorized website and Google data | [Guía de usuario](docs/guia-usuario.md) |
-| Configure recurring multi-site collection | [Workspace](docs/workspace.md) |
+| Configure recurring multi-site collection | [Workspace](docs/workspace.md) · [Collect/Crawl buttons](docs/acquisition-ui.md) |
 | Deploy the authenticated web application (native or Docker) | [Operator quick start](docs/puesta-en-marcha.md) · [Installation](docs/instalacion-servidor.md) |
 | Configure local or OpenAI inference | [AI setup](docs/configuracion-ia.md) · [Chatbot manual](docs/manual-chatbot.md) |
 | Try a private remote ChatGPT Site (optional, synthetic only) | [Sites integration](docs/SITES.md) · [Work/Sites prompt](docs/SITES_PROMPT.md) |
