@@ -17,6 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .acquisition_api import AcquisitionManager, acquisition_router
 from .data import aggregate, graph_data, reconciliation_data, viewer_data, viewer_dates, viewer_records
 from .web_ui import web_router
 from .settings import Dataset, Settings, load_settings
@@ -41,6 +42,8 @@ def create_app(settings: Settings) -> FastAPI:
         try:
             yield
         finally:
+            if acquisition is not None:
+                await run_in_threadpool(acquisition.close)
             if runner is not None:
                 await run_in_threadpool(runner.close)
             for engine in engines.values():
@@ -53,6 +56,8 @@ def create_app(settings: Settings) -> FastAPI:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.hosts))
     basic = HTTPBasic()
     catalog = {dataset.id: dataset for dataset in settings.datasets}
+    acquisition = (AcquisitionManager(settings.acquisition_workspace, tuple(catalog))
+                   if settings.acquisition_workspace is not None else None)
 
     def authenticate(credentials: Annotated[HTTPBasicCredentials, Depends(basic)]) -> None:
         username_ok = hmac.compare_digest(credentials.username.encode(), settings.username.encode())
@@ -196,6 +201,7 @@ def create_app(settings: Settings) -> FastAPI:
         return viewer_records(dataset(site_id), start, end)
 
     app.include_router(web_router(authenticate))
+    app.include_router(acquisition_router(acquisition, authenticate))
 
     gate = BoundedSemaphore(1)
     engines = {}

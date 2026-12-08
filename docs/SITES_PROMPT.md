@@ -59,6 +59,19 @@ data, chat history or API results in the Site's database. Use no-store
 responses; isolate browser sessions, verify the existing chat history
 behavior on sign-out/account switch and avoid sharing a browser profile.
 
+For the existing Site, update the explicit route/method allowlist with GET
+/api/v1/acquisition and POST /api/v1/acquisition, following
+docs/acquisition-ui.md. For this POST only authorized acquisition operators
+may proceed (not all invited viewers); require both gateway flags and
+server-side authorization/CSRF. Set X-MWA-Request: acquisition, derive the
+actor as above, and forward the original bounded JSON (site_id, kind,
+confirm_authorized=true). Keep the original Collect/Crawl buttons and
+polling from the backend assets, not a second implementation. Preserve
+HTTP 202/403/409 and show that Google authorization may be needed on the
+host computer. Never collect corporate data as a test or automate a Google
+login. If operator authorization is not enforceable, deny POST. Test with
+synthetic fixtures and do not claim unattended Google collection.
+
 First verify the connection in private preview using synthetic data:
 GET /health and /ready, incorrect/missing token, unauthorized visitor
 denial and actual page/asset bytes. Test the original interface on desktop

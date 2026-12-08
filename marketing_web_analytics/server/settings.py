@@ -3,11 +3,12 @@
 import os
 import re
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ..ai.config import AIConfig, load_ai_config
 from ..gsc import validate_property
+from ..workspace import Workspace
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class Settings:
     taxonomy: Path | None = None
     analysis_state: Path | None = None
     telemetry_state: Path | None = None
+    acquisition_workspace: Workspace | None = field(default=None, repr=False)
 
 
 def _path(root: Path, value: object) -> Path:
@@ -51,7 +53,10 @@ def load_settings(path: Path) -> Settings:
         from ..workspace import load_secrets, load_workspace
         workspace = load_workspace(path, config)
         with load_secrets(workspace.env_file):
-            return _load_settings(path, workspace.server_config())
+            settings = _load_settings(path, workspace.server_config())
+            if workspace.raw.get("acquisition", {}).get("enabled", False):
+                return replace(settings, acquisition_workspace=workspace)
+            return settings
     return _load_settings(path, config)
 
 

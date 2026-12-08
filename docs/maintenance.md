@@ -21,6 +21,7 @@ There is no public hosted service, public release, GUI installer or unattended O
 | crawlseo.py, integrations/crawlseo/ | Optional offline interoperability (not required by native path) |
 | server/ | Authenticated API, catalog, read-only analytics, web resources, process metrics and diagnostics |
 | server/sites_gateway.py, docs/SITES.md, docs/SITES_PROMPT.md | Optional synthetic remote Site gateway, connection contract and reusable Site update prompt |
+| server/acquisition_api.py, acquisition_lock.py, _acquisition_worker.py | Opt-in workspace acquisition supervisor, shared lock and worker; see [acquisition UI](acquisition-ui.md) |
 | telemetry.py | Bounded local structured events, correlation, retained-window usage summaries |
 | ai/ | Explicit provider adapters, structured plans, privacy, cache, budget ledger and evaluation |
 | intelligence/ | Taxonomy, trends, TF-IDF, semantic labels, manual review, content and durable jobs |

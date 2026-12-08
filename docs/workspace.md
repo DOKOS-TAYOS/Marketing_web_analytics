@@ -60,6 +60,10 @@ directorios de datos y estado sin contactar con Google o OpenAI.
 
 ## Operaciones
 
+El [panel de adquisición web](acquisition-ui.md) permite lanzar Collect y
+Crawl con la misma configuración cuando se activa [acquisition].enabled.
+El OAuth de Google continúa siendo local e interactivo.
+
 Con el entorno virtual activado, los comandos son:
 
 ~~~sh

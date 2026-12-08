@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from threading import Event
 from uuid import uuid4
 
+from .acquisition_lock import acquisition_lock
 from .collected_urls import search_console_urls
 from .config import Config
 from .recovery import RecoveryError
@@ -24,6 +25,17 @@ def _stamp() -> str:
 def run_workspace(workspace: Workspace, args: argparse.Namespace,
                   cli: Callable[[list[str]], int], crawl: Callable[..., int],
                   operational_config: Callable[[Config], Config]) -> int:
+    if args.command in ("crawl", "collect", "acquire-all"):
+        if not args.confirm_authorized:
+            raise ValueError("Explicit site/property authorization required")
+        with acquisition_lock(workspace.root):
+            return _run_workspace(workspace, args, cli, crawl, operational_config)
+    return _run_workspace(workspace, args, cli, crawl, operational_config)
+
+
+def _run_workspace(workspace: Workspace, args: argparse.Namespace,
+                   cli: Callable[[list[str]], int], crawl: Callable[..., int],
+                   operational_config: Callable[[Config], Config]) -> int:
     if args.command == "init":
         workspace.initialize()
         _LOG.info("Workspace directories ready; no network access")

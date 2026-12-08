@@ -192,3 +192,67 @@ $("diagnostics-refresh").addEventListener("click",refreshDiagnostics);
 $("diagnostics-export").addEventListener("click",()=>{
  if(diagnosticSnapshot)download("diagnostics-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify(diagnosticSnapshot,null,2),"application/json");
 });
+
+
+// Acquisition controls are server-only. The portable viewer is unchanged.
+let acquisitionSnapshot=null, acquisitionPending=false, acquisitionReading=false;
+const acquisitionLabels={running:"En ejecución",completed:"Completado",partial:"Incompleto",
+ failed:"Error",cancelled:"Cancelado"};
+function renderAcquisition(){
+ const snapshot=acquisitionSnapshot, capability=snapshot?.sites?.[serverCurrent?.id];
+ const job=snapshot?.job, busy=job?.state==="running";
+ for(const kind of ["collect","crawl"]){
+  const button=$("acquisition-"+kind);
+  button.hidden=!snapshot?.enabled;
+  button.disabled=acquisitionPending||acquisitionReading||serverBusy||busy||!capability?.[kind];
+  button.title=kind==="collect"?"Actualizar Search Console; Google puede pedir autorización en el ordenador servidor":"Actualizar el grafo mediante el rastreo autorizado";
+ }
+ const label=$("acquisition-status");
+ label.hidden=!snapshot?.enabled;
+ if(!snapshot?.enabled)return;
+ const name=job?serverCatalog.find(site=>site.id===job.site_id)?.label||job.site_id:"";
+ label.textContent=job?job.kind+" · "+name+" · "+(acquisitionLabels[job.state]||job.state)+
+  (job.state==="running"&&job.kind==="collect"?" (autoriza Google en el ordenador servidor si lo solicita)":
+   job.state==="completed"||job.state==="partial"?" · Pulsa Recargar para ver los datos.":""):
+  "Adquisición disponible";
+}
+async function refreshAcquisition(){
+ if(acquisitionReading||acquisitionPending)return;
+ acquisitionReading=true;
+ try{
+  acquisitionSnapshot=await serverJSON("/api/v1/acquisition");
+ }catch{
+  // Fail closed on connectivity errors; never show an old running state as live.
+  if(acquisitionSnapshot?.enabled){
+   acquisitionSnapshot={enabled:true,sites:{},job:null};
+   $("acquisition-status").textContent="Estado de adquisición no disponible";
+   for(const kind of ["collect","crawl"])$("acquisition-"+kind).disabled=true;
+  }
+  return;
+ }finally{acquisitionReading=false;}
+ renderAcquisition();
+}
+async function startAcquisition(kind){
+ const selected=serverCurrent;
+ if(!selected||acquisitionPending||acquisitionReading||serverBusy||
+    acquisitionSnapshot?.job?.state==="running"||!acquisitionSnapshot?.sites?.[selected.id]?.[kind])return;
+ const explanation=kind==="collect"?"Puede requerir autorizar Google en el ordenador servidor.":"Se respetará el alcance, robots.txt y límites del workspace.";
+ if(!window.confirm("¿Confirmas que tienes autorización para ejecutar "+kind+" sobre "+selected.label+"? "+explanation))return;
+ acquisitionPending=true;renderAcquisition();
+ try{
+  const job=await serverJSON("/api/v1/acquisition",{method:"POST",
+   headers:{"Content-Type":"application/json","X-MWA-Request":"acquisition"},
+   body:JSON.stringify({site_id:selected.id,kind,confirm_authorized:true})});
+  acquisitionSnapshot={...acquisitionSnapshot,job};
+  renderAcquisition();
+ }catch(e){
+  $("acquisition-status").textContent=serverError(e)+" · Comprueba el estado antes de repetir.";
+  acquisitionSnapshot={...acquisitionSnapshot,sites:{}};
+ }finally{acquisitionPending=false;}
+ await refreshAcquisition();
+}
+for(const kind of ["collect","crawl"])$("acquisition-"+kind).addEventListener("click",()=>startAcquisition(kind));
+$("server-site").addEventListener("change",()=>{renderAcquisition();void refreshAcquisition();});
+void refreshAcquisition();
+window.setInterval(()=>{if(!document.hidden){renderAcquisition();void refreshAcquisition();}},5000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)void refreshAcquisition();});

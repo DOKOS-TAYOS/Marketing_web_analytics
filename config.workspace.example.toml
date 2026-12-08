@@ -8,6 +8,10 @@ port = 8000
 [secrets]
 env_file = ".env"
 
+[acquisition]
+# Opt in only on the interactive operator host after authorizing acquisition.
+enabled = false
+
 [search_console]
 client_secrets = "../mwa-private/client_secret.json"
 history_months = 16
