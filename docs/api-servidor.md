@@ -3,6 +3,8 @@
 API interna, versión de ruta v1. No es una API pública multiusuario.
 Todas las rutas salvo GET /health exigen autenticación HTTP Basic de
 operador. Usa loopback o túnel SSH; no envíes credenciales en URLs.
+Para la prueba remota opcional, usa el [gateway separado para Sites](SITES.md);
+esta autenticación Basic permanece exclusivamente en loopback.
 No hay CORS. Los POST requieren el encabezado X-MWA-Request indicado,
 Content-Type: application/json para cuerpos JSON y origen coincidente
 si el navegador lo envía. Los identificadores y fechas se validan en
