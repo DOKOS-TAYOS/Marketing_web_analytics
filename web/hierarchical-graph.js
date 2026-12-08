@@ -1,6 +1,6 @@
 /* Progressive quotient graph of the complete validated URL snapshot.
  * This is a separate served view: no mutation of the page graph or route mode. */
-const HG_CHILDREN=16,HG_VISIBLE=160,HG_EDGES=650;
+const HG_VISIBLE=6000,HG_EDGES=2500;
 function hgTree(snapshot){
  const index=new Map(),root={key:"root",label:"Web",path:"",children:[],parent:null,pages:0,page:null};
  index.set(root.key,root);
@@ -15,6 +15,12 @@ function hgTree(snapshot){
    const path=parts.slice(0,i+1),key="path:"+JSON.stringify(path);
    parent=index.get(key)||make(key,parts[i],path.join("/"),parent);
   }
+  // Root URL and its query variants have a real common pathname, not
+  // an invented alphabetical collection of unrelated routes.
+  if(parts.length===1){
+   const key="home:"+parts[0];
+   parent=index.get(key)||make(key,"Inicio",parts[0]+"/",parent);
+  }
   make("page:"+page.id,page.title||page.url,page.url,parent,page);
  }
  // Collapse trivial URL branches into their one exact page. Keep exact page
@@ -28,35 +34,17 @@ function hgTree(snapshot){
   n.pages=n.page?1:n.children.reduce((sum,c)=>sum+c.pages,0);
  }
  root.pages=root.children.reduce((sum,c)=>sum+c.pages,0);
- // Every child is reachable even when a route has thousands of direct
- // children. Batches are explicitly marked as display groups, not URL paths.
- function batches(parent,children){
-  if(children.length<=HG_CHILDREN){for(const c of children)c.parent=parent;return children;}
-  const ranked=children.slice().sort((a,b)=>b.pages-a.pages||a.path.localeCompare(b.path));
-  const leading=ranked.slice(0,8),tail=ranked.slice(8).sort((a,b)=>a.path.localeCompare(b.path));
-  const size=Math.ceil(tail.length/8),out=leading.slice();
-  for(let i=0;i<tail.length;i+=size){
-   const items=tail.slice(i,i+size),key="batch:"+parent.key+":"+i;
-   const node={key,label:"Más zonas "+(i+1)+"–"+(i+items.length),path:parent.path,
-    parent,page:null,children:[],pages:items.reduce((sum,c)=>sum+c.pages,0),batch:true};
-   index.set(key,node);node.children=batches(node,items);out.push(node);
-  }
-  for(const c of out)c.parent=parent;
-  return out;
- }
- for(const n of raw){
-  if(!index.has(n.key)||n.page)continue;
-  n.children=batches(n,n.children.slice().sort((a,b)=>b.pages-a.pages||a.path.localeCompare(b.path)));
- }
+ // Preserve every actual child; never batch unrelated URL branches.
+ for(const n of index.values())n.children.sort((a,b)=>b.pages-a.pages||a.path.localeCompare(b.path));
  return {root,index};
 }
-function hgProject(snapshot,tree,expanded,includes,excludes){
+function hgProject(snapshot,tree,expanded,includes,excludes,allowedIds=null,limit=HG_VISIBLE){
  const counts=new Map(),order=[],stack=[[tree.root,includes.size===0,false]];
  while(stack.length){
   const [n,allowed,blocked]=stack.pop();
   const off=blocked||excludes.has(n.key),on=allowed||includes.has(n.key);
   order.push(n);
-  if(n.page)counts.set(n.key,on&&!off?1:0);
+  if(n.page)counts.set(n.key,on&&!off&&(!allowedIds||allowedIds.has(n.page.id))?1:0);
   else for(const child of n.children)stack.push([child,on,off]);
  }
  for(let i=order.length-1;i>=0;i--){
@@ -83,7 +71,7 @@ function hgProject(snapshot,tree,expanded,includes,excludes){
   }
  }
  admit(tree.root);
- if(frontier.length>HG_VISIBLE)return {overflow:true,frontier,counts};
+ if(frontier.length>limit)return {overflow:true,frontier,counts};
  const pairs=new Map();let total=0,occurrences=0;
  for(const e of snapshot.edges){
   const a=assignment.get(e.source),b=assignment.get(e.target);
@@ -96,7 +84,7 @@ function hgProject(snapshot,tree,expanded,includes,excludes){
   edge.count++;edge.occurrences+=e.count;
  }
  const edges=[...pairs.values()].sort((a,b)=>b.count-a.count||a.source.localeCompare(b.source)||a.target.localeCompare(b.target));
- return {frontier,counts,groups,edges,pages:assignment.size,total,occurrences,internal:frontier.reduce((sum,g)=>sum+g.internal,0)};
+ return {frontier,counts,groups,assignment,edges,pages:assignment.size,total,occurrences,internal:frontier.reduce((sum,g)=>sum+g.internal,0)};
 }
 function hgLayout(tree,projection,expanded){
  // Aggregate the undirected placement affinity at the lowest common
@@ -117,6 +105,23 @@ function hgLayout(tree,projection,expanded){
  // Pack bounded sibling circles in deterministic radial islands. A branch
  // expands in its own enclosing circle, rather than a global force solve.
  function pack(items){
+  // Wide siblings use bounded-cost concentric rings. Radius decreases
+  // monotonically across rings; chord spacing guarantees no overlap.
+  if(items.length>24){
+   const ordered=items.slice().sort((a,b)=>b.r-a.r||b.node.pages-a.node.pages||a.node.key.localeCompare(b.node.key));
+   const first=ordered[0],placed=[{...first,x:0,y:0}];let outer=first.r,i=1,ring=0;
+   while(i<ordered.length){
+    const r=ordered[i].r,step=2*r+24,d=outer+r+24;
+    const capacity=Math.max(1,Math.floor(Math.PI/Math.asin(Math.min(1,step/(2*d)))));
+    const count=Math.min(capacity,ordered.length-i);
+    for(let j=0;j<count;j++){
+     const a=2*Math.PI*j/count+ring*.618;
+     placed.push({...ordered[i+j],x:d*Math.cos(a),y:d*Math.sin(a)});
+    }
+    i+=count;outer=d+r;ring++;
+   }
+   return placed;
+  }
   const placed=[];
   for(const item of items){
    let x=0,y=0;
@@ -144,7 +149,7 @@ function hgLayout(tree,projection,expanded){
  }
  function subtree(n){
   if(!projection.counts.get(n.key))return null;
-  if(projection.groups.has(n.key))return {node:n,r:82,children:[]};
+  if(projection.groups.has(n.key))return {node:n,r:n.page?62:86,children:[]};
   const children=pack(n.children.map(subtree).filter(Boolean));
   return {node:n,children,r:Math.max(100,...children.map(c=>Math.hypot(c.x,c.y)+c.r))+38};
  }
@@ -152,21 +157,20 @@ function hgLayout(tree,projection,expanded){
  if(!layout)return {points,halos,bounds:[-200,-120,400,240]};
  function walk(item,x,y){
   const n=item.node;
-  if(projection.groups.has(n.key)){points.set(n.key,{x,y,r:28+Math.min(14,Math.log2(projection.groups.get(n.key).pages+1)*2)});return;}
+  if(projection.groups.has(n.key)){points.set(n.key,{x,y,r:n.page?16:25+Math.min(24,Math.log2(projection.groups.get(n.key).pages+1)*2.5)});return;}
   if(n!==tree.root&&!(n.parent===tree.root&&tree.root.children.length===1))halos.push({node:n,x,y,r:item.r});
   for(const c of item.children)walk(c,x+c.x,y+c.y);
  }
  walk(layout,0,0);
- const box=[...halos,...points.values()].map(p=>({...p,r:Math.max(p.r,82)}));
+ const box=[...halos,...points.values()].map(p=>({...p,r:Math.max(p.r,86)}));
  const minX=Math.min(...box.map(p=>p.x-p.r))-32,maxX=Math.max(...box.map(p=>p.x+p.r))+32;
  const minY=Math.min(...box.map(p=>p.y-p.r))-32,maxY=Math.max(...box.map(p=>p.y+p.r))+32;
  return {points,halos,bounds:[minX,minY,Math.max(240,maxX-minX),Math.max(200,maxY-minY)]};
 }
 (function(){
- const mode="hierarchical-map",panel=text("section",null,"panel analysis-panel hg-panel");
- panel.id="analysis-"+mode;panel.hidden=true;
- const nav=text("button","Grafo jerárquico");nav.type="button";nav.dataset.view=mode;nav.setAttribute("aria-pressed","false");
- document.querySelector('[data-view="explore"]').after(nav);$("analysis").prepend(panel);
+ const panel=text("section",null,"hg-panel");
+ panel.id="analysis-hierarchical-map";panel.hidden=true;
+ document.querySelector(".graph").append(panel);
  const button=(label,fn)=>{const b=text("button",label);b.type="button";b.addEventListener("click",fn);return b;};
  const heading=text("div",null,"analysis-heading"),intro=text("div");
  intro.append(text("h2","Grafo jerárquico de enlaces"),text("p","Cada nodo representa una página o una rama completa. Pulsa una rama para desplegarla; pulsa su contorno o Contraer para cerrarla.","muted"));
@@ -181,12 +185,24 @@ function hgLayout(tree,projection,expanded){
  const levelLabel=text("label","Peso mínimo");levelLabel.append(level);
  const viewport=text("div",null,"hg-viewport"),drawing=svg("svg",{role:"group","aria-label":"Grafo jerárquico interactivo",viewBox:"0 0 1000 800"});
  viewport.append(drawing);
- const detail=text("aside",null,"hg-detail"),detailTitle=text("h3","Detalle"),detailBody=text("div"),connectionList=text("div",null,"hg-connections");
+ const detail=text("details",null,"hg-detail"),detailTitle=text("summary","Detalle"),detailBody=text("div"),connectionList=text("div",null,"hg-connections");
  detail.append(detailTitle,detailBody,connectionList);
  const body=text("div",null,"hg-body");body.append(viewport,detail);
  const expandedBar=text("div",null,"hg-chips");
  let tree=null,source=null,expanded=new Set(),includes=new Set(),excludes=new Set(),projection=null,layout=null,zoom=1,active=null;
- let edgeViews=[],nodeViews=new Map(),moreLimit=30;
+ let edgeViews=[],nodeViews=new Map(),moreLimit=30,allowedIds=null,nodeLimit=HG_VISIBLE,edgeLimit=HG_EDGES;
+ const nodeBudget=text("select");nodeBudget.setAttribute("aria-label","Máximo de nodos visibles");
+ for(const n of [600,1500,6000,20000]){const o=text("option",fmt(n)+" nodos");o.value=String(n);nodeBudget.append(o);}nodeBudget.value=String(HG_VISIBLE);
+ const edgeBudget=text("select");edgeBudget.setAttribute("aria-label","Máximo de enlaces dibujados");
+ for(const n of [650,2500,10000,30000]){const o=text("option",fmt(n)+" enlaces");o.value=String(n);edgeBudget.append(o);}edgeBudget.value=String(HG_EDGES);
+ const nodeBudgetLabel=text("label","Nodos");nodeBudgetLabel.append(nodeBudget);
+ const edgeBudgetLabel=text("label","Aristas");edgeBudgetLabel.append(edgeBudget);
+ const hideFiles=text("input"),hideWP=text("input");hideFiles.type=hideWP.type="checkbox";
+ const filesLabel=text("label","Descargas");filesLabel.prepend(hideFiles);
+ const wpLabel=text("label","WP");wpLabel.prepend(hideWP);
+ hideFiles.addEventListener("change",()=>{$("hide-downloads").checked=hideFiles.checked;$("hide-downloads").dispatchEvent(new Event("change"));});
+ hideWP.addEventListener("change",()=>{$("hide-wp-content").checked=hideWP.checked;$("hide-wp-content").dispatchEvent(new Event("change"));});
+ const project=()=>hgProject(source,tree,expanded,includes,excludes,allowedIds,nodeLimit);
  function baseExpanded(){
   const out=new Set([tree.root.key]);
   if(tree.root.children.length===1&&!tree.root.children[0].page)out.add(tree.root.children[0].key);
@@ -198,10 +214,10 @@ function hgLayout(tree,projection,expanded){
  function change(mutator){
   const previous=[new Set(expanded),new Set(includes),new Set(excludes)];
   mutator();
-  const next=hgProject(source,tree,expanded,includes,excludes);
+  const next=project();
   if(next.overflow){
    [expanded,includes,excludes]=previous;
-   notice.textContent="Este despliegue supera "+HG_VISIBLE+" nodos visibles. Contrae otra rama o acota el filtro.";
+   notice.textContent="Este despliegue supera "+fmt(nodeLimit)+" nodos visibles. Aumenta el máximo, contrae otra rama o acota el filtro.";
    return;
   }
   projection=next;active=null;render();
@@ -234,13 +250,20 @@ function hgLayout(tree,projection,expanded){
  controls.append(search,scopeSelect,scopeButton("Mostrar solo","only"),scopeButton("Añadir zona","add"),scopeButton("Ocultar zona","hide"),
   button("Toda la web",()=>change(()=>{includes.clear();excludes.clear();expanded=baseExpanded();})),
   button("Contraer todo",()=>change(()=>{expanded=baseExpanded();})),levelLabel,
+  nodeBudgetLabel,edgeBudgetLabel,filesLabel,wpLabel,
   button("Quitar foco",()=>{if(projection)showDetail(null);}),
   button("−",()=>setZoom(zoom/1.25)),button("+",()=>setZoom(zoom*1.25)),button("Ajustar",()=>setZoom(1)));
  panel.append(controls,scopeChips,expandedBar,notice,body);
+ nodeBudget.addEventListener("change",()=>{
+  if(!projection)return;const previous=nodeLimit;nodeLimit=Number(nodeBudget.value);
+  const next=project();if(next.overflow){nodeLimit=previous;nodeBudget.value=String(previous);notice.textContent="Contrae ramas antes de reducir el máximo.";return;}
+  projection=next;render();
+ });
+ edgeBudget.addEventListener("change",()=>{edgeLimit=Number(edgeBudget.value);if(projection)render();});
  function setZoom(value,anchor=null){
   const old=zoom,x=anchor?.x??viewport.clientWidth/2,y=anchor?.y??viewport.clientHeight/2;
   const left=viewport.scrollLeft,top=viewport.scrollTop;
-  zoom=Math.max(1,Math.min(8,value));drawing.style.width=(zoom*100)+"%";drawing.style.height=(zoom*100)+"%";
+  zoom=Math.max(1,Math.min(32,value));drawing.style.width=(zoom*100)+"%";drawing.style.height=(zoom*100)+"%";
   viewport.scrollLeft=zoom===1?0:(left+x)*zoom/old-x;
   viewport.scrollTop=zoom===1?0:(top+y)*zoom/old-y;
  }
@@ -298,6 +321,7 @@ function hgLayout(tree,projection,expanded){
   for(const [edge,el] of edgeViews){
    const on=key&&(edge.source===key||edge.target===key);
    el.classList.toggle("hg-active",!!on);el.classList.toggle("hg-dim",!!key&&!on);
+   if(on)el.setAttribute("marker-end","url(#hg-arrow)");else el.removeAttribute("marker-end");
   }
   const group=projection.groups.get(key),n=tree.index.get(key);
   detailTitle.textContent=n?(n.batch?n.path+" · "+n.label:(n.page?.url||n.path)):"Detalle";
@@ -308,7 +332,7 @@ function hgLayout(tree,projection,expanded){
   }
   const actions=text("div",null,"hg-actions");
   if(n.page){
-   actions.append(externalPageLink(n.page.url,"Abrir URL"),button("Inspector de página",()=>{showAnalysis("explore");setViewerMode("map");choose(n.page.id,true);}));
+   actions.append(externalPageLink(n.page.url,"Abrir URL"),button("Inspector de página",()=>choose(n.page.id,true)));
   }else if(expanded.has(key)){actions.append(button("Contraer",()=>collapse(n)));}
   else actions.append(button("Desplegar",()=>change(()=>expanded.add(key))));
   actions.append(button("Mostrar solo",()=>scope(n,"only")),button("Añadir zona",()=>scope(n,"add")),button("Ocultar",()=>scope(n,"hide")));detailBody.append(actions);
@@ -342,7 +366,7 @@ function hgLayout(tree,projection,expanded){
   marker.append(svg("path",{d:"M0 0L10 5L0 10Z",fill:"currentColor",opacity:.5}));defs.append(marker);drawing.append(defs);
   const halos=svg("g"),edges=svg("g"),nodes=svg("g");drawing.append(halos,edges,nodes);
   const eligible=projection.edges.filter(e=>e.count>=Number(level.value));
-  const shown=eligible.slice(0,HG_EDGES),maximum=Math.max(1,shown[0]?.count||1);
+  const shown=eligible.slice(0,edgeLimit),maximum=Math.max(1,shown[0]?.count||1);
   const reciprocal=new Set(shown.map(e=>JSON.stringify([e.source,e.target])));
   // Use one stable color per top-level URL branch; nested islands retain it.
   function color(n){
@@ -368,7 +392,7 @@ function hgLayout(tree,projection,expanded){
    const x1=a.x+ux*(a.r+3),y1=a.y+uy*(a.r+3),x2=b.x-ux*(b.r+6),y2=b.y-uy*(b.r+6);
    const cx=(x1+x2)/2-uy*bend,cy=(y1+y2)/2+ux*bend;
    const w=Math.log1p(e.count)/Math.log1p(maximum);
-   const el=svg("path",{d:"M"+x1+" "+y1+" Q"+cx+" "+cy+" "+x2+" "+y2,class:"hg-edge","stroke-width":.6+3*w,"stroke-opacity":.08+.55*w,"marker-end":"url(#hg-arrow)"});
+   const el=svg("path",{d:"M"+x1+" "+y1+" Q"+cx+" "+cy+" "+x2+" "+y2,class:"hg-edge","stroke-width":.65+3*w,"stroke-opacity":.12+.6*w});
    const title=svg("title");title.textContent=tree.index.get(e.source).path+" → "+tree.index.get(e.target).path+" · "+e.count+" enlaces";el.append(title);edges.append(el);edgeViews.push([e,el]);
   }
   for(const g of projection.frontier){
@@ -377,26 +401,58 @@ function hgLayout(tree,projection,expanded){
    el.style.setProperty("--hg-branch-color",color(n));
    count.textContent=n.page?"1":fmt(g.pages);el.append(top,count);
    const tag=svg("text",{y:p.r+17,"text-anchor":"middle",class:"hg-label"});
-   tag.textContent=(n.page?"": "+ ")+n.label.slice(0,23)+(n.label.length>23?"…":"");el.append(tag);
+   const label=n.page?(n.page.url===source.site?"Inicio":n.label):n.label;
+   tag.textContent=(n.page?"": "+ ")+label.slice(0,23)+(label.length>23?"…":"");el.append(tag);
    const title=svg("title");title.textContent=n.path+" · "+g.pages+" URL · "+g.internal+" enlaces dentro";el.append(title);
-   bindNode(el,n,()=>{if(n.page){showDetail(n.key);}else change(()=>expanded.add(n.key));});
+   bindNode(el,n,()=>{if(n.page){choose(n.page.id,true);detail.open=true;showDetail(n.key);}else change(()=>expanded.add(n.key));});
    nodes.append(el);nodeViews.set(n.key,el);
   }
   notice.textContent=fmt(projection.pages)+"/"+fmt(source.nodes.length)+" URL representadas · "+fmt(projection.frontier.length)+" nodos agregados · "+fmt(projection.total)+" enlaces de URL ("+fmt(projection.internal)+" dentro de los nodos) · "+fmt(shown.length)+"/"+fmt(projection.edges.length)+" conexiones entre nodos dibujadas"+(shown.length<projection.edges.length?" · Las restantes siguen en el detalle.":"");
   setZoom(zoom);showDetail(active&&tree.index.has(active)?active:null);
  }
- function refresh(){
+ function refresh(items){
   if(!graph)return;
-  if(source!==graph){
+  const ids=new Set(items.map(n=>n.id)),changed=source!==graph;
+  hideFiles.checked=hideDownloads;hideWP.checked=hideWpContent;
+  if(changed){
    source=graph;tree=hgTree(graph);includes=new Set();excludes=new Set();expanded=baseExpanded();active=null;zoom=1;search.value="";searchZones();
   }
-  projection=hgProject(source,tree,expanded,includes,excludes);render();
+  if(!changed&&projection&&allowedIds?.size===ids.size&&[...ids].every(id=>allowedIds.has(id)))return;
+  allowedIds=ids;projection=project();
+  if(projection.overflow){expanded=new Set([tree.root.key]);projection=project();}
+  if(projection.overflow){notice.textContent="Demasiados hosts; reduce el filtro.";drawing.replaceChildren();return;}
+  render();
  }
- const previousAnalysis=showAnalysis,previousRender=renderAnalysis;
- showAnalysis=function(name){
-  panel.hidden=name!==mode;previousAnalysis(name);
-  if(name===mode)nav.setAttribute("aria-pressed","true");
+ function isHierarchical(){return analystView==="explore"&&viewerMode==="map";}
+ function syncVisibility(){
+  const enabled=isHierarchical()&&!$("workspace").hidden;
+  panel.hidden=!enabled;
+  $("graph-count-help").hidden=enabled;
+  if(enabled){
+   $("graph-wrap").hidden=true;document.querySelector(".graph-tools").hidden=true;
+   document.querySelector(".graph-bottom").hidden=true;$("analysis-hierarchy").hidden=true;
+  }
+ }
+ const previousMap=renderMap,previousMode=setViewerMode,previousAnalysis=showAnalysis,previousChoose=choose;
+ renderMap=function(items=filtered()){
+  if(isHierarchical()){syncVisibility();refresh(items);return;}
+  panel.hidden=true;return previousMap(items);
  };
- renderAnalysis=function(){previousRender();if(analystView===mode)refresh();};
- nav.addEventListener("click",()=>showAnalysis(mode));
+ setViewerMode=function(mode){previousMode(mode);syncVisibility();};
+ showAnalysis=function(name){previousAnalysis(name);syncVisibility();};
+ choose=function(id,reveal){
+  const result=previousChoose(id,reveal);
+  if(isHierarchical()&&projection&&byId.has(id)){
+   const current=projection.assignment?.get(id);
+   if(current){showDetail(current.key);}
+   if(reveal&&current&&!current.node.page){
+    const leaf=[...tree.index.values()].find(n=>n.page?.id===id);
+    if(leaf){change(()=>{for(let p=leaf.parent;p;p=p.parent)expanded.add(p.key);});
+     const resolved=projection.assignment?.get(id);if(resolved)showDetail(resolved.key);}
+   }
+  }
+  return result;
+ };
+ $("viewer-map").textContent="Mapa de enlaces";
+ syncVisibility();
 })();
