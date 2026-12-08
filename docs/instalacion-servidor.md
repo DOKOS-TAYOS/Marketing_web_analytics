@@ -18,6 +18,8 @@ solo OpenAI o solo llama.cpp. El modelo y sus recursos de CPU/GPU no están
 incluidos en la imagen. Consulta [configuración de IA](configuracion-ia.md).
 
 Consulta primero la [lista de preparación y credenciales](puesta-en-marcha.md).
+Para una prueba remota opcional con ChatGPT Sites y datos sintéticos, consulta
+[el gateway separado](SITES.md). Nunca expongas directamente el servidor original.
 
 ## 2. Instalación nativa
 

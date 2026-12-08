@@ -11,6 +11,7 @@ Local-first website structure and organic search analytics for authorized websit
 | Configure recurring multi-site collection | [Workspace](docs/workspace.md) |
 | Deploy the authenticated web application (native or Docker) | [Operator quick start](docs/puesta-en-marcha.md) · [Installation](docs/instalacion-servidor.md) |
 | Configure local or OpenAI inference | [AI setup](docs/configuracion-ia.md) · [Chatbot manual](docs/manual-chatbot.md) |
+| Try a private remote ChatGPT Site (optional, synthetic only) | [Sites integration](docs/SITES.md) · [Work/Sites prompt](docs/SITES_PROMPT.md) |
 
 Python 3.11+ is required for acquisition or server mode. No CrawlSEO or server is needed for the portable viewer.
 
