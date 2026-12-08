@@ -21,6 +21,8 @@ import httpx
 from .config import LocalLaunch
 
 _LOG = logging.getLogger(__name__)
+_PORT_PROBE_TIMEOUT_SECONDS = 10.0
+_READINESS_PROBE_TIMEOUT_SECONDS = 5.0
 
 
 class LocalServerError(RuntimeError):
@@ -146,14 +148,18 @@ class ManagedLlama:
             process.kill()
             process.wait(timeout=5)
 
-    def _port_in_use(self) -> bool:
+    def _port_in_use(self, timeout: float = _PORT_PROBE_TIMEOUT_SECONDS) -> bool:
+        # Windows can take about two seconds to refuse a loopback connection
+        # even with no listener. A timeout is ambiguous, not evidence of a free port.
         try:
-            with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=timeout):
                 return True
         except ConnectionRefusedError:
             return False
-        except OSError as exc:
-            raise LocalServerError("Unable to verify the dedicated local port") from exc
+        except TimeoutError:
+            raise LocalServerError("Dedicated llama.cpp port check timed out") from None
+        except OSError:
+            raise LocalServerError("Unable to verify the dedicated local port") from None
 
     def _ready(self, key: str, timeout: float) -> bool:
         try:
@@ -183,17 +189,22 @@ class ManagedLlama:
         self._stop()
         if os.name != "nt":
             raise LocalServerError("Managed WSL inference requires a Windows host")
-        if self._port_in_use():
-            raise LocalServerError("Dedicated llama.cpp port is already in use")
-        until = monotonic() + self.config.startup_timeout_seconds
+        started = monotonic()
+        until = started + self.config.startup_timeout_seconds
         if deadline is not None:
             until = min(until, deadline)
-        if until <= monotonic():
-            raise LocalServerError("Local startup deadline exhausted")
-        key = secrets.token_urlsafe(32)
-        started = monotonic()
-        _LOG.info("Starting managed WSL llama.cpp (GPU layers=%d)", self.config.gpu_layers)
         try:
+            remaining = until - monotonic()
+            if remaining <= 0:
+                raise LocalServerError("Local startup deadline exhausted")
+            if self._port_in_use(min(_PORT_PROBE_TIMEOUT_SECONDS, remaining)):
+                raise LocalServerError("Dedicated llama.cpp port is already in use")
+            if self._closing.is_set():
+                raise LocalServerError("Local startup cancelled by shutdown")
+            if until <= monotonic():
+                raise LocalServerError("Local startup deadline exhausted")
+            key = secrets.token_urlsafe(32)
+            _LOG.info("Starting managed WSL llama.cpp (GPU layers=%d)", self.config.gpu_layers)
             self._process = subprocess.Popen(
                 launch_command(self.config, self.model, self.port),
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -203,12 +214,15 @@ class ManagedLlama:
             self._process.stdin.write((key + "\n").encode("ascii"))
             self._process.stdin.flush()
             while monotonic() < until and not self._closing.is_set():
-                if self._process.poll() is not None:
-                    raise LocalServerError("WSL llama.cpp exited during startup")
+                code = self._process.poll()
+                if code is not None:
+                    raise LocalServerError(f"WSL llama.cpp exited during startup (exit code {code})")
                 remaining = until - monotonic()
-                if remaining > 0 and self._ready(key, min(1.0, remaining)):
+                if remaining > 0 and self._ready(key, min(_READINESS_PROBE_TIMEOUT_SECONDS, remaining)):
                     if self._closing.is_set():
                         raise LocalServerError("Local startup cancelled by shutdown")
+                    if monotonic() >= until:
+                        raise LocalServerError("Local startup deadline exhausted")
                     if self._process.poll() is None:
                         self._key = key
                         _LOG.info("Managed WSL llama.cpp ready in %.1fs", monotonic() - started)

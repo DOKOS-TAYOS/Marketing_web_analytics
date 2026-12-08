@@ -100,6 +100,58 @@ class ManagedServerTests(unittest.TestCase):
                 self.process.stdin.close.assert_called_once()
                 self.assertIsNone(self.manager._process)
 
+    def test_slow_loopback_refusal_is_not_a_timeout(self) -> None:
+        def connect(address: tuple[str, int], timeout: float) -> None:
+            self.assertEqual(address, ("127.0.0.1", 8080))
+            # Model the reported Windows behaviour without a wall-clock sleep.
+            if timeout < 2.1:
+                raise TimeoutError("synthetic slow refusal")
+            raise ConnectionRefusedError("synthetic free port")
+
+        with patch.object(self.module.socket, "create_connection", side_effect=connect) as probe:
+            self.assertFalse(self.manager._port_in_use())
+            probe.assert_called_once_with(("127.0.0.1", 8080), timeout=10.0)
+
+    def test_port_probe_fails_closed(self) -> None:
+        for error, detail in ((TimeoutError(), "timed out"),
+                              (PermissionError(), "Unable to verify")):
+            with self.subTest(error=type(error).__name__), patch.object(
+                    self.module.socket, "create_connection", side_effect=error), patch.object(
+                    self.module, "os") as platform, patch.object(
+                    self.module.subprocess, "Popen") as launch:
+                platform.name = "nt"
+                with self.assertLogs("marketing_web_analytics.ai.local_server", level="WARNING"):
+                    with self.assertRaisesRegex(self.module.LocalServerError, detail):
+                        with self.manager.session():
+                            self.fail("unexpected lease")
+                launch.assert_not_called()
+
+    def test_port_probe_respects_startup_deadline(self) -> None:
+        with patch.object(self.module, "os") as platform, patch.object(
+                self.module, "monotonic", side_effect=[100.0, 100.0, 102.0]), patch.object(
+                self.manager, "_port_in_use", return_value=False) as probe, patch.object(
+                self.module.subprocess, "Popen") as launch:
+            platform.name = "nt"
+            with self.assertRaisesRegex(self.module.LocalServerError, "deadline exhausted"):
+                with self.manager.session(deadline=102.0):
+                    self.fail("unexpected lease")
+            probe.assert_called_once_with(2.0)
+            launch.assert_not_called()
+
+    def test_slow_readiness_probe_is_allowed(self) -> None:
+        def ready(_key: str, timeout: float) -> bool:
+            return timeout >= 2.1
+
+        with patch.object(self.module, "os") as platform, patch.object(
+                self.module.subprocess, "Popen", return_value=self.process), patch.object(
+                self.manager, "_port_in_use", return_value=False), patch.object(
+                self.manager, "_ready", side_effect=ready) as probe, patch.object(
+                self.module, "Timer"):
+            platform.name = "nt"
+            with self.manager.session():
+                self.assertEqual(probe.call_args.args[1], 5.0)
+            probe.assert_called_once()
+
     def test_occupied_port_refuses_to_launch(self):
         with patch.object(self.module, "os") as platform, patch.object(
                 self.manager, "_port_in_use", return_value=True), patch.object(

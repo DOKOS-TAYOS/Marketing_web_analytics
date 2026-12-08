@@ -163,14 +163,20 @@ procesos del usuario. La memoria liberada depende del sistema operativo.
 El endpoint debe ser HTTP en 127.0.0.1 con un puerto explícito y libre.
 El modo administrado usa una clave efímera propia: elimina MWA_LLAMA_API_KEY
 del entorno/.env para ese modo. No se conecta a un proceso ajeno si detecta
-que el puerto ya está en uso. No se expone el servicio en 0.0.0.0. La
+que el puerto ya está en uso. La comprobación de loopback permite hasta
+10 segundos (Windows puede tardar varios segundos en rechazar un puerto
+libre); una espera agotada sigue bloqueando el arranque por seguridad.
+Las sondas de disponibilidad admiten hasta 5 segundos por operación.
+No se expone el servicio en 0.0.0.0. La
 selección cloud mantiene consentimiento por operación y límites de coste;
 cambiar a cloud nunca autoriza automáticamente enviar datos.
 
 Si falla el arranque, comprueba WSL, la distribución, la ruta del
 binario, el puerto, nvcc y la enumeración CUDA. En Windows, nvidia-smi
 permite observar la memoria GPU durante la primera consulta local.
-El servidor emite trazas de arranque sin incluir credenciales ni prompts.
+El servidor emite trazas de arranque sin incluir credenciales ni prompts,
+incluidos puerto ocupado, comprobación de puerto agotada y código de salida
+si el proceso termina durante el arranque. Consulta la terminal de serve.
 El 502 del chatbot incluye un ID para Diagnóstico; los mensajes del
 subproceso no se exponen al navegador. Si el modelo no cabe, reduce el
 contexto. Si el primer arranque supera el plazo por descarga lenta,
