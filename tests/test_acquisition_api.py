@@ -3,6 +3,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+from time import monotonic, sleep
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -159,6 +160,39 @@ class AcquisitionHTTPTests(unittest.TestCase):
             self.manager._expire(second["id"])
             self.assertEqual(self.manager.status()["job"]["state"], "timed_out")
             self.assertIsNone(self.manager._process)
+
+    def test_cancel_real_child_releases_workspace_lock(self) -> None:
+        from marketing_web_analytics.server.acquisition_api import AcquisitionRequest
+        ready = self.workspace.root / "ready"
+        self.workspace.root.mkdir()
+        code = ("from pathlib import Path; import sys,time; "
+                "from marketing_web_analytics.acquisition_lock import acquisition_lock; "
+                "lock=acquisition_lock(Path(sys.argv[1])); lock.__enter__(); "
+                "Path(sys.argv[2]).touch(); time.sleep(120)")
+        options = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+                   if os.name == "nt" else {"start_new_session": True})
+        process = subprocess.Popen([sys.executable, "-c", code, str(self.workspace.root),
+                                    str(ready)], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options)
+        try:
+            deadline = monotonic() + 10
+            while not ready.exists() and process.poll() is None and monotonic() < deadline:
+                sleep(0.05)
+            self.assertTrue(ready.is_file(), "Synthetic worker did not acquire lock")
+            with patch("marketing_web_analytics.server.acquisition_api.subprocess.Popen",
+                       return_value=process):
+                job = self.manager.start(AcquisitionRequest(**self.body))
+            result = self.manager.start(AcquisitionRequest(site_id="alpha", kind="cancel",
+                                        job_id=job["id"], confirm_authorized=True))
+            self.assertEqual(result["state"], "cancelled")
+            self.assertIsNotNone(process.poll())
+            with acquisition_lock(self.workspace.root):
+                pass
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+            self.manager.close()
 
     def test_remote_collect_requires_service_account(self) -> None:
         from marketing_web_analytics.server.acquisition_api import AcquisitionRequest

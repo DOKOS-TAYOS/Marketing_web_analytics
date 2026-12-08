@@ -62,6 +62,15 @@ class OAuthTests(unittest.TestCase):
                     self.assertTrue(callable(query))
                 self.assertEqual(credentials.call_args.kwargs["scopes"], [READONLY_SCOPE])
                 self.assertFalse(session.return_value.trust_env)
+                transport = session.call_args.kwargs["auth_request"].session
+                self.assertFalse(transport.trust_env)
+                with patch("requests.Session.request") as request:
+                    transport.post(TOKEN, allow_redirects=True, timeout=999)
+                    self.assertFalse(request.call_args.kwargs["allow_redirects"])
+                    self.assertEqual(request.call_args.kwargs["timeout"], (5, 15))
+                    with self.assertRaises(ValueError):
+                        transport.post("https://example.com/token")
+                    request.assert_called_once()
                 session.return_value.close.assert_called_once()
                 desktop.assert_not_called()
             for updates in ({"token_uri": "https://example.com/token"},
