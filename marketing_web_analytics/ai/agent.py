@@ -371,6 +371,8 @@ Use page_contains for rankings of pages related to a literal topic in their URL/
 it aggregates all visible queries for those pages, not only queries containing the topic.
 Use limit=1 for a single winning page. search_pages alone has no click evidence.
 A missing row is not zero; never claim a numeric value unless it is in tool evidence.
+For page_contains, show the result table as the authoritative answer; avoid repeating
+its numeric values in model-written prose.
 For several keyword groups, compare their totals; warn when groups can overlap.
 CTR = SUM(clicks)/SUM(impressions), position is impression-weighted; missing is null.
 SQL is SQLite SELECT over observations(day,page,query,clicks,impressions,position)
@@ -427,6 +429,7 @@ calling any tools. Do not query unrelated data to justify a refusal.
    query rows per page. For a page related to a topic with most clicks use
    page_contains, sort="clicks", limit=1. No matching row is not zero clicks.
    Do not report click counts from search_pages, which only returns structure.
+   For page_contains show the result table, without copying numbers into prose.
 2. Look at the existing results and their refs before choosing the NEXT action.
    A successful calculate result answers that expression; use it, do not recalculate.
    If a chart is requested, get data, call chart, then finish with its result ref.
@@ -1285,8 +1288,11 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                     raise ValueError("Invalid Markdown block")
                                 candidate.append(block.model_dump())
                             else:
-                                candidate.append({"type": block.type, "ref": block.ref,
-                                                  "value": tools.get(block.ref)})
+                                value = tools.get(block.ref)
+                                # Keep deterministic topic rankings visible even when the
+                                # model chooses a collapsed evidence block.
+                                kind = "result" if "page_contains" in value else block.type
+                                candidate.append({"type": kind, "ref": block.ref, "value": value})
                         if tools.results and not any(b["type"] in {"result", "evidence"} for b in candidate):
                             raise ValueError("Finish must cite a verified result")
                         if not any(b["type"] in {"markdown", "result"} for b in candidate):
