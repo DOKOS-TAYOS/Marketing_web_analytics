@@ -6,15 +6,21 @@ de host y ruta del snapshot completo. No se modifica el JSON ni la API.
 - Cada círculo muestra una URL o una rama completa. Su número indica cuántas
   URL representa. Las variantes de la portada se agrupan bajo Inicio; cada
   URL exacta sigue siendo accesible. No se crean bloques «Más zonas».
-- Pulsa una rama para desplegarla y su contorno o chip para contraerla.
+- Clic fija el foco de una página o grupo; pasar el cursor no lo modifica.
+  Clic derecho o el icono Quitar foco lo limpian. Ctrl + clic o clic central
+  despliegan una rama; Ctrl + clic derecho sobre un hijo contrae su grupo
+  inmediato (sobre un contorno contrae ese grupo). Intro enfoca,
+  Ctrl + Intro despliega y Ctrl + Retroceso contrae desde el teclado.
   Desplegar nivel abre un nivel de las ramas visibles; Desplegar todo permite
   llegar a todas las URL exactas, sujeto al presupuesto de nodos.
   Los enlaces se agregan entre los nodos visibles, incluso entre niveles
   diferentes. Los enlaces internos se cuentan en el detalle.
-- Busca rutas o títulos y usa Mostrar solo, Añadir zona u Ocultar zona.
-  Los filtros del listado también afectan al mapa, incluidos descargas y WP.
-  Los chips permiten restaurar zonas; Toda la web restablece el alcance
-  jerárquico, sin modificar los filtros del listado.
+- Busca rutas o títulos, selecciona una sugerencia y usa los iconos Mostrar
+  solo, Añadir zona u Ocultar zona. Supr/Delete oculta el nodo enfocado
+  sin borrar datos. El desplegable Ocultas permite restaurar cada zona o
+  todas. Los filtros del listado también afectan al mapa, incluidos descargas
+  y WP. Toda la web restablece el alcance jerárquico, sin modificar los filtros
+  del listado. Los límites de nodos, aristas y peso están en Ajustes.
 - Los grupos expandidos conservan islas anidadas y el color de su rama superior.
   En ramas anchas se usa una distribución radial de coste acotado.
   El zoom llega a 3200 %, mediante botones o Ctrl+rueda. Arrastra el fondo
