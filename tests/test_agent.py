@@ -286,6 +286,17 @@ class AgentTests(unittest.TestCase):
         self.assertNotIn("SECRET OTHER PROPERTY", str(result))
         self.assertEqual(hashlib.sha256(self.dataset.database.read_bytes()).digest(), before)
 
+    def test_advanced_topic_ranking_keeps_verified_table_visible(self) -> None:
+        result, _, _ = self._run_steps([
+            {"tool":"page_contains","term":"products","sort":"clicks","limit":1},
+            {"tool":"finish","blocks":[{"type":"markdown","content":"Ranking de páginas"},
+                {"type":"evidence","ref":"r1"}]}],
+            question="Página relacionada con products con más clics")
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(result["blocks"][1]["type"], "result")
+        self.assertEqual(result["blocks"][1]["value"]["rows"][0][:3],
+                         ["https://example.com/products", 2, 200])
+
     def test_direct_chart_is_built_by_python_without_another_inference(self) -> None:
         result, _, captured = self._run_steps([{
             "step": {"tool": "top_queries", "sort": "clicks", "page": None,
