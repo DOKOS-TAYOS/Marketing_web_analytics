@@ -3,6 +3,9 @@
 import math
 import re
 import sqlite3
+import unicodedata
+from functools import lru_cache
+from urllib.parse import unquote
 from contextlib import AbstractContextManager
 from datetime import date, timedelta
 from typing import Literal
@@ -128,10 +131,17 @@ def _metric(key: str, clicks: int, impressions: int, weighted: float) -> dict:
             "position": weighted / impressions if impressions else None}
 
 
+def _fold_page_text(value: str) -> str:
+    """Case/accent-insensitive literal matching, never SQL wildcards."""
+    return "".join(char for char in unicodedata.normalize("NFKD", value.casefold())
+                   if not unicodedata.combining(char))
+
+
 def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
               page: str | None = None, query: str | None = None,
               limit: int | None = 100, offset: int = 0, sort: Sort = 'impressions',
-              query_contains: str | None = None, whole_series: bool = False) -> dict:
+              query_contains: str | None = None, page_contains: str | None = None,
+              whole_series: bool = False) -> dict:
     """Aggregate visible page/query rows with fixed SQL and an explicit coverage window."""
     days = _range(start, end)
     if (group not in _GROUPS or sort not in _SORT
@@ -148,6 +158,18 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
             or not 1 <= len(query_contains.strip()) <= 200 or len(query_contains) > 200
             or any(ord(char) < 32 for char in query_contains)):
         raise ValueError("Invalid literal query substring")
+    title_matches: set[str] = set()
+    term = ""
+    if page_contains is not None:
+        if (group != "page" or any(value is not None for value in (page, query, query_contains))
+                or not isinstance(page_contains, str) or not 1 <= len(page_contains.strip()) <= 200
+                or len(page_contains) > 200 or any(ord(char) < 32 for char in page_contains)):
+            raise ValueError("Invalid literal page substring")
+        term = _fold_page_text(page_contains.strip())
+        if not term:
+            raise ValueError("Invalid literal page substring")
+        title_matches = {node["url"] for node in graph_data(dataset)["nodes"]
+                         if term in _fold_page_text(node.get("title") or "")}
     uri, prop = _analytics_source(dataset)
     column = _GROUPS[group]
     bucket_days = 1
@@ -173,8 +195,17 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
         # Literal substring, not LIKE pattern or model-generated SQL. SQLite lower is ASCII-only.
         where += " AND instr(lower(query), lower(?)) > 0"
         filters.append(query_contains)
+    if page_contains is not None:
+        # Match page identity, never query text. Aggregate all visible query
+        # rows belonging to matching pages, not only rows mentioning the term.
+        where += " AND matches_page(page)=1"
     order = column if group in {"day", "total"} else _SORT[sort] + ", " + column
     with _read_connection(uri, deadline_seconds=60) as connection:
+        if page_contains is not None:
+            @lru_cache(maxsize=16384)
+            def matches_page(url: str) -> int:
+                return int(url in title_matches or term in _fold_page_text(unquote(url)))
+            connection.create_function("matches_page", 1, matches_page, deterministic=True)
         connection.execute("BEGIN")
         coverage = _checked_coverage(connection, args)
         # Fixed identifiers and application-generated calendar buckets only.
@@ -193,6 +224,7 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
                      for d, status, count in coverage],
         "items": [_metric(*row) for row in rows[:limit]],
         "offset": offset, "has_next": limit is not None and len(rows) > limit,
+        **({"page_contains": page_contains} if page_contains is not None else {}),
         **({"bucket_days": bucket_days} if bucket_days > 1 else {}),
     }
 
