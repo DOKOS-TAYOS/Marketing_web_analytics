@@ -65,8 +65,12 @@ desplegables. Los resultados visibles (tablas, gráficas, diagramas) son
 opcionales y se eligen según la pregunta. «Visitas» se interpreta como clics
 de búsqueda, no tráfico web total. El perfil local usa instrucciones más
 compactas y un esquema de cierre reducido al reparar una salida inválida
-tras obtener evidencia o al alcanzar el último paso; los límites de llamadas,
-plazo, permisos y presupuesto no cambian.
+tras obtener evidencia o al alcanzar el último paso. El agente local recibe
+los argumentos acotados de las herramientas exitosas en el contexto del turno
+(no en las trazas). Ante una acción duplicada, excluye temporalmente esa
+herramienta de la siguiente elección; tras dos pasos de herramienta sin
+progreso, sintetiza la evidencia disponible o termina si no hay ninguna.
+Los límites máximos de llamadas, plazo, permisos y presupuesto no cambian.
 
 Las estadísticas trabajan sobre filas devueltas por la herramienta, no sobre filas omitidas; una media móvil usa el orden de las filas y no interpola días ausentes. Correlación no implica causalidad. Las gráficas usan SVG local con leyendas, hover y tabla de datos. El Markdown admite enlaces HTTP(S), tablas, listas, código y fórmulas MathML básicas (fracciones, raíces, índices, potencias y símbolos comunes); no es un motor LaTeX completo. Las expresiones no reconocidas se muestran como texto. No se carga contenido remoto.
 
