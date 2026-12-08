@@ -444,8 +444,8 @@ calling any tools. Do not query unrelated data to justify a refusal.
    unseen values; cite the full result or use a deterministic calculation.
 Example, top page by clicks:
 {"step":{"tool":"metrics","group":"page","sort":"clicks","page":null,"query":null,"limit":1}}
-Example, top page related to Quantica:
-{"step":{"tool":"page_contains","term":"Quantica","sort":"clicks","limit":1}}
+Example, top page related to products:
+{"step":{"tool":"page_contains","term":"products","sort":"clicks","limit":1}}
 If successful r1 contains example.org with 42 clicks, finish:
 {"step":{"tool":"finish","blocks":[{"type":"markdown","content":"La página con más clics de búsqueda fue example.org (42 clics)."},{"type":"evidence","ref":"r1"}]}}
 Examples:
