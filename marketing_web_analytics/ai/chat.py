@@ -147,8 +147,8 @@ Example: top queries by clicks:
 {"operation":"metrics","group":"query","sort":"clicks","page":null,"query":null,"limit":10}
 Example: a request to modify the database or browse the Internet:
 {"operation":"unsupported","group":"total","sort":"impressions","page":null,"query":null,"limit":1}
-Example: page related to Quantica with most clicks:
-{"operation":"page_contains","group":"page","sort":"clicks","page":null,"query":"Quantica","limit":1}
+Example: page related to products with most clicks:
+{"operation":"page_contains","group":"page","sort":"clicks","page":null,"query":"products","limit":1}
 Never invent a filter; if not explicitly provided, use null.
 """
 
