@@ -51,8 +51,17 @@ Después, con el servidor local configurado y autorizado en ejecución:
 
     python -m marketing_web_analytics.ai.evaluate_agent --config server.toml --execute --output eval-agent.json
 
-La suite solo permite llama.cpp. Utiliza datos sintéticos, no los datos de
-las webs configuradas. Comprueba ocho casos: totales, rankings, respuesta breve con datos de
+La suite solo permite llama.cpp. El modo opcional `--extended` añade
+cinco consultas frecuentes (total por palabra clave, evolución diaria,
+búsqueda de páginas, ranking de conexiones y resumen de grafo) sin cambiar
+los ocho casos originales:
+
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --extended --execute --output eval-agent-v7.json
+
+El informe incluye los aciertos del conjunto original por separado, la vía
+de ejecución, intentos de inferencia, duración y los límites configurados.
+Usa un nombre de salida nuevo. Utiliza datos sintéticos, no los datos de
+las webs configuradas. El conjunto original comprueba ocho casos: totales, rankings, respuesta breve con datos de
 respaldo desplegables, gráficas, ruta dirigida, aritmética, rechazo de
 escritura y acceso externo. Los
 oráculos examinan resultados estructurados y la huella de la base original.

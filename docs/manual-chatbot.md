@@ -44,7 +44,21 @@ Ejemplos:
 - «Dibuja las conexiones de https://example.com/products».
 - «Calcula una media móvil de siete observaciones sobre los clics diarios».
 
-El orquestador solicita una decisión JSON validada por paso, compatible con los adaptadores de salida estructurada existentes. No depende de tool calling nativo ni ejecuta HTML, JavaScript o Python del modelo. Las herramientas comparten resultados por referencias efímeras r1, r2… dentro del turno:
+En Local, un turno sin historial y con al menos tres pasos disponibles empieza
+con un catálogo fijo y compacto: totales, rankings de páginas/consultas,
+evolución diaria, métricas por fragmento de consulta, resumen/ranking/vecindario
+del grafo, búsqueda de páginas, rutas y aritmética. No busca herramientas ni
+carga sus instrucciones especializadas en una llamada separada. Una sola
+inferencia de hasta 512 tokens elige operación, argumentos y presentación.
+Python valida los filtros literales, ejecuta las herramientas autorizadas y
+construye texto, tabla, gráfica o diagrama directamente. Los valores no vuelven
+al modelo en esta vía; se conservan los datos de respaldo y los límites de
+salida. Las preguntas ambiguas, análisis complejos, idiomas no cubiertos y
+turnos con historial usan el agente general (la selección inicial, cuando
+se realiza, cuenta dentro de su presupuesto de llamadas). El modelo todavía
+puede interpretar mal una pregunta; comprueba el ámbito y los datos.
+
+En el agente general, el orquestador solicita una decisión JSON validada por paso, compatible con los adaptadores de salida estructurada existentes. No depende de tool calling nativo ni ejecuta HTML, JavaScript o Python del modelo. Las herramientas comparten resultados por referencias efímeras r1, r2… dentro del turno:
 
 | Herramienta | Alcance |
 | --- | --- |
@@ -107,7 +121,9 @@ GET /api/v1/sites/{site_id}/metrics directamente.
 El campo opcional `history` admite hasta cuatro objetos `{"question":"…","plan":null}` o un plan completo con el mismo esquema devuelto por la API. Se valida cada pregunta y filtro, se aplica el consentimiento de nube a todo el contexto y no se aceptan resultados anteriores arbitrarios. Los clientes existentes pueden omitirlo.
 
 Para el modo avanzado añade `"advanced":true` y, exclusivamente con consentimiento de transferencia de resultados a OpenAI, `"allow_cloud_results":true`. La respuesta avanzada incluye `blocks` (Markdown, resultados tipados visibles
-`result` y referencias de respaldo `evidence` con los mismos datos verificados), `tools` (traza sin argumentos, con estado, duración, código de error e ID del agente), `agent_id`, `prompt_revision`, `termination` y consumo acumulado; no contiene un plan básico. Los clientes con un visor anterior pueden ignorar
+`result` y referencias de respaldo `evidence` con los mismos datos verificados), `tools` (traza sin argumentos, con estado, duración, código de error e ID del agente), `agent_id`, `prompt_revision`, `termination` y consumo acumulado; `execution_mode` distingue la vía directa y el agente
+general, e `inference_attempts` cuenta las inferencias (no las herramientas
+deterministas). No contiene un plan básico. Los clientes con un visor anterior pueden ignorar
 los bloques `evidence`; actualiza los recursos del visor de servidor para
 mostrar los datos de respaldo. El visor HTML autónomo no cambia.
 

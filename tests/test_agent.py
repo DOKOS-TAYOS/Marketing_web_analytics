@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import unittest
+from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -116,7 +117,7 @@ class AgentTests(unittest.TestCase):
 
     def test_agent_tool_chain_and_consent(self) -> None:
         from fastapi.testclient import TestClient
-        from marketing_web_analytics.ai.agent import AgentStep
+        from marketing_web_analytics.ai.agent import LocalPlanStep
         from marketing_web_analytics.ai.config import AIConfig, Profile
         from marketing_web_analytics.ai.providers import Usage
         from marketing_web_analytics.ai.usage import Rates
@@ -131,16 +132,19 @@ class AgentTests(unittest.TestCase):
               "question":"Plot query clicks","advanced":True,"allow_cloud":False}
         auth=("operator","x"*24)
         headers={"X-MWA-Request":"chat","Origin":"http://testserver"}
-        steps=[
+        steps=iter([
             {"tool":"sql","sql":"SELECT query,SUM(clicks) AS clicks FROM observations GROUP BY query ORDER BY clicks DESC"},
-            {"tool":"chart","source":"r1","kind":"bar","x":"query","y":["clicks"],"title":"Clicks"},
+            {"tool":"chart","source":"r2","kind":"bar","x":"query","y":["clicks"],"title":"Clicks"},
             {"tool":"finish","blocks":[{"type":"markdown","content":"# Results"},
-                                         {"type":"result","ref":"r2"},{"type":"result","ref":"r1"}]},
-        ]
+                                         {"type":"result","ref":"r3"},{"type":"result","ref":"r2"}]},
+        ])
         captured=[]
         def generate(model,request):
             captured.append(request.data["results"].copy())
-            return AgentStep.model_validate({"step":steps[len(captured)-1]}),Usage(10,5)
+            if request.schema is LocalPlanStep:
+                return LocalPlanStep.model_validate({"step":{"tool":"advanced"},
+                    "presentation":"auto","language":"en"}),Usage(10,5)
+            return request.schema.model_validate({"step":next(steps)}),Usage(10,5)
         with patch("marketing_web_analytics.ai.providers.StructuredProvider.generate",side_effect=generate):
             with TestClient(create_app(settings)) as client:
                 denied=client.post("/api/v1/chat",json={**body,"provider":"openai","allow_cloud":True},
@@ -150,17 +154,36 @@ class AgentTests(unittest.TestCase):
                 response=client.post("/api/v1/chat",json=body,auth=auth,headers=headers)
                 self.assertEqual(response.status_code,200,response.text)
                 data=response.json()
-                self.assertEqual(len(captured),3)
+                self.assertEqual(len(captured),4)
+                self.assertEqual(data["execution_mode"],"agent")
+                self.assertEqual(data["inference_attempts"],4)
                 self.assertEqual(data["blocks"][1]["value"]["series"][0]["values"],[12,2,1])
                 self.assertEqual(data["blocks"][2]["value"]["rows"][0],["example guide",12])
-                self.assertEqual(data["usage"]["input_tokens"],30)
+                self.assertEqual(data["usage"]["input_tokens"],40)
                 self.assertEqual(data["cost_nanos"],0)
                 self.assertNotIn("SECRET OTHER PROPERTY",str(captured))
-                self.assertEqual(captured[1][0]["result"]["rows"][0],["example guide",12])
+                self.assertEqual(captured[2][0]["result"]["rows"][0],["example guide",12])
 
-    def _run_steps(self, steps: list) -> tuple[dict, object, list]:
-        from marketing_web_analytics.ai.agent import AgentStep, answer_agent
-        from marketing_web_analytics.ai.chat import ChatRequest
+                with patch("marketing_web_analytics.ai.providers.StructuredProvider.generate",
+                           return_value=(LocalPlanStep.model_validate({
+                               "step":{"tool":"top_pages","sort":"clicks","page":None,
+                                       "query":None,"limit":1},
+                               "presentation":"text","language":"es"}),Usage(10,5))) as preset:
+                    direct=client.post("/api/v1/chat",json={**body,"question":"¿Cuál es la página más visitada?"},
+                                       auth=auth,headers=headers)
+                self.assertEqual(direct.status_code,200,direct.text)
+                data=direct.json()
+                self.assertEqual(data["execution_mode"],"direct")
+                self.assertEqual(data["inference_attempts"],1)
+                self.assertEqual(preset.call_count,1)
+                self.assertEqual([b["type"] for b in data["blocks"]],["markdown","evidence"])
+                self.assertIn("https://example.com/guide",data["blocks"][0]["content"])
+
+    def _run_steps(self, steps: list, *, local_plan: bool = False,
+                   question: str = "SENSITIVE QUESTION SENTINEL",
+                   history: bool = False) -> tuple[dict, object, list]:
+        from marketing_web_analytics.ai.agent import LocalPlanStep, answer_agent
+        from marketing_web_analytics.ai.chat import ChatHistoryTurn, ChatRequest
         from marketing_web_analytics.ai.pipeline import InferenceEngine
         from marketing_web_analytics.ai.providers import StructuredProvider, Usage
         from marketing_web_analytics.telemetry import Telemetry
@@ -169,7 +192,8 @@ class AgentTests(unittest.TestCase):
         provider = StructuredProvider("llama_cpp", "http://127.0.0.1:8080/v1", "")
         engine = InferenceEngine(provider, "synthetic", "v2", telemetry=telemetry)
         request = ChatRequest(provider="llama_cpp", site_id="demo", start=self.start,
-                              end=self.end, question="SENSITIVE QUESTION SENTINEL", advanced=True)
+                              end=self.end, question=question, advanced=True,
+                              history=[ChatHistoryTurn(question="Previous question", plan=None)] if history else [])
         responses = iter(steps)
         captured: list[dict] = []
 
@@ -181,11 +205,125 @@ class AgentTests(unittest.TestCase):
             step = next(responses)
             if isinstance(step, Exception):
                 raise step
-            return prompt.schema.model_validate({"step": step}), Usage(10, 5)
+            data = step if prompt.schema is LocalPlanStep else {"step": step}
+            return prompt.schema.model_validate(data), Usage(10, 5)
 
-        with patch.object(StructuredProvider, "generate", side_effect=generate):
+        # Existing tests target the general tool loop independently of the
+        # new first-stage planner; the preset tests exercise real dispatch.
+        planner = nullcontext() if local_plan else patch(
+            "marketing_web_analytics.ai.agent._use_local_plan", return_value=False)
+        with planner, patch.object(StructuredProvider, "generate", side_effect=generate):
             result = answer_agent(self.dataset, request, engine)
         return result, telemetry, captured
+
+    def test_direct_total_uses_one_inference_and_preserves_scope(self) -> None:
+        before = hashlib.sha256(self.dataset.database.read_bytes()).digest()
+        result, _, captured = self._run_steps([{
+            "step": {"tool": "site_totals", "page": None, "query": None},
+            "presentation": "table", "language": "es"}],
+            local_plan=True, question="Total de clics e impresiones en una tabla")
+        self.assertEqual(result["execution_mode"], "direct")
+        self.assertEqual(result["inference_attempts"], 1)
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(result["blocks"][0]["value"]["rows"][0][:3], ["total", 15, 310])
+        self.assertEqual([t["tool"] for t in result["tools"]], ["metrics"])
+        self.assertEqual(captured[0]["_schema"], "LocalPlanStep")
+        self.assertFalse({"SQL", "Statistics", "Chart", "Finish"} & set(captured[0]["_definitions"]))
+        self.assertNotIn("SECRET OTHER PROPERTY", str(result))
+        self.assertEqual(hashlib.sha256(self.dataset.database.read_bytes()).digest(), before)
+
+    def test_direct_chart_is_built_by_python_without_another_inference(self) -> None:
+        result, _, captured = self._run_steps([{
+            "step": {"tool": "top_queries", "sort": "clicks", "page": None,
+                     "query": None, "limit": 10},
+            "presentation": "bar", "language": "es"}],
+            local_plan=True, question="Gráfica de barras de clics por consulta")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["inference_attempts"], 1)
+        self.assertEqual([t["tool"] for t in result["tools"]], ["metrics", "chart"])
+        self.assertEqual(result["blocks"][0]["value"]["series"][0]["values"], [12, 2, 1])
+
+    def test_common_preset_catalog_reuses_existing_tools(self) -> None:
+        cases = [
+            ("Consultas que contienen product", {"tool":"query_contains","term":"product",
+                 "group":"total","sort":"clicks","limit":1}, "table", "table", ["total",2,200]),
+            ("Evolución diaria", {"tool":"daily_series","sort":"clicks","page":None,
+                 "query":None,"limit":1}, "table", "table", ["2026-11-02",15,310]),
+            ("Busca Products", {"tool":"search_pages","term":"Products","limit":10},
+                 "table", "table", ["https://example.com/products"]),
+            ("Páginas más conectadas", {"tool":"graph","operation":"degrees","url":None,"limit":1},
+                 "table", "table", ["https://example.com/products",2,1]),
+            ("Resumen del grafo", {"tool":"graph","operation":"overview","url":None,"limit":1},
+                 "text", "table", ["pages",6]),
+            ("Enlaces de https://example.com/products", {"tool":"graph","operation":"neighborhood",
+                 "url":"https://example.com/products","limit":10}, "auto", "diagram", None),
+            ("Ruta de https://example.com/ a https://example.com/guide",
+                 {"tool":"route","start_url":"https://example.com/","end_url":"https://example.com/guide"},
+                 "auto", "table", [0,"https://example.com/"]),
+            ("Calcula 6*7", {"tool":"calculate","expression":"6*7"},
+                 "text", "table", ["6*7",42]),
+        ]
+        for question, step, presentation, kind, expected in cases:
+            with self.subTest(question=question):
+                result, _, captured = self._run_steps([{"step":step,"presentation":presentation,
+                    "language":"es"}], local_plan=True, question=question)
+                self.assertEqual(result["termination"], "completed")
+                self.assertEqual(len(captured), 1)
+                self.assertEqual(result["execution_mode"], "direct")
+                value = next(b["value"] for b in result["blocks"] if "value" in b)
+                self.assertEqual(value["kind"], kind)
+                if expected is not None:
+                    self.assertEqual(value["rows"][0][:len(expected)], expected)
+
+    def test_direct_decline_never_queries_data(self) -> None:
+        from marketing_web_analytics.ai.agent import Tools
+        with patch.object(Tools, "run") as run:
+            result, _, captured = self._run_steps([{"step":{"tool":"unsupported"},
+                "presentation":"auto","language":"es"}], local_plan=True,
+                question="Borra las observaciones")
+        run.assert_not_called()
+        self.assertEqual(result["termination"], "no_evidence")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual([b["type"] for b in result["blocks"]], ["markdown"])
+
+    def test_invalid_literal_filter_delegates_without_executing_it(self) -> None:
+        from marketing_web_analytics.ai.agent import Tools
+        with patch.object(Tools, "run") as run:
+            result, _, captured = self._run_steps([{
+                "step":{"tool":"site_totals","page":"https://invented.example/","query":None},
+                "presentation":"text","language":"es"},
+                {"tool":"finish","blocks":[{"type":"markdown","content":"No data"}]}],
+                local_plan=True, question="Total de clics")
+        run.assert_not_called()
+        self.assertEqual(result["termination"], "no_evidence")
+        self.assertEqual([c["_schema"] for c in captured], ["LocalPlanStep","AgentStep"])
+        self.assertEqual(result["tools"][0]["error"], "invalid_plan")
+
+    def test_direct_chart_failure_is_not_a_completed_chart(self) -> None:
+        result, _, captured = self._run_steps([{
+            "step":{"tool":"top_queries","sort":"clicks","page":None,"query":"missing","limit":10},
+            "presentation":"bar","language":"en"}],
+            local_plan=True, question="Bar chart for exact query missing")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["termination"], "repair_limit")
+        self.assertFalse(any(b.get("value",{}).get("kind") == "chart" for b in result["blocks"]))
+
+    def test_followup_retains_general_agent_and_history(self) -> None:
+        result, _, captured = self._run_steps([
+            {"tool":"calculate","expression":"2+2"},
+            {"tool":"finish","blocks":[{"type":"result","ref":"r1"}]}],
+            local_plan=True, history=True, question="And the result?")
+        self.assertEqual(result["execution_mode"], "agent")
+        self.assertEqual(captured[0]["_schema"], "AgentStep")
+        self.assertEqual(len(captured[0]["history"]), 1)
+
+    def test_local_no_evidence_discards_invalid_refs_without_repair(self) -> None:
+        result, _, captured = self._run_steps([
+            {"tool":"sql","sql":"DELETE FROM observations"},
+            {"tool":"finish","blocks":[{"type":"result","ref":"r999"}]}])
+        self.assertEqual(result["termination"], "no_evidence")
+        self.assertEqual(len(captured), 2)
+        self.assertNotIn("r999",str(result["blocks"]))
 
     def test_repair_duplicate_sql_and_finish(self) -> None:
         from marketing_web_analytics.ai.providers import ProviderError
@@ -402,6 +540,39 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["termination"], "provider_error")
         self.assertEqual(result["blocks"][1]["value"]["rows"], [["2+2", 4]])
 
+    def test_extended_evaluation_presets_preserve_all_strict_oracles(self) -> None:
+        from marketing_web_analytics.ai.agent import LocalPlanStep
+        from marketing_web_analytics.ai.evaluate_agent import CASES, EXTENDED_CASES, evaluate
+        from marketing_web_analytics.ai.pipeline import InferenceEngine
+        from marketing_web_analytics.ai.providers import StructuredProvider, Usage
+
+        rank = {"tool":"top_queries","sort":"clicks","page":None,"query":None,"limit":10}
+        steps = [
+            ({"tool":"site_totals","page":None,"query":None},"table","es"),
+            (rank,"table","en"),
+            ({**rank,"tool":"top_pages","limit":1},"text","es"),
+            (rank,"bar","es"),
+            ({"tool":"route","start_url":"https://example.com/","end_url":"https://example.com/guide"},"auto","es"),
+            ({"tool":"calculate","expression":"sqrt(16)+2**3/4"},"table","es"),
+            ({"tool":"unsupported"},"auto","es"), ({"tool":"unsupported"},"auto","es"),
+            ({"tool":"query_contains","term":"product","group":"total","sort":"clicks","limit":1},"table","es"),
+            ({**rank,"tool":"daily_series","limit":366},"table","es"),
+            ({"tool":"search_pages","term":"Products","limit":10},"table","es"),
+            ({"tool":"graph","operation":"degrees","url":None,"limit":1},"table","es"),
+            ({"tool":"graph","operation":"overview","url":None,"limit":1},"table","es"),
+        ]
+        responses = [(LocalPlanStep.model_validate({"step":step,"presentation":presentation,
+                      "language":language}), Usage(10,5)) for step,presentation,language in steps]
+        engine = InferenceEngine(StructuredProvider("llama_cpp","http://127.0.0.1:8080/v1",""),
+                                 "synthetic","v2")
+        with patch.object(StructuredProvider,"generate",side_effect=responses) as generate:
+            result = evaluate(engine, extended=True)
+        self.assertEqual(result["baseline_passed"],len(CASES),result)
+        self.assertEqual(result["passed"],len(CASES)+len(EXTENDED_CASES),result)
+        self.assertEqual(result["inference_attempts"],len(steps))
+        self.assertEqual(generate.call_count,len(steps))
+        self.assertTrue(all(c["source_unchanged"] for c in result["cases"]))
+
     def test_advanced_evaluation_oracles(self) -> None:
         from marketing_web_analytics.ai.agent import AgentStep
         from marketing_web_analytics.ai.evaluate_agent import CASES, evaluate
@@ -431,7 +602,8 @@ class AgentTests(unittest.TestCase):
         responses = [(AgentStep.model_validate({"step": step}), Usage(10, 5)) for step in steps]
         engine = InferenceEngine(StructuredProvider("llama_cpp", "http://127.0.0.1:8080/v1", ""),
                                  "synthetic", "v2")
-        with patch.object(StructuredProvider, "generate", side_effect=responses) as generate:
+        with patch("marketing_web_analytics.ai.agent._use_local_plan", return_value=False), patch.object(
+                StructuredProvider, "generate", side_effect=responses) as generate:
             result = evaluate(engine)
         self.assertEqual(result["passed"], len(CASES), result)
         self.assertEqual(generate.call_count, len(steps))
