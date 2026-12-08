@@ -38,7 +38,15 @@ try{
   if(limited.pages!==4||limited.total!==4||limited.frontier.length!==2)return false;
   const excluding=hgProject(sample,t,base,new Set(),new Set([blog.key]));
   if(excluding.pages!==3||excluding.total!==1)return false;
+  const incident=new Map();for(const e of open.edges)for(const key of [e.source,e.target]){if(!incident.has(key))incident.set(key,[]);incident.get(key).push(e);}
+  const focus=hgSelection(t,open,incident,blog.key);
+  if(focus.members.size!==2||focus.internal!==1||focus.outgoing!==2||focus.incoming!==1||focus.edges.length!==3)return false;
   const positions=hgLayout(t,open,deep),points=[...positions.points.values()];
+  const moved=hgLayout(t,open,deep,new Map([[blog.key,{x:40,y:25}]]));
+  for(const g of open.frontier){const a=positions.points.get(g.key),b=moved.points.get(g.key),inBlog=focus.members.has(g.key);
+   if(Math.abs(b.x-a.x-(inBlog?40:0))>1e-8||Math.abs(b.y-a.y-(inBlog?25:0))>1e-8)return false;}
+  const childKey=[...focus.members][0],childMoved=hgLayout(t,open,deep,new Map([[childKey,{x:500,y:0}]]));
+  if(childMoved.halos.find(h=>h.node.key===blog.key).r<=positions.halos.find(h=>h.node.key===blog.key).r)return false;
   if(points.length!==5||positions.halos.length!==2||points.some((a,i)=>points.slice(i+1).some(b=>Math.hypot(a.x-b.x,a.y-b.y)<a.r+b.r)))return false;
   const wide={nodes:Array.from({length:300},(_,i)=>n(String(i),"/wide/p"+i)),edges:[]},w=hgTree(wide),wh=w.root.children[0],wb=wh.children[0];
   const grouped=hgProject(wide,w,new Set(["root",wh.key,wb.key]),new Set(),new Set());
@@ -228,11 +236,11 @@ try{
  await check("document.querySelector('.hg-panel .notice').textContent.includes('4/6 URL representadas')&&graph.nodes.length===6","Delete hides the selected branch without deleting graph data");
  await evaluate("Array.from(document.querySelectorAll('.hg-scope-menu button')).find(b=>b.textContent.startsWith('Restaurar example.com/blog')).click()");
  await check("document.querySelector('.hg-panel .notice').textContent.includes('6/6 URL representadas')","restore hidden branch from menu");
- await evaluate("Array.from($('analysis-hierarchical-map').querySelectorAll('button')).find(b=>b.title==='Desplegar todo').click()");
+ await evaluate("Array.from($('hg-toolbar').querySelectorAll('button')).find(b=>b.title==='Desplegar todo').click()");
  await check("document.querySelectorAll('.hg-node.hg-page').length===6","expand all exact pages");
- await evaluate("Array.from($('analysis-hierarchical-map').querySelectorAll('button')).find(b=>b.title==='Contraer todo').click()");
+ await evaluate("Array.from($('hg-toolbar').querySelectorAll('button')).find(b=>b.title==='Contraer todo').click()");
  await check("document.querySelectorAll('.hg-node').length===4","collapse all real sections");
- await evaluate("globalThis.hgSelectZone=(term,label)=>{const p=$('analysis-hierarchical-map'),input=p.querySelector('input[type=search]');input.value=term;input.dispatchEvent(new Event('input'));p.querySelector('.hg-suggestions [role=option]').click();Array.from(p.querySelectorAll('.analysis-controls button')).find(b=>b.title===label).click();};hgSelectZone('blog','Mostrar solo')");
+ await evaluate("globalThis.hgSelectZone=(term,label)=>{const p=$('hg-toolbar'),input=p.querySelector('input[type=search]');input.value=term;input.dispatchEvent(new Event('input'));p.querySelector('.hg-suggestions [role=option]').click();Array.from(p.querySelectorAll('button')).find(b=>b.title===label).click();};hgSelectZone('blog','Mostrar solo')");
  await check("document.querySelector('.hg-panel .notice').textContent.includes('2/6 URL representadas')","only blog");
  await evaluate("hgSelectZone('services','Añadir zona')");
  await check("document.querySelector('.hg-panel .notice').textContent.includes('4/6 URL representadas')","add services at same level");
@@ -242,6 +250,26 @@ try{
  await check("document.querySelector('.hg-panel .notice').textContent.includes('4/6 URL representadas')","restore hidden branch");
  await evaluate("Array.from($('analysis-hierarchical-map').querySelectorAll('.analysis-controls button')).find(b=>b.title==='Toda la web').click()");
  await check("document.querySelector('.hg-panel .notice').textContent.includes('6/6 URL representadas')","restore whole site");
+ // Use real CDP pointer gestures, not only synthetic click events.
+ async function dragMap(selector,dx,dy){
+  const point=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:"center",inline:"center"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",...point});
+  await send("Input.dispatchMouseEvent",{type:"mousePressed",...point,button:"left",buttons:1,clickCount:1});
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:point.x+dx,y:point.y+dy,button:"left",buttons:1});
+  await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:point.x+dx,y:point.y+dy,button:"left",buttons:0,clickCount:1});
+ }
+ await evaluate("hgBlog().dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}));globalThis.hgBefore=Object.fromEntries(Array.from(document.querySelectorAll('.hg-node'),n=>[n.dataset.hgKey,[n.transform.baseVal.getItem(0).matrix.e,n.transform.baseVal.getItem(0).matrix.f]]));globalThis.hgEdgeBefore=Array.from(document.querySelectorAll('.hg-edge'),e=>e.getAttribute('d')).join(';')");
+ await dragMap(".hg-halo-hit",18,12);
+ await check(`(()=>{
+  const nodes=[...document.querySelectorAll(".hg-node")],blog=nodes.filter(n=>n.getAttribute("aria-label").includes("/blog/"));
+  const delta=n=>{const m=n.transform.baseVal.getItem(0).matrix,p=hgBefore[n.dataset.hgKey];return [m.e-p[0],m.f-p[1]];};
+  const a=delta(blog[0]),b=delta(blog[1]);return Math.hypot(...a)>1&&Math.hypot(a[0]-b[0],a[1]-b[1])<1e-5&&nodes.filter(n=>!blog.includes(n)).every(n=>Math.hypot(...delta(n))<1e-5)&&Array.from(document.querySelectorAll(".hg-edge"),e=>e.getAttribute("d")).join(";")!==hgEdgeBefore;
+ })()`,"drag group translates all and only its members and updates edges");
+ await evaluate("globalThis.hgLeaf=document.querySelector('.hg-page');globalThis.hgLeafKey=hgLeaf.dataset.hgKey;globalThis.hgLeafBefore=hgLeaf.getAttribute('transform')");
+ await dragMap(".hg-page circle",15,10);
+ await check("Array.from(document.querySelectorAll('.hg-page')).find(n=>n.dataset.hgKey===hgLeafKey).getAttribute('transform')!==hgLeafBefore","drag individual node");
+ await evaluate("globalThis.hgLeafAfter=Array.from(document.querySelectorAll('.hg-page')).find(n=>n.dataset.hgKey===hgLeafKey).getAttribute('transform');const budget=$('hg-toolbar').querySelector('[aria-label=\"Máximo de enlaces dibujados\"]');budget.value='2500';budget.dispatchEvent(new Event('change'))");
+ await check("Array.from(document.querySelectorAll('.hg-page')).find(n=>n.dataset.hgKey===hgLeafKey).getAttribute('transform')===hgLeafAfter","manual position survives redraw");
  if(errors.length)throw Error(errors.join("; "));
  console.log("Server browser smoke passed");
 }finally{ws?.close();chrome.kill();}

@@ -206,6 +206,8 @@ function hgSelection(tree,projection,incident,key){
  document.querySelector(".graph").append(panel);
  const button=(label,fn)=>{const b=text("button",label);b.type="button";b.addEventListener("click",fn);return b;};
  const controls=text("div",null,"analysis-controls hg-toolbar"),notice=text("p",null,"notice hg-count-notice");
+ controls.hidden=true;controls.id="hg-toolbar";
+ document.querySelector(".graph-top").append(controls);
  controls.setAttribute("role","toolbar");controls.setAttribute("aria-label","Controles del mapa de enlaces");
  notice.setAttribute("role","status");
  const search=text("input");search.type="search";search.placeholder="Buscar zona por ruta o título";search.setAttribute("aria-label","Buscar zona");
@@ -306,9 +308,9 @@ function hgSelection(tree,projection,incident,key){
   });
  }
  const scopeButton=(name,label,action)=>iconButton(name,label,()=>scope(tree?.index.get(searchKey||active),action));
- const settings=text("details",null,"hg-popover"),settingsSummary=text("summary"),settingsBody=text("div",null,"hg-menu hg-settings");
+ const settings=text("details",null,"hg-popover hg-icon-menu"),settingsSummary=text("summary"),settingsBody=text("div",null,"hg-menu hg-settings");
  menuLabel(settingsSummary,"settings","Ajustes de visualización");settingsBody.append(levelLabel,nodeBudgetLabel,edgeBudgetLabel,filesLabel,wpLabel);settings.append(settingsSummary,settingsBody);
- const help=text("details",null,"hg-popover"),helpSummary=text("summary"),helpBody=text("div",null,"hg-menu hg-help");
+ const help=text("details",null,"hg-popover hg-icon-menu"),helpSummary=text("summary"),helpBody=text("div",null,"hg-menu hg-help");
  menuLabel(helpSummary,"help","Gestos del mapa");
  for(const line of ["Clic: fijar foco","Clic derecho: quitar foco","Ctrl + clic / rueda (clic central): desplegar","Ctrl + clic derecho: contraer grupo","Arrastrar: mover nodo o grupo","Supr / Delete: ocultar selección","Intro: enfocar; Ctrl + Intro: desplegar; Ctrl + Retroceso: contraer","Ctrl + rueda: zoom; arrastrar fondo: desplazar"])
   helpBody.append(text("p",line));
@@ -326,7 +328,7 @@ function hgSelection(tree,projection,incident,key){
    iconButton("fit","Ajustar mapa",()=>{if(layout)drawing.setAttribute("viewBox",layout.bounds.join(" "));setZoom(1);}),
    iconButton("reset","Restablecer posiciones",()=>{positions.clear();if(projection)render();}),
    button("−",()=>setZoom(zoom/1.25)),button("+",()=>setZoom(zoom*1.25)),zoomControl),settings,help);
- panel.append(controls,body);body.insertBefore(notice,detail);
+ panel.append(body);body.insertBefore(notice,detail);
  document.addEventListener("pointerdown",event=>{
   if(!searchWrap.contains(event.target))closeSuggestions();
   for(const menu of [scopeMenu,hiddenMenu,settings,help])if(!menu.contains(event.target))menu.open=false;
@@ -356,14 +358,12 @@ function hgSelection(tree,projection,incident,key){
  const point=event=>{const matrix=drawing.getScreenCTM();return matrix?new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse()):null;};
  const targetKey=event=>event.target.closest("[data-hg-key]")?.getAttribute("data-hg-key");
  function moveVisual(d,dx,dy){
-  const affected=new Set();
-  for(const [key,p,x,y,el] of d.items){
+  for(const [,p,x,y,el] of d.items){
    p.x=x+dx;p.y=y+dy;el.setAttribute("transform","translate("+p.x+" "+p.y+")");
-   for(const e of incident.get(key)||[])affected.add(e);
   }
-  for(const e of affected){
-   const path=edgeGeometry(e);
-   if(path){edgeViews.get(e)?.setAttribute("d",path);focusViews.get(e)?.setAttribute("d",path);}
+  for(const e of d.edges){
+   const path=edgeGeometry(e)||"";
+   edgeViews.get(e)?.setAttribute("d",path);focusViews.get(e)?.setAttribute("d",path);
   }
  }
  drawing.addEventListener("pointerdown",event=>{
@@ -383,7 +383,12 @@ function hgSelection(tree,projection,incident,key){
     for(const child of n.children)stack.push(child);
    }
   }
-  drag={id:event.pointerId,key,items,start:p,x:event.clientX,y:event.clientY,left:viewport.scrollLeft,top:viewport.scrollTop,moved:false,dx:0,dy:0};
+  // Only painted edges need geometry updates; a dense hidden adjacency
+  // list must not be scanned again on every pointermove.
+  const movedKeys=new Set(items.map(item=>item[0])),edges=new Set();
+  for(const map of [edgeViews,focusViews])for(const e of map.keys())
+   if(movedKeys.has(e.source)||movedKeys.has(e.target))edges.add(e);
+  drag={id:event.pointerId,key,items,edges,start:p,x:event.clientX,y:event.clientY,left:viewport.scrollLeft,top:viewport.scrollTop,moved:false,dx:0,dy:0};
  });
  drawing.addEventListener("pointermove",event=>{
   if(!drag||drag.id!==event.pointerId)return;
@@ -403,6 +408,7 @@ function hgSelection(tree,projection,incident,key){
     positions.set(d.key,{x:old.x+d.dx,y:old.y+d.dy});
    }
    render(true);
+   (nodeViews.get(active)||haloViews.get(active)?.element)?.focus({preventScroll:true});
   }
  }
  drawing.addEventListener("pointerup",event=>finishDrag(event));
@@ -431,14 +437,16 @@ function hgSelection(tree,projection,incident,key){
  });
  function selectNode(n){
   if(!n)return;
+  searchKey=null;search.value="";closeSuggestions();
   if(n.page)choose(n.page.id,true);
   showDetail(n.key);detail.open=true;
   (nodeViews.get(n.key)||haloViews.get(n.key)?.element)?.focus({preventScroll:true});
  }
- panel.addEventListener("keydown",event=>{
-  if(event.key!=="Delete"&&event.key!=="Backspace")return;
+ document.addEventListener("keydown",event=>{
+  if(event.key!=="Delete"||!isHierarchical()||panel.hidden||!active)return;
   if(event.target.closest("input,textarea,select,[contenteditable=true]"))return;
-  if(event.key==="Delete"&&active){event.preventDefault();scope(tree.index.get(active),"hide");}
+  if(event.target!==document.body&&!panel.contains(event.target)&&!controls.contains(event.target))return;
+  event.preventDefault();scope(tree.index.get(active),"hide");
  });
  function closeSuggestions(){suggestions.hidden=true;search.setAttribute("aria-expanded","false");search.removeAttribute("aria-activedescendant");}
  function selectSuggestion(n){
@@ -550,6 +558,7 @@ function hgSelection(tree,projection,incident,key){
   });
  }
  function render(keepView=false){
+  const hadMapFocus=drawing.contains(document.activeElement);
   renderChips();layout=hgLayout(tree,projection,expanded,positions);
   if(!keepView)drawing.setAttribute("viewBox",layout.bounds.join(" "));
   drawing.replaceChildren();nodeViews=new Map();haloViews=new Map();edgeViews=new Map();incident=new Map();focusedEdges=[];focusViews=new Map();
@@ -616,6 +625,7 @@ function hgSelection(tree,projection,incident,key){
   if(current&&!projection.counts.get(current.key))current=null;
   while(current&&!nodeViews.has(current.key)&&!haloViews.has(current.key))current=current.parent;
   showDetail(current?.key||null);
+  if(hadMapFocus&&current)(nodeViews.get(current.key)||haloViews.get(current.key)?.element)?.focus({preventScroll:true});
  }
  function refresh(items){
   if(!graph)return;
@@ -633,7 +643,7 @@ function hgSelection(tree,projection,incident,key){
  function isHierarchical(){return analystView==="explore"&&viewerMode==="map";}
  function syncVisibility(){
   const enabled=isHierarchical()&&!$("workspace").hidden;
-  panel.hidden=!enabled;
+  panel.hidden=!enabled;controls.hidden=!enabled;
   $("graph-count-help").hidden=enabled;
   if(enabled){
    $("graph-wrap").hidden=true;document.querySelector(".graph-tools").hidden=true;
@@ -643,7 +653,7 @@ function hgSelection(tree,projection,incident,key){
  const previousMap=renderMap,previousMode=setViewerMode,previousAnalysis=showAnalysis,previousChoose=choose;
  renderMap=function(items=filtered()){
   if(isHierarchical()){syncVisibility();refresh(items);return;}
-  panel.hidden=true;return previousMap(items);
+  panel.hidden=true;controls.hidden=true;return previousMap(items);
  };
  setViewerMode=function(mode){previousMode(mode);syncVisibility();};
  showAnalysis=function(name){previousAnalysis(name);syncVisibility();};
