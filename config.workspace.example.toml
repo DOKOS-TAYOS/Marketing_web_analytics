@@ -15,6 +15,7 @@ env_file = ".env"
 enabled = false
 
 [search_console]
+# Desktop OAuth JSON (local) or dedicated service-account JSON (unattended/Sites).
 client_secrets = "../mwa-private/client_secret.json"
 history_months = 16
 final_lag_days = 4

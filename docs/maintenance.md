@@ -3,7 +3,7 @@
 The supported development deployment is a local Python 3.11+ environment with a local Chromium browser. See the [Spanish beginner guide](guia-usuario.md) for Windows and Linux installation, authorized native crawl, Google Cloud configuration, private file locations, report generation, updates and troubleshooting. The offline mode has no Docker requirement. An optional private web server
 can be installed natively or in Docker Compose; see
 [installation](instalacion-servidor.md) and [administration](administracion-servidor.md).
-There is no public hosted service, public release, GUI installer or unattended OAuth. Installation may access package indexes; offline report use does not. CI verifies Python 3.11 and 3.13 on Linux, and 3.13 on Windows. ARM64 and real deployments have not been independently validated.
+There is no public hosted service, public release, GUI installer or built-in scheduler. Unattended collection is opt-in via a dedicated Google service account. Installation may access package indexes; offline report use does not. CI verifies Python 3.11 and 3.13 on Linux, and 3.13 on Windows. ARM64 and real deployments have not been independently validated.
 
 ## Repository map
 
@@ -15,7 +15,7 @@ There is no public hosted service, public release, GUI installer or unattended O
 | config.py, scope.py, network.py, transport.py, site.py | Configuration, explicit scope, pinned public connections, HTTP worker boundaries and robots-aware session |
 | robots.py, sitemap.py, discovery.py, crawl.py, html.py | Conservative crawling, frontier and resource discovery, static HTML extraction |
 | graph.py, snapshot.py | Shared structural identity, BFS and graph validation |
-| gsc.py, gsc_oauth.py, gsc_runner.py, analytics.py | Read-only daily API acquisition, desktop authorization, resume and SQLite |
+| gsc.py, gsc_oauth.py, gsc_runner.py, analytics.py | Read-only daily API acquisition, desktop/service-account authorization, resume and SQLite |
 | opportunities.py, viewer.py, viewer.html | Explainable signals, inert embedded data and local interactive display |
 | reports.py, bundle.py | Historical comparisons, portable reports and manifest |
 | crawlseo.py, integrations/crawlseo/ | Optional offline interoperability (not required by native path) |

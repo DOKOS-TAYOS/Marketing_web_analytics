@@ -1,5 +1,6 @@
 """Verify optional installed Google library contracts without credentials or network."""
 import inspect
+import unittest
 
 from google.auth.credentials import AnonymousCredentials
 
@@ -31,6 +32,11 @@ def main() -> None:
         inspect.signature(session.request).bind(
             "POST", "https://www.googleapis.com/webmasters/v3/sites/example/searchAnalytics/query",
             stream=True, allow_redirects=False, timeout=(5, 10), max_allowed_time=30)
+    from test_gsc_oauth import OAuthTests
+    result = unittest.TextTestRunner(verbosity=2).run(
+        unittest.defaultTestLoader.loadTestsFromTestCase(OAuthTests))
+    if not result.wasSuccessful() or result.skipped:
+        raise RuntimeError("Google authentication regression checks failed or were skipped")
     print("Optional Google library construction and request signatures passed")
 
 

@@ -154,7 +154,7 @@ POST /api/v1/acquisition solo con --allow-actions y --allow-acquisition.
 El Site debe restringir ese POST a operadores explícitamente autorizados,
 con X-MWA-Request: acquisition, X-MWA-Site-Actor y protección CSRF.
 El consentimiento Google, si se requiere, ocurre en el ordenador servidor.
-No se guardan tokens ni se transfieren credenciales de Google al Site.
+Collect remoto requiere una cuenta de servicio de Google configurada en el host; OAuth Desktop sigue siendo solo local. Cancelar adquisición utiliza el mismo POST autorizado. No se guardan tokens de acceso ni se transfieren credenciales de Google al Site.
 
 ## Contrato de rutas
 

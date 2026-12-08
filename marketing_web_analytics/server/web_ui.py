@@ -39,6 +39,7 @@ def build_page(root: Path = WEB_ROOT) -> str:
                            '<button id="server-reload" disabled>Recargar</button>'
                            '<button id="acquisition-collect" hidden disabled>Collect</button>'
                            '<button id="acquisition-crawl" hidden disabled>Crawl</button>'
+                           '<button id="acquisition-cancel" hidden disabled>Cancelar adquisición</button>'
                            '<span id="acquisition-status" role="status" aria-live="polite" hidden></span>'
                            '<button id="diagnostics-toggle" aria-expanded="false">Diagnóstico</button></div>'
                            '<section id="diagnostics-panel" hidden>'

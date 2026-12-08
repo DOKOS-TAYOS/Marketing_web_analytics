@@ -1,11 +1,13 @@
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from marketing_web_analytics.gsc import READONLY_SCOPE
-from marketing_web_analytics.gsc_oauth import AUTH, TOKEN, load_client_config, make_query, open_google_query
+from marketing_web_analytics.gsc_oauth import AUTH, TOKEN, load_client_config, make_query, open_google_query, load_service_account, credential_mode
 from marketing_web_analytics.gsc_runner import GscError
 
 
@@ -38,6 +40,51 @@ class OAuthTests(unittest.TestCase):
         self.assertEqual(flow.run_local_server.call_args.kwargs["prompt"], "select_account")
         self.assertFalse(session_type.return_value.trust_env)
         session_type.return_value.close.assert_called_once()
+
+    def test_service_account_selects_noninteractive_readonly_flow(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "service-account.json"
+            data = {"type": "service_account", "client_email": "fixture@example.iam.gserviceaccount.com",
+                    "private_key": "-----BEGIN PRIVATE KEY-----\nfixture",
+                    "token_uri": TOKEN, "private_key_id": "test"}
+            path.write_text(json.dumps(data), encoding="utf-8")
+            self.assertEqual(credential_mode(path), "service_account")
+            self.assertEqual(load_service_account(path), data)
+            try:
+                from google.oauth2.service_account import Credentials
+                from google.auth.transport.requests import AuthorizedSession
+            except ImportError:
+                self.skipTest("Google optional dependencies unavailable")
+            with patch.object(Credentials, "from_service_account_info") as credentials, patch(
+                    "google.auth.transport.requests.AuthorizedSession") as session, patch(
+                    "marketing_web_analytics.gsc_oauth._dependencies") as desktop:
+                with open_google_query(path) as query:
+                    self.assertTrue(callable(query))
+                self.assertEqual(credentials.call_args.kwargs["scopes"], [READONLY_SCOPE])
+                self.assertFalse(session.return_value.trust_env)
+                transport = session.call_args.kwargs["auth_request"].session
+                self.assertFalse(transport.trust_env)
+                with patch("requests.Session.request") as request:
+                    transport.post(TOKEN, allow_redirects=True, timeout=999)
+                    self.assertFalse(request.call_args.kwargs["allow_redirects"])
+                    self.assertEqual(request.call_args.kwargs["timeout"], (5, 15))
+                    with self.assertRaises(ValueError):
+                        transport.post("https://example.com/token")
+                    request.assert_called_once()
+                session.return_value.close.assert_called_once()
+                desktop.assert_not_called()
+            for updates in ({"token_uri": "https://example.com/token"},
+                            {"universe_domain": "example.com"}, {"installed": {}}):
+                path.write_text(json.dumps({**data, **updates}), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    credential_mode(path)
+
+    def test_worker_authorization_deadline_exits_blocked_child(self):
+        code = ("import time; import marketing_web_analytics.gsc_oauth as oauth; "
+                "oauth.enable_worker_auth_deadline(); oauth.AUTH_DEADLINE_SECONDS=0.1; "
+                "exec('with oauth._authorization_deadline():\\n time.sleep(120)')")
+        result = subprocess.run([sys.executable, "-c", code], timeout=10)
+        self.assertEqual(result.returncode, 124)
 
     def test_fixed_endpoint_and_no_redirects(self):
         session = MagicMock()

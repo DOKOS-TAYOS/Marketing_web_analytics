@@ -123,6 +123,8 @@ class Gateway:
                  operation: Operation) -> Response:
         headers = {"Authorization": self._basic, "Accept-Encoding": "identity",
                    "Connection": "close"}
+        if path == "/api/v1/acquisition":
+            headers["X-MWA-Remote"] = "sites"
         if operation != "read":
             headers["X-MWA-Request"] = operation
             if not path.endswith("/cancel"):

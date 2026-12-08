@@ -38,7 +38,7 @@ directorios de datos/estado, no contacta Google ni OpenAI.
 
 El [panel de adquisición web](acquisition-ui.md) permite lanzar Collect y
 Crawl con la misma configuración cuando se activa [acquisition].enabled.
-El OAuth de Google continúa siendo local e interactivo.
+Google admite OAuth Desktop local o una [cuenta de servicio](search-console.md#service-account-for-unattended-collection) para ejecución desatendida y Sites.
 
 Con el entorno virtual activado, los comandos son:
 
@@ -72,7 +72,7 @@ completos y reintenta ausentes o limitados. --refresh vuelve a consultar el
 intervalo vigente, conservando el resto de datos. No garantiza recuperar
 todas las filas de Google. No elimina observaciones anteriores a la
 retención móvil. Consulta plan para ver cobertura. Los logs se escriben
-por sitio con nombre UTC único. OAuth sigue siendo interactivo por propiedad
+por sitio con nombre UTC único. OAuth Desktop sigue siendo interactivo por propiedad
 pendiente, con sesión en memoria; no hay autorización desatendida persistente.
 
 crawl actualiza el grafo; acquire-all ejecuta primero crawl y después collect
@@ -161,7 +161,7 @@ HTTP, y una URL no descubierta no prueba que haya desaparecido.
 No hay borrado automático de snapshots. Ejecuta un solo proceso de
 adquisición por directorio/base de datos; no solapes dos tareas diarias.
 Puedes programar la parte crawl con el programador de tu sistema;
-la colección Google necesita consentimiento cuando faltan días.
+con OAuth Desktop, la colección Google necesita consentimiento cuando faltan días; con cuenta de servicio utiliza el permiso concedido previamente.
 
 Los ejemplos son contratos de CLI; la validación automatizada emplea
 fixtures sintéticos, no datos corporativos ni peticiones de pago.
