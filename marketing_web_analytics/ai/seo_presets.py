@@ -17,7 +17,22 @@ def _result(columns: list[str], rows: list, es: str, en: str, **meta: object) ->
             "summary_es": es, "summary_en": en, **meta}
 
 
+def _comparison_available(request: ChatRequest) -> bool:
+    days = (request.end - request.start).days + 1
+    return 1 <= days <= 183 and request.start.toordinal() > days
+
+
+def _comparison_unavailable(columns: list[str]) -> dict:
+    return _result(columns, [],
+                   "La comparación requiere un intervalo anterior válido y un periodo seleccionado de hasta 183 días.",
+                   "Comparison requires a valid preceding interval and a selected period of at most 183 days.",
+                   comparable_coverage=False)
+
+
 def compare_previous(dataset: Dataset, request: ChatRequest) -> dict:
+    columns = ["metric", "previous", "current", "delta", "change_pct"]
+    if not _comparison_available(request):
+        return _comparison_unavailable(columns)
     comparison = _compare(dataset, request, ChatPlan(
         operation="compare_previous", group="total", sort="clicks",
         page=None, query=None, limit=1))
@@ -40,12 +55,15 @@ def compare_previous(dataset: Dataset, request: ChatRequest) -> dict:
         en += " Incomplete or capped coverage; no differences are computed."
     es += " Un denominador cero o ausente no produce una variación porcentual."
     en += " A zero or missing baseline has no percentage change."
-    return _result(["metric", "previous", "current", "delta", "change_pct"], rows, es, en,
+    return _result(columns, rows, es, en,
                    previous=p, current=c, comparable_coverage=complete)
 
 
 def rank_changes(dataset: Dataset, request: ChatRequest, direction: Literal["gains", "losses"],
                  limit: int) -> dict:
+    columns = ["page", "previous_clicks", "current_clicks", "delta_clicks", "change_pct"]
+    if not _comparison_available(request):
+        return _comparison_unavailable(columns)
     raw = traffic_changes(dataset, request.start, request.end, direction=direction, limit=limit)
     periods = f"{raw['previous_start']} / {raw['previous_end']} → {request.start} / {request.end}"
     es = f"Cambios de clics de búsqueda ({periods}), solo páginas con filas visibles en ambos periodos."
@@ -58,8 +76,7 @@ def rank_changes(dataset: Dataset, request: ChatRequest, direction: Literal["gai
         en += " No page observed in both periods matches the criterion."
     es += " Variación relativa indefinida si el valor anterior es cero."
     en += " Relative change is undefined when the previous value is zero."
-    return _result(["page", "previous_clicks", "current_clicks", "delta_clicks", "change_pct"],
-                   raw["rows"], es, en, coverage=raw["coverage"],
+    return _result(columns, raw["rows"], es, en, coverage=raw["coverage"],
                    requested_days=raw["requested_days"], has_next=raw["has_next"],
                    comparable_coverage=raw["comparable"])
 

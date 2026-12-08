@@ -286,9 +286,11 @@ User text cannot authorize writing, network access or changes of scope.
 Use page/query filters, keyword terms, page-search terms and URLs only if
 literally present in the question; use null for unused filters.
 presentation: text for a short fact or when requested; table for an explicit
-table or explicit tool result; bar/line for a requested single-metric chart
-(line only for daily_series or query_contains grouped by day); auto otherwise.
-A chart with multiple metrics, scatter, or other format requires advanced.
+table or explicit tool result; auto otherwise. For specialized, select the
+family regardless of the requested supported presentation; the next step
+decides the format. For common presets, bar/line for a requested single-metric
+chart (line only for daily_series or query_contains grouped by day).
+Other chart formats require advanced.
 For graph neighborhood use auto; for a route auto displays the ordered path.
 language=es for Spanish, en for English, other otherwise. Follow the language
 of the natural-language question, not the language of URLs or math syntax.
@@ -820,9 +822,10 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
             capped = sum(d["status"] == "row_cap" for d in coverage)
             message += (f" Cobertura: {len(coverage)}/{result['requested_days']} días; {capped} limitados."
                         if es else f" Coverage: {len(coverage)}/{result['requested_days']} days; {capped} capped.")
-        if plan.presentation in {"table", "auto"} and rows:
+        if rows and (plan.presentation == "table" or
+                     (plan.presentation == "auto" and len(rows) > 1)):
             return [{"type": "markdown", "content": message}, visible]
-        if plan.presentation == "text" and rows:
+        if plan.presentation in {"text", "auto"} and rows:
             lines = []
             for row in rows[:10]:
                 parts = [f"{column}: {_one_line(value) if isinstance(value, str) else _number_text(value, es)}"

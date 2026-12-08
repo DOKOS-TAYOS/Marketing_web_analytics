@@ -47,6 +47,20 @@ class SpecialistTests(unittest.TestCase):
         self.assertFalse(missing["comparable_coverage"])
         self.assertTrue(all(r[3:] == [None,None] for r in missing["rows"]))
 
+    def test_oversized_comparison_reports_limit_without_reading_data(self) -> None:
+        from unittest.mock import patch
+        from marketing_web_analytics.ai.seo_presets import compare_previous, rank_changes
+
+        req = self.request.model_copy(update={"start":date(2026,1,1)})
+        with patch("marketing_web_analytics.ai.seo_presets._compare") as compare, patch(
+                "marketing_web_analytics.ai.seo_presets.traffic_changes") as changes:
+            for result in (compare_previous(self.dataset,req),rank_changes(self.dataset,req,"gains",10)):
+                self.assertFalse(result["comparable_coverage"])
+                self.assertEqual(result["rows"],[])
+                self.assertIn("183",result["summary_es"])
+            compare.assert_not_called()
+            changes.assert_not_called()
+
     def test_traffic_changes_observed_groups_only_and_scope(self) -> None:
         from marketing_web_analytics.ai.seo_presets import rank_changes
 
