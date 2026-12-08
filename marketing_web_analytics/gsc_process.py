@@ -6,6 +6,7 @@ import sys
 from time import monotonic, sleep
 
 _LOG = logging.getLogger(__name__)
+MAX_COLLECTION_SECONDS = 60300
 
 
 def wait_for_worker(process: subprocess.Popen) -> int:
@@ -15,6 +16,9 @@ def wait_for_worker(process: subprocess.Popen) -> int:
     try:
         while process.poll() is None:
             now = monotonic()
+            if now - started >= MAX_COLLECTION_SECONDS:
+                _LOG.error("Collection deadline exceeded; completed days retained")
+                return 2
             if now >= next_notice:
                 _LOG.info("Collection still running (%.0fs elapsed; Ctrl+C to stop)", now - started)
                 next_notice = now + 10
@@ -30,6 +34,8 @@ def wait_for_worker(process: subprocess.Popen) -> int:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+    if process.returncode == 124:
+        _LOG.error("Google authorization deadline exceeded; retry after checking account")
     return process.returncode if process.returncode in (0, 1, 2, 130) else 2
 
 

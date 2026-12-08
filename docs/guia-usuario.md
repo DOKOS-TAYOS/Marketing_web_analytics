@@ -101,6 +101,8 @@ El ID se genera en cada ejecución y aparece en la consola. Conserva el JSON de 
 
 ## 3. Conectar Google Search Console (configuración inicial, una sola vez)
 
+Para Sites o automatización utiliza la [cuenta de servicio de Google](search-console.md#service-account-for-unattended-collection). Los pasos de esta sección describen exclusivamente la alternativa OAuth Desktop interactiva.
+
 Si el permiso lo tiene otra persona de la organización, un propietario puede añadir tu cuenta en Search Console > Ajustes > Usuarios y permisos. Empieza por acceso restringido, que permite consultar Rendimiento. No necesitas usar una cuenta ajena en el ordenador. En OAuth, elige tu propia cuenta.
 
 No es Google Analytics (GA4). Search Console proporciona impresiones, clics, consultas y posición en la búsqueda orgánica de Google. Necesitas una cuenta con acceso a los datos de rendimiento de la propiedad; la propiedad debe estar verificada por su propietario.
@@ -176,7 +178,7 @@ Mantén la misma carpeta privada, el JSON de Google y la base SQLite. Selecciona
 marketing-web-analytics verify-bundle data/report-first
 ~~~
 
-Esto verifica los hashes del informe; no garantiza que el rastreo sea completo. Guarda los informes y la base en copias de seguridad privadas. No hay actualización desatendida ni almacenamiento de tokens todavía.
+Esto verifica los hashes del informe; no garantiza que el rastreo sea completo. Guarda los informes y la base en copias de seguridad privadas. Para actualización desatendida utiliza la cuenta de servicio; no se guardan tokens de acceso en disco.
 
 ## 7. Si algo falla
 

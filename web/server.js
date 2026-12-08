@@ -197,7 +197,7 @@ $("diagnostics-export").addEventListener("click",()=>{
 // Acquisition controls are server-only. The portable viewer is unchanged.
 let acquisitionSnapshot=null, acquisitionPending=false, acquisitionReading=false;
 const acquisitionLabels={running:"En ejecución",completed:"Completado",partial:"Incompleto",
- failed:"Error",cancelled:"Cancelado"};
+ failed:"Error",cancelled:"Cancelado",timed_out:"Tiempo agotado"};
 function renderAcquisition(){
  const snapshot=acquisitionSnapshot, capability=snapshot?.sites?.[serverCurrent?.id];
  const job=snapshot?.job, busy=job?.state==="running";
@@ -207,26 +207,29 @@ function renderAcquisition(){
   button.disabled=acquisitionPending||acquisitionReading||serverBusy||busy||!capability?.[kind];
   button.title=kind==="collect"?"Actualizar Search Console; Google puede pedir autorización en el ordenador servidor":"Actualizar el grafo mediante el rastreo autorizado";
  }
+ const cancel=$("acquisition-cancel");
+ cancel.hidden=!snapshot?.enabled||!busy;
+ cancel.disabled=acquisitionPending||acquisitionReading||!busy;
  const label=$("acquisition-status");
  label.hidden=!snapshot?.enabled;
  if(!snapshot?.enabled)return;
  const name=job?serverCatalog.find(site=>site.id===job.site_id)?.label||job.site_id:"";
  label.textContent=job?job.kind+" · "+name+" · "+(acquisitionLabels[job.state]||job.state)+
-  (job.state==="running"&&job.kind==="collect"?" (autoriza Google en el ordenador servidor si lo solicita)":
+  (job.state==="running"&&job.kind==="collect"&&snapshot.sites?.[job.site_id]?.collect_auth==="desktop"?" (autoriza Google en el ordenador servidor si lo solicita)":
    job.state==="completed"||job.state==="partial"?" · Pulsa Recargar para ver los datos.":""):
-  "Adquisición disponible";
+  capability?.collect_auth==="desktop"&&!capability.collect?"Collect remoto requiere cuenta de servicio":"Adquisición disponible";
 }
 async function refreshAcquisition(){
  if(acquisitionReading||acquisitionPending)return;
  acquisitionReading=true;
  try{
-  acquisitionSnapshot=await serverJSON("/api/v1/acquisition");
+  acquisitionSnapshot=await serverJSON("/api/v1/acquisition",{signal:AbortSignal.timeout(15000)});
  }catch{
   // Fail closed on connectivity errors; never show an old running state as live.
   if(acquisitionSnapshot?.enabled){
    acquisitionSnapshot={enabled:true,sites:{},job:null};
    $("acquisition-status").textContent="Estado de adquisición no disponible";
-   for(const kind of ["collect","crawl"])$("acquisition-"+kind).disabled=true;
+   for(const kind of ["collect","crawl","cancel"])$("acquisition-"+kind).disabled=true;
   }
   return;
  }finally{acquisitionReading=false;}
@@ -236,11 +239,11 @@ async function startAcquisition(kind){
  const selected=serverCurrent;
  if(!selected||acquisitionPending||acquisitionReading||serverBusy||
     acquisitionSnapshot?.job?.state==="running"||!acquisitionSnapshot?.sites?.[selected.id]?.[kind])return;
- const explanation=kind==="collect"?"Puede requerir autorizar Google en el ordenador servidor.":"Se respetará el alcance, robots.txt y límites del workspace.";
+ const explanation=kind==="collect"?(acquisitionSnapshot.sites[selected.id].collect_auth==="service_account"?"Usará la cuenta de servicio configurada.":"Puede requerir autorizar Google en el ordenador servidor."):"Se respetará el alcance, robots.txt y límites del workspace.";
  if(!window.confirm("¿Confirmas que tienes autorización para ejecutar "+kind+" sobre "+selected.label+"? "+explanation))return;
  acquisitionPending=true;renderAcquisition();
  try{
-  const job=await serverJSON("/api/v1/acquisition",{method:"POST",
+  const job=await serverJSON("/api/v1/acquisition",{method:"POST",signal:AbortSignal.timeout(30000),
    headers:{"Content-Type":"application/json","X-MWA-Request":"acquisition"},
    body:JSON.stringify({site_id:selected.id,kind,confirm_authorized:true})});
   acquisitionSnapshot={...acquisitionSnapshot,job};
@@ -251,6 +254,21 @@ async function startAcquisition(kind){
  }finally{acquisitionPending=false;}
  await refreshAcquisition();
 }
+async function cancelAcquisition(){
+ const job=acquisitionSnapshot?.job;
+ if(!job||job.state!=="running"||acquisitionPending||acquisitionReading)return;
+ if(!window.confirm("¿Cancelar la adquisición activa? Se conservan los días ya guardados."))return;
+ acquisitionPending=true;renderAcquisition();
+ try{
+  const result=await serverJSON("/api/v1/acquisition",{method:"POST",signal:AbortSignal.timeout(30000),
+   headers:{"Content-Type":"application/json","X-MWA-Request":"acquisition"},
+   body:JSON.stringify({site_id:job.site_id,kind:"cancel",job_id:job.id,confirm_authorized:true})});
+  acquisitionSnapshot={...acquisitionSnapshot,job:result};
+ }catch(e){$("acquisition-status").textContent=serverError(e)+" · Comprueba el estado antes de repetir.";}
+ finally{acquisitionPending=false;}
+ await refreshAcquisition();
+}
+$("acquisition-cancel").addEventListener("click",()=>cancelAcquisition());
 for(const kind of ["collect","crawl"])$("acquisition-"+kind).addEventListener("click",()=>startAcquisition(kind));
 $("server-site").addEventListener("change",()=>{renderAcquisition();void refreshAcquisition();});
 void refreshAcquisition();

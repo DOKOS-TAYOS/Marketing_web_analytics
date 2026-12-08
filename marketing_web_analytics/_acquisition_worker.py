@@ -3,6 +3,7 @@ import signal
 import sys
 
 from .cli import main
+from .gsc_oauth import enable_worker_auth_deadline
 
 
 def _interrupt(_signum: int, _frame: object) -> None:
@@ -16,4 +17,5 @@ if __name__ == "__main__":
         signal.signal(signal.SIGBREAK, _interrupt)
     # Collect executes the existing desktop OAuth routine directly in this
     # child, rather than starting an independently managed grandchild.
+    enable_worker_auth_deadline()
     raise SystemExit(main(sys.argv[1:], _collection_worker=True))

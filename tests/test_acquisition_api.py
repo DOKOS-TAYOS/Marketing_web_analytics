@@ -131,6 +131,48 @@ class AcquisitionHTTPTests(unittest.TestCase):
             self.assertEqual(client.post(path, auth=self.auth, headers=self.headers,
                                          json=self.body).status_code, 409)
 
+    def test_cancel_reaps_child_and_allows_restart(self) -> None:
+        from marketing_web_analytics.server.acquisition_api import AcquisitionRequest
+        from fastapi import HTTPException
+        process = Mock()
+        process.poll.return_value = None
+        def stopped(*args, **kwargs):
+            process.poll.return_value = 130
+            return 130
+        process.wait.side_effect = stopped
+        with patch("marketing_web_analytics.server.acquisition_api.subprocess.Popen",
+                   return_value=process):
+            first = self.manager.start(AcquisitionRequest(**self.body))
+            with self.assertRaises(HTTPException):
+                self.manager.start(AcquisitionRequest(site_id="alpha", kind="cancel",
+                                   job_id="a" * 32, confirm_authorized=True))
+            self.assertIsNotNone(self.manager._process)
+            cancelled = self.manager.start(AcquisitionRequest(site_id="alpha", kind="cancel",
+                                           job_id=first["id"], confirm_authorized=True))
+            self.assertEqual(cancelled["state"], "cancelled")
+            self.assertIsNone(self.manager._process)
+            process.poll.return_value = None
+            second = self.manager.start(AcquisitionRequest(**self.body))
+            self.assertNotEqual(first["id"], second["id"])
+            self.manager._expire(first["id"])
+            self.assertIsNotNone(self.manager._process)
+            self.manager._expire(second["id"])
+            self.assertEqual(self.manager.status()["job"]["state"], "timed_out")
+            self.assertIsNone(self.manager._process)
+
+    def test_remote_collect_requires_service_account(self) -> None:
+        from marketing_web_analytics.server.acquisition_api import AcquisitionRequest
+        from fastapi import HTTPException
+        spec = AcquisitionRequest(site_id="alpha", kind="collect", confirm_authorized=True)
+        with patch.object(self.manager, "_google_mode", return_value="desktop"):
+            self.assertTrue(self.manager.capabilities()["alpha"]["collect"])
+            self.assertFalse(self.manager.capabilities(remote=True)["alpha"]["collect"])
+            with self.assertRaises(HTTPException) as exc:
+                self.manager.start(spec, remote=True)
+            self.assertEqual(exc.exception.status_code, 403)
+        with patch.object(self.manager, "_google_mode", return_value="service_account"):
+            self.assertTrue(self.manager.capabilities(remote=True)["alpha"]["collect"])
+
     def test_remote_requires_separate_permission(self) -> None:
         from fastapi.testclient import TestClient
         from marketing_web_analytics.server.sites_gateway import (

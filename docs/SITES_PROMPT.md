@@ -61,7 +61,7 @@ behavior on sign-out/account switch and avoid sharing a browser profile.
 
 For the existing Site, update the explicit route/method allowlist with GET
 /api/v1/acquisition and POST /api/v1/acquisition, following
-docs/acquisition-ui.md. For this POST only authorized acquisition operators
+docs/acquisition-ui.md (including kind=cancel, exact job_id and service-account-only remote Collect). For this POST only authorized acquisition operators
 may proceed (not all invited viewers); require both gateway flags and
 server-side authorization/CSRF. Set X-MWA-Request: acquisition, derive the
 actor as above, and forward the original bounded JSON (site_id, kind,

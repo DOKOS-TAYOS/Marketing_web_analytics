@@ -53,10 +53,12 @@ Para importar datos existentes, colócalos en `data/<id>/graph.json` y
 Si la SQLite tiene otro nombre, usa --database NOMBRE.sqlite.
 
 Para recoger histórico nuevo, necesitas acceso de lectura a la propiedad
-de Search Console, Search Console API habilitada en Google Cloud y un cliente
-OAuth de tipo Desktop. Guarda el JSON privado fuera del checkout, por ejemplo
+de Search Console y Search Console API habilitada en Google Cloud. Usa una
+[cuenta de servicio](search-console.md#service-account-for-unattended-collection)
+para Sites y tareas desatendidas, u OAuth Desktop para uso interactivo local.
+Guarda el JSON privado fuera del checkout, por ejemplo
 ../mwa-private/client_secret.json. Usa --client-secrets RUTA si es diferente.
-[Pasos de Google](guia-usuario.md) y [contrato Search Console](search-console.md).
+[Pasos de OAuth Desktop](guia-usuario.md) y [contrato Search Console](search-console.md).
 No hacen falta estas credenciales para visualizar datos existentes.
 
 La configuración principal es
@@ -95,8 +97,8 @@ Una vez confirmada la autorización para la web y la propiedad:
 ~~~
 
 Crawl genera/actualiza data/example/graph.json y Collect añade los días
-pendientes a analytics.sqlite. Cuando Google lo solicite, autoriza en el
-navegador de este ordenador. Abre dist/viewer.html y carga ambos archivos.
+pendientes a analytics.sqlite. Si utilizas OAuth Desktop, autoriza en el
+navegador de este ordenador; una cuenta de servicio no requiere navegador. Abre dist/viewer.html y carga ambos archivos.
 Para solo una de las operaciones usa los comandos de E.
 
 ## C. Servidor local
@@ -205,7 +207,7 @@ No se recrea la interfaz: el Site sirve los assets y API del servidor.
 Al cambiar el túnel solo cambia MWA_BACKEND_URL. Después de verificar
 identidad, autorización y CSRF en la prueba, --allow-actions habilita
 chat/análisis y --allow-acquisition añade adquisición si el workspace
-está configurado. No habilites estas acciones sin esas comprobaciones. Para un entorno ya validado, el comando de gateway con ambas opciones es:
+está configurado. No habilites estas acciones sin esas comprobaciones. Collect remoto requiere una cuenta de servicio en el host; consulta [Google](search-console.md#service-account-for-unattended-collection). Para un entorno ya validado, el comando de gateway con ambas opciones es:
 
 ~~~powershell
 & $py -m marketing_web_analytics.server.sites_gateway --env-file .env --allow-actions --allow-acquisition
@@ -253,7 +255,7 @@ o cambias el catálogo. [Operación avanzada y recuperación](workspace.md).
 | --- | --- |
 | No aparece un sitio | ID y directorio; graph.json debe existir y su alcance coincidir |
 | No hay histórico | SQLite, propiedad exacta y fechas |
-| No aparece Collect | [acquisition], propiedad, dependencias Google y JSON OAuth |
+| No aparece Collect | [acquisition], propiedad, dependencias Google y JSON válido; Sites exige cuenta de servicio |
 | No funciona Local | alias /v1/models, puerto, GGUF, contexto y logs de llama.cpp |
 | No funciona Cloud | clave, modelo habilitado, consentimiento, presupuesto y tarifas |
 | No conecta Sites | gateway, token, URL activa, ruta y autorización del Site |

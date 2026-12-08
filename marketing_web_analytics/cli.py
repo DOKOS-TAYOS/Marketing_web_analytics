@@ -366,7 +366,7 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
                     _LOG.info("Collection: %d/%d days reused; no authentication or requests",
                               len(plan), len(plan))
                     return 0
-            _LOG.info("Preparing desktop authorization (use your own authorized Google account)")
+            _LOG.info("Preparing authorized Google credentials (desktop or dedicated service account)")
             with open_google_query(args.client_secrets) as query:
                 result = collect_range(query, args.database, args.property, args.start, args.end,
                                        max_requests=args.max_requests, resume=args.resume)

@@ -17,7 +17,7 @@ claves arbitrarios desde el cliente.
 | GET /ready | Presencia de fuentes y recursos; sin comprobar la red |
 | GET /api/v1/status | Estado, contadores por ruta y perfiles |
 | GET /api/v1/acquisition | Capacidad y último estado de adquisición workspace |
-| POST /api/v1/acquisition | X-MWA-Request: acquisition; JSON site_id, kind, confirm_authorized=true; HTTP 202; ver [adquisición](acquisition-ui.md) |
+| POST /api/v1/acquisition | X-MWA-Request: acquisition; JSON site_id, kind (collect/crawl/cancel), confirm_authorized=true; job_id exacto al cancelar; HTTP 202; ver [adquisición](acquisition-ui.md) |
 | GET /api/v1/diagnostics | Recursos del proceso, métricas HTTP, uso IA y presupuesto histórico |
 | GET /api/v1/diagnostics/events?limit=100 | Últimos eventos sanitizados; límite 1–500; identifier opcional para correlación |
 | GET /api/v1/sites | Catálogo registrado |

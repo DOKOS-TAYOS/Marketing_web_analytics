@@ -1,7 +1,11 @@
-"""Opt-in desktop OAuth; fixed Google endpoints, no saved tokens."""
+"""Desktop or explicitly configured service-account OAuth; no saved access tokens."""
 import json
 import logging
+import os
+from threading import Lock, Timer
 from contextlib import contextmanager
+from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from urllib.parse import quote
@@ -16,14 +20,55 @@ API = "https://www.googleapis.com/webmasters/v3/sites/"
 TOKEN = "https://oauth2.googleapis.com/token"
 AUTH = ("https://accounts.google.com/o/oauth2/auth",
         "https://accounts.google.com/o/oauth2/v2/auth")
+_AUTH_WORKER = False
+AUTH_DEADLINE_SECONDS = 240
 
 
-def load_client_config(path: Path) -> dict:
+def enable_worker_auth_deadline() -> None:
+    """Only private, disposable collection child entry points may enable this."""
+    global _AUTH_WORKER
+    _AUTH_WORKER = True
+
+
+@contextmanager
+def _authorization_deadline() -> Iterator[None]:
+    if not _AUTH_WORKER:
+        yield
+        return
+    lock = Lock()
+    finished = False
+
+    def expire() -> None:
+        with lock:
+            if not finished:
+                # No collection or SQLite writes have started. The parent
+                # reaps this dedicated worker and releases the OS lock.
+                os._exit(124)
+
+    timer = Timer(AUTH_DEADLINE_SECONDS, expire)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    finally:
+        with lock:
+            finished = True
+            timer.cancel()
+
+
+def _read_credentials(path: Path) -> dict:
     with path.open("rb") as stream:
         raw = stream.read(65537)
     if len(raw) > 65536:
         raise ValueError("Client configuration too large")
-    config = json.loads(raw.decode("utf-8"))
+    config = json.loads(raw.decode("utf-8-sig"))
+    if not isinstance(config, dict):
+        raise ValueError("Invalid Google credential file")
+    return config
+
+
+def load_client_config(path: Path) -> dict:
+    config = _read_credentials(path)
     installed = config.get("installed") if isinstance(config, dict) else None
     if not isinstance(installed, dict) or "web" in config:
         raise ValueError("Desktop client configuration required")
@@ -37,6 +82,72 @@ def load_client_config(path: Path) -> dict:
     return {"installed": {**{k: installed[k] for k in
                              ("client_id", "client_secret", "auth_uri", "token_uri")},
                           "redirect_uris": ["http://127.0.0.1"]}}
+
+
+def load_service_account(path: Path) -> dict:
+    """Accept only a dedicated Google service account with the fixed token endpoint."""
+    config = _read_credentials(path)
+    if (config.get("type") != "service_account" or config.get("token_uri") != TOKEN
+            or config.get("universe_domain", "googleapis.com") != "googleapis.com"
+            or "installed" in config or "web" in config):
+        raise ValueError("Invalid service account configuration")
+    email, key = config.get("client_email"), config.get("private_key")
+    if (not isinstance(email, str) or not email.endswith(".gserviceaccount.com")
+            or any(ord(c) <= 32 or ord(c) == 127 for c in email)
+            or not isinstance(key, str) or not key.startswith("-----BEGIN PRIVATE KEY-----")):
+        raise ValueError("Invalid service account configuration")
+    result = {"type": "service_account", "client_email": email, "private_key": key,
+              "token_uri": TOKEN}
+    key_id = config.get("private_key_id")
+    if isinstance(key_id, str):
+        result["private_key_id"] = key_id
+    return result
+
+
+def credential_mode(path: Path) -> str:
+    """Determine mode from the explicit private file; never discover ambient credentials."""
+    if _read_credentials(path).get("type") == "service_account":
+        load_service_account(path)
+        return "service_account"
+    load_client_config(path)
+    return "desktop"
+
+
+@contextmanager
+def _service_query(path: Path):
+    try:
+        from google.oauth2.service_account import Credentials
+        from google.auth.transport.requests import AuthorizedSession, Request
+        from requests import Session
+    except ImportError:
+        raise GscError("optional_dependency_missing") from None
+
+    class TokenSession(Session):
+        def request(self, method: str, url: str, **kwargs: object):
+            if url != TOKEN:
+                raise ValueError("Unexpected token endpoint")
+            kwargs["allow_redirects"] = False
+            kwargs["timeout"] = (5, 15)
+            return super().request(method, url, **kwargs)
+
+    with TokenSession() as transport:
+        transport.trust_env = False
+        session = None
+        try:
+            with _quiet():
+                credentials = Credentials.from_service_account_info(
+                    load_service_account(path), scopes=[READONLY_SCOPE])
+                session = AuthorizedSession(credentials, auth_request=Request(session=transport),
+                                            max_refresh_attempts=0, refresh_timeout=15)
+                session.trust_env = False
+            _LOG.info("Using dedicated read-only Google service account")
+        except Exception:
+            raise GscError("authorization_failed") from None
+        try:
+            yield make_query(session)
+        finally:
+            with _quiet():
+                session.close()
 
 
 def _dependencies():
@@ -105,6 +216,10 @@ def make_query(session):
 
 @contextmanager
 def open_google_query(client_path: Path):
+    if credential_mode(client_path) == "service_account":
+        with _service_query(client_path) as query:
+            yield query
+        return
     _LOG.debug("Validating desktop client configuration")
     config = load_client_config(client_path)
     flow_type, session_type = _dependencies()
@@ -112,10 +227,11 @@ def open_google_query(client_path: Path):
     flow = session = None
     try:
         try:
-            with _quiet():
+            with _authorization_deadline(), _quiet():
                 flow = flow_type.from_client_config(
                     config, scopes=[READONLY_SCOPE], autogenerate_code_verifier=True)
                 flow.oauth2session.trust_env = False
+                flow.fetch_token = partial(flow.fetch_token, timeout=15)
                 credentials = flow.run_local_server(
                     host="127.0.0.1", port=0, open_browser=True,
                     timeout_seconds=180, authorization_prompt_message=None,

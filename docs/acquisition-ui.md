@@ -10,8 +10,7 @@ Usa config.toml basado en [config.workspace.example.toml](../config.workspace.ex
 Conserva el directorio, propiedad exacta y alcance del grafo existente: sus
 campos site, allowed_hosts y crawl.scope deben coincidir con el workspace.
 Instala .[server,ai,intelligence] y requirements-gsc.txt para Collect.
-Configura el cliente OAuth Desktop privado de Search Console y el acceso
-autorizado a la propiedad. Habilita explícitamente:
+Configura un JSON de cuenta de servicio o cliente OAuth Desktop privado y el acceso autorizado a la propiedad. Habilita explícitamente:
 
 ~~~toml
 [acquisition]
@@ -32,11 +31,14 @@ consulta aproximadamente cada cinco segundos mientras el panel está visible.
 Al terminar, pulsa Recargar. Si Collect crea la primera base SQLite del
 sitio, reinicia el servidor para incorporar esa base al catálogo.
 
-Collect utiliza OAuth Desktop: si faltan días, el navegador del ordenador
-servidor solicita consentimiento (180 segundos de callback). No se guardan
-tokens ni se transmite el login al Site. No es adquisición desatendida.
-Sin dependencias Google, archivo de cliente o propiedad, Collect no se
-habilita. Crawl conserva el grafo completo anterior ante un rastreo parcial;
+Collect admite una cuenta de servicio (recomendada para Sites y automatización)
+o el antiguo OAuth Desktop local. El JSON explícito de [search_console].client_secrets
+determina el modo; sigue [la configuración de Google](search-console.md#service-account-for-unattended-collection).
+El modo Desktop abre el navegador del servidor, tiene un límite de callback
+de 180 segundos y un plazo duro de autorización de 240 segundos en el proceso
+aislado. El Site no puede iniciar Collect interactivo. No se guardan tokens
+de acceso ni se transmiten credenciales al Site. Sin dependencias, credencial
+válida o propiedad, Collect no se habilita. Crawl conserva el grafo completo anterior ante un rastreo parcial;
 Collect conserva transacciones diarias.
 
 Solo un trabajo web simultáneo. Un bloqueo de sistema operativo por
@@ -47,10 +49,9 @@ ejecutes sobre los mismos datos. No uses varios servidores ni un sistema
 de archivos compartido.
 
 El último estado web es memoria del servidor, no historial durable:
-running, completed (0), partial (1), cancelled (130) o failed. Consulta
+running, completed (0), partial (1), cancelled (130), timed_out o failed. Consulta
 los logs locales crawl-*.log y gsc-*.log por sitio. No se exponen logs,
-rutas privadas, tokens ni stdout al navegador. No hay reintento automático.
-Al parar el servidor se solicita la interrupción del hijo y se fuerza su
+rutas privadas, tokens ni stdout al navegador. No hay reintento automático. Pulsa Cancelar adquisición para interrumpir y esperar la salida del proceso; los días completos permanecen guardados. Un watchdog independiente del navegador limita Collect a 300 + 60 × max_requests segundos y Crawl a max_duration_seconds + 120 segundos. Al parar el servidor se solicita la interrupción del hijo y se fuerza su
 cierre si no termina. Tras un cierre abrupto, comprueba los procesos
 pendientes antes de reiniciar; el bloqueo evita solapar trabajos cooperantes.
 
@@ -62,7 +63,7 @@ X-MWA-Request: acquisition, JSON de hasta 1024 bytes con site_id, kind
 (collect/crawl), confirm_authorized=true, autenticación y origen válidos.
 Devuelve HTTP 202, 403 si no autorizado o 409 si hay trabajo activo o el
 workspace cambió (reinicia el servidor). Consulta GET antes de repetir
-una operación cuyo resultado es incierto.
+una operación cuyo resultado es incierto. Para cancelar, POST a la misma ruta con kind="cancel", site_id del trabajo activo, job_id exacto y confirm_authorized=true. El gateway marca internamente el acceso remoto y no permite lanzar OAuth Desktop desde Sites. El estado incluye collect_auth (desktop, service_account o null).
 
 El gateway requiere ambas opciones --allow-actions y --allow-acquisition.
 En el Site, restringe el POST a operadores explícitamente autorizados,
