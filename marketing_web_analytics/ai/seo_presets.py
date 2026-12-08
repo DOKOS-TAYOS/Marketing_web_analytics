@@ -19,13 +19,13 @@ def _result(columns: list[str], rows: list, es: str, en: str, **meta: object) ->
 
 def _comparison_available(request: ChatRequest) -> bool:
     days = (request.end - request.start).days + 1
-    return 1 <= days <= 183 and request.start.toordinal() > days
+    return days >= 1 and request.start.toordinal() > days
 
 
 def _comparison_unavailable(columns: list[str]) -> dict:
     return _result(columns, [],
-                   "La comparación requiere un intervalo anterior válido y un periodo seleccionado de hasta 183 días.",
-                   "Comparison requires a valid preceding interval and a selected period of at most 183 days.",
+                   "La comparación requiere un intervalo anterior válido en el calendario.",
+                   "Comparison requires a valid preceding calendar interval.",
                    comparable_coverage=False)
 
 
@@ -134,17 +134,28 @@ def daily_analysis(dataset: Dataset, request: ChatRequest,
     if (metric not in {"clicks", "impressions"} or type(window) is not int
             or not 2 <= window <= 100):
         raise ValueError("Invalid daily analysis")
-    raw = aggregate(dataset, request.start, request.end, "day", limit=366)
+    raw = aggregate(dataset, request.start, request.end, "day", limit=None)
     items = raw["items"]
     days = raw["requested_days"]
     coverage = raw["coverage"]
     meta = {"coverage": coverage, "requested_days": days, "has_next": False, "daily": True}
+
+    def sampled(rows: list) -> list:
+        # Statistics always use the complete series; only presentation is
+        # reduced, with both ends retained. Never silently keep the first year.
+        if len(rows) <= 500:
+            return rows
+        meta["has_next"] = True
+        meta["daily"] = False
+        meta["display_sampled"] = True
+        return [rows[i * (len(rows)-1) // 499] for i in range(500)]
     complete = len(items) == len(coverage) == days and all(
         d["status"] == "visible_exhausted" for d in coverage)
     values = [r[metric] for r in items]
     needed = 14 if operation == "anomalies" else window if operation == "moving_average" else 2
     if not complete or len(values) < needed:
-        return _result(["day", metric], [[r["key"], r[metric]] for r in items],
+        rows = sampled([[r["key"], r[metric]] for r in items])
+        return _result(["day", metric], rows,
                        f"Análisis no calculado: se requieren al menos {needed} días consecutivos "
                        "con filas visibles y cobertura sin límites.",
                        f"Analysis not computed: at least {needed} consecutive days "
@@ -158,15 +169,20 @@ def daily_analysis(dataset: Dataset, request: ChatRequest,
     if operation == "moving_average":
         rows = [[r["key"], r[metric], statistics.fmean(values[i+1-window:i+1]) if i+1>=window else None]
                 for i,r in enumerate(items)]
-        return _result(["day", metric, "moving_average"], rows,
-                       f"Media móvil retrospectiva de {window} días; sin valores antes de completar la ventana.",
-                       f"Trailing {window}-day moving average; no values before a full window.",
+        rows = sampled(rows)
+        es = f"Media móvil retrospectiva de {window} días; sin valores antes de completar la ventana."
+        en = f"Trailing {window}-day moving average; no values before a full window."
+        if meta.get("display_sampled"):
+            es += " Cálculo diario completo; presentación muestreada a 500 puntos."
+            en += " Full daily calculation; presentation sampled to 500 points."
+        return _result(["day", metric, "moving_average"], rows, es, en,
                        analysis_available=True, **meta)
     if operation != "anomalies":
         raise ValueError("Unknown daily analysis")
     mean, sd = statistics.fmean(values), statistics.stdev(values)
     rows = [[r["key"], r[metric], (r[metric]-mean)/sd] for r in items
             if sd and abs((r[metric]-mean)/sd) >= 3]
+    rows = sampled(rows)
     return _result(["day", metric, "z_score"], rows,
                    "Candidatos a anomalías: |z| ≥ 3 con media y desviación muestral del intervalo; "
                    "no corrige estacionalidad ni prueba significación. Si no hay filas, no hay candidatos según este criterio.",

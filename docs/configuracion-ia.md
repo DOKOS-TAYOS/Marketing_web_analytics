@@ -123,8 +123,8 @@ Cada perfil admite `classification_batch_size` (1–48, por defecto 12) y `class
 
 ## Perfil para modelos locales pequeños
 
-El prompt del plan básico es `chat-plan-v5` y el del agente avanzado
-`agent-v9`. Local utiliza un catálogo fijo de operaciones frecuentes y
+El prompt del plan básico es `chat-plan-v6` y el del agente avanzado
+`agent-v10`. Local utiliza un catálogo fijo de operaciones frecuentes y
 una salida de planificación acotada a 512 tokens; las consultas sencillas
 no requieren una segunda generación. Las operaciones especializadas reciben
 un único esquema adicional de familia, con el mismo límite de 512 tokens.

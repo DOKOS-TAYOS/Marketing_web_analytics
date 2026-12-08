@@ -72,8 +72,8 @@ def _range(start: date, end: date) -> int:
     if type(start) is not date or type(end) is not date:
         raise ValueError("Expected calendar dates")
     days = (end - start).days + 1
-    if not 1 <= days <= 366:
-        raise ValueError("Select between one and 366 days")
+    if days < 1:
+        raise ValueError("Select an ordered calendar interval")
     return days
 
 
@@ -111,7 +111,8 @@ def _checked_coverage(connection: sqlite3.Connection, args: list[str]) -> list[t
 
 def viewer_data(dataset: Dataset, start: date, end: date) -> dict:
     """Reuse the existing bounded detailed export contract; never send a database file."""
-    _range(start, end)
+    if _range(start, end) > 366:
+        raise ValueError("Detailed viewer-data export supports up to 366 days; use viewer-records")
     _analytics_source(dataset)
     assert dataset.database is not None and dataset.property is not None
     return summarize_pages(dataset.database, dataset.property, start, end, include_details=True)
@@ -129,11 +130,14 @@ def _metric(key: str, clicks: int, impressions: int, weighted: float) -> dict:
 
 def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
               page: str | None = None, query: str | None = None,
-              limit: int = 100, offset: int = 0, sort: Sort = 'impressions',
-              query_contains: str | None = None) -> dict:
+              limit: int | None = 100, offset: int = 0, sort: Sort = 'impressions',
+              query_contains: str | None = None, whole_series: bool = False) -> dict:
     """Aggregate visible page/query rows with fixed SQL and an explicit coverage window."""
     days = _range(start, end)
-    if group not in _GROUPS or sort not in _SORT or type(limit) is not int or not 1 <= limit <= 500:
+    if (group not in _GROUPS or sort not in _SORT
+            or (limit is None and (group != "day" or offset or whole_series))
+            or (limit is not None and (type(limit) is not int or not 1 <= limit <= 500))
+            or (whole_series and (group != "day" or offset))):
         raise ValueError("Invalid grouping or limit")
     if type(offset) is not int or not 0 <= offset <= 100_000:
         raise ValueError("Invalid offset")
@@ -146,6 +150,16 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
         raise ValueError("Invalid literal query substring")
     uri, prop = _analytics_source(dataset)
     column = _GROUPS[group]
+    bucket_days = 1
+    if whole_series and limit is not None and days > limit:
+        # Fixed-width calendar buckets cover the entire selected interval,
+        # not just the first LIMIT days. ISO dates and integer widths are
+        # application-generated; no model-supplied SQL is interpolated.
+        bucket_days = (days + limit - 1) // limit
+        origin = start.isoformat()
+        column = (f"date('{origin}', '+' || "
+                  f"(CAST(julianday(day)-julianday('{origin}') AS INTEGER)/{bucket_days}*{bucket_days}) "
+                  "|| ' days')")
     args = [prop, start.isoformat(), end.isoformat()]
     where = "property=? AND day BETWEEN ? AND ?"
     filters = list(args)
@@ -160,14 +174,14 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
         where += " AND instr(lower(query), lower(?)) > 0"
         filters.append(query_contains)
     order = column if group in {"day", "total"} else _SORT[sort] + ", " + column
-    with _read_connection(uri, deadline_seconds=15) as connection:
+    with _read_connection(uri, deadline_seconds=60) as connection:
         connection.execute("BEGIN")
         coverage = _checked_coverage(connection, args)
-        # The only interpolated identifiers are selected from the fixed mapping above.
+        # Fixed identifiers and application-generated calendar buckets only.
         rows = connection.execute(
             f"SELECT {column}, SUM(clicks), SUM(impressions), SUM(position*impressions) "
             f"FROM observation WHERE {where} GROUP BY {column} ORDER BY {order} LIMIT ? OFFSET ?",
-            (*filters, limit + 1, offset),
+            (*filters, -1 if limit is None else limit + 1, offset),
         ).fetchall()
     return {
         "dataset_id": dataset.id, "property": prop, "start": start.isoformat(),
@@ -178,7 +192,8 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
         "coverage": [{"day": d, "status": status, "row_count": count}
                      for d, status, count in coverage],
         "items": [_metric(*row) for row in rows[:limit]],
-        "offset": offset, "has_next": len(rows) > limit,
+        "offset": offset, "has_next": limit is not None and len(rows) > limit,
+        **({"bucket_days": bucket_days} if bucket_days > 1 else {}),
     }
 
 
@@ -191,7 +206,7 @@ def seo_opportunities(dataset: Dataset, start: date, end: date, *,
     uri, prop = _analytics_source(dataset)
     column = _GROUPS[group]
     args = [prop, start.isoformat(), end.isoformat()]
-    with _read_connection(uri, deadline_seconds=15) as connection:
+    with _read_connection(uri, deadline_seconds=60) as connection:
         connection.execute("BEGIN")
         coverage = _checked_coverage(connection, args)
         rows = connection.execute(
@@ -209,7 +224,7 @@ def traffic_changes(dataset: Dataset, start: date, end: date, *,
                     direction: Literal["gains", "losses"], limit: int) -> dict:
     """Compare page clicks over adjacent periods, excluding unobserved groups."""
     days = _range(start, end)
-    if (days > 183 or start.toordinal() <= days or direction not in {"gains", "losses"}
+    if (start.toordinal() <= days or direction not in {"gains", "losses"}
             or type(limit) is not int or not 1 <= limit <= 50):
         raise ValueError("Invalid adjacent-period comparison")
     previous_start, previous_end = start - timedelta(days=days), start - timedelta(days=1)
@@ -217,7 +232,7 @@ def traffic_changes(dataset: Dataset, start: date, end: date, *,
     args = [prop, previous_start.isoformat(), end.isoformat()]
     order = "DESC" if direction == "gains" else "ASC"
     sign = ">" if direction == "gains" else "<"
-    with _read_connection(uri, deadline_seconds=15) as connection:
+    with _read_connection(uri, deadline_seconds=60) as connection:
         connection.execute("BEGIN")
         coverage = _checked_coverage(connection, args)
         complete = len(coverage) == 2 * days and all(s == "visible_exhausted" for _,s,_ in coverage)

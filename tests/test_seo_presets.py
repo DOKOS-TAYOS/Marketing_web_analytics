@@ -47,19 +47,32 @@ class SpecialistTests(unittest.TestCase):
         self.assertFalse(missing["comparable_coverage"])
         self.assertTrue(all(r[3:] == [None,None] for r in missing["rows"]))
 
-    def test_oversized_comparison_reports_limit_without_reading_data(self) -> None:
-        from unittest.mock import patch
-        from marketing_web_analytics.ai.seo_presets import compare_previous, rank_changes
+    def test_long_comparison_and_daily_statistics_use_all_history(self) -> None:
+        from datetime import timedelta
+        from history_fixture import create_history
+        from marketing_web_analytics.server.settings import Dataset
+        from marketing_web_analytics.ai.seo_presets import compare_previous, rank_changes, daily_analysis
 
-        req = self.request.model_copy(update={"start":date(2026,1,1)})
-        with patch("marketing_web_analytics.ai.seo_presets._compare") as compare, patch(
-                "marketing_web_analytics.ai.seo_presets.traffic_changes") as changes:
-            for result in (compare_previous(self.dataset,req),rank_changes(self.dataset,req,"gains",10)):
-                self.assertFalse(result["comparable_coverage"])
-                self.assertEqual(result["rows"],[])
-                self.assertIn("183",result["summary_es"])
-            compare.assert_not_called()
-            changes.assert_not_called()
+        db = self.db.with_name("long.sqlite")
+        start, end = create_history(db, rows_per_day=3)
+        dataset = Dataset("demo", "Demo", self.dataset.graph, db, self.prop)
+        whole = self.request.model_copy(update={"start":start,"end":end})
+        latter = whole.model_copy(update={"start":start+timedelta(days=251)})
+        comparison = compare_previous(dataset,latter)
+        self.assertTrue(comparison["comparable_coverage"])
+        self.assertEqual(comparison["rows"][0], ["clicks",753,753,0,0.0])
+        changes = rank_changes(dataset,latter,"gains",10)
+        self.assertTrue(changes["comparable_coverage"])
+        self.assertEqual(changes["rows"], [])
+        trend = daily_analysis(dataset,whole,"trend","clicks",7)
+        self.assertTrue(trend["analysis_available"])
+        self.assertEqual(dict(trend["rows"]), {"days":502,"mean":3.0,"slope_per_day":0.0})
+        moving = daily_analysis(dataset,whole,"moving_average","clicks",2)
+        self.assertTrue(moving["analysis_available"])
+        self.assertEqual(len(moving["rows"]),500)
+        self.assertTrue(moving["display_sampled"])
+        self.assertEqual(moving["rows"][0],[start.isoformat(),3,None])
+        self.assertEqual(moving["rows"][-1],[end.isoformat(),3,3.0])
 
     def test_traffic_changes_observed_groups_only_and_scope(self) -> None:
         from marketing_web_analytics.ai.seo_presets import rank_changes

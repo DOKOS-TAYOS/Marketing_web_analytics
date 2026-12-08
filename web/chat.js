@@ -81,6 +81,17 @@ function chatResultTable(value){
  for(const c of value.columns)row.append(text("th",String(c)));head.append(row);
  for(const values of value.rows){if(!Array.isArray(values)||values.length!==value.columns.length)continue;const tr=text("tr");for(const v of values){const td=text("td");if(typeof v==="string"&&safeWebURL(v))td.append(externalPageLink(v));else td.textContent=v==null?"—":typeof v==="number"?analyticalNumber(v):String(v);tr.append(td);}body.append(tr);}el.append(head,body);root.append(el);return root;
 }
+function chatCoverageNote(value){
+ const summary=value?.coverage_summary;
+ if(summary&&Number.isSafeInteger(summary.collected_days)&&Number.isSafeInteger(summary.requested_days)&&Number.isSafeInteger(summary.capped_days))return summary.collected_days+"/"+summary.requested_days+" días recogidos · "+summary.capped_days+" limitados";
+ if(Array.isArray(value?.coverage)){const capped=value.coverage.filter(r=>Array.isArray(r)?r[1]==="row_cap":r.status==="row_cap").length;return value.coverage.length+"/"+value.requested_days+" días recogidos · "+capped+" limitados";}
+ return "";
+}
+function chatSeriesNote(value){
+ if(Number.isSafeInteger(value?.bucket_days)&&value.bucket_days>1)return "Agrupación de "+value.bucket_days+" días sobre todo el intervalo; fechas de inicio de los bloques.";
+ if(value?.display_sampled)return "Presentación muestreada a un máximo de 500 puntos del intervalo.";
+ return "";
+}
 function chatChart(value){
  const x=value.x,series=value.series,kind=value.chart_type;if(!Array.isArray(x)||!x.length||x.length>500||!Array.isArray(series)||!series.length||series.length>4||!["bar","line","scatter"].includes(kind)||series.some(s=>!Array.isArray(s.values)||s.values.length!==x.length))return text("p","Gráfica no disponible.","muted");
  const finite=v=>typeof v==="number"&&Number.isFinite(v),values=series.flatMap(s=>s.values.filter(finite));if(!values.length)return text("p","Sin datos numéricos.","muted");
@@ -105,7 +116,9 @@ function chatChart(value){
  figure.append(text("figcaption",String(value.title||"Gráfica")),graphic);
  const legend=text("div",null,"chat-chart-legend");for(let k=0;k<series.length;k++){const item=text("span");const dot=svg("svg",{viewBox:"0 0 12 12","aria-hidden":"true"});dot.append(svg("circle",{cx:6,cy:6,r:5,fill:CHAT_COLORS[k]}));item.append(dot,text("span",series[k].label));legend.append(item);}figure.append(legend);
  if(value.has_next)figure.append(text("p","Serie construida sobre un resultado limitado.","muted"));
- if(Array.isArray(value.coverage)){const capped=value.coverage.filter(r=>Array.isArray(r)?r[1]==="row_cap":r.status==="row_cap").length;figure.append(text("small",value.coverage.length+"/"+value.requested_days+" días recogidos · "+capped+" limitados","muted"));}
+ const coverageNote=chatCoverageNote(value),seriesNote=chatSeriesNote(value);
+ if(coverageNote)figure.append(text("small",coverageNote,"muted"));
+ if(seriesNote)figure.append(text("small",seriesNote,"muted"));
  if(temporal&&value.daily)figure.append(text("small","Eje temporal real; los días sin observación interrumpen la línea.","muted"));
  figure.append(chatDetails("Datos de la gráfica",chatResultTable({columns:[value.x_label,...series.map(s=>s.label)],rows:x.map((v,i)=>[v,...series.map(s=>s.values[i])])})));return figure;
 }
@@ -124,7 +137,7 @@ function chatRichBlocks(blocks){
    const value=block.value;if(!value||typeof value!=="object")continue;
    if(value.kind==="chart")root.append(chatChart(value));else if(value.kind==="diagram")root.append(chatDiagram(value));else if(value.kind==="table"){
     root.append(chatResultTable(value));if(value.has_next||value.source_truncated)root.append(text("p","Resultado limitado: no equivale al conjunto completo.","muted"));
-    if(Array.isArray(value.coverage)){const capped=value.coverage.filter(r=>Array.isArray(r)?r[1]==="row_cap":r.status==="row_cap").length;root.append(text("small",value.coverage.length+"/"+value.requested_days+" días recogidos · "+capped+" limitados","muted"));}
+    const coverageNote=chatCoverageNote(value),seriesNote=chatSeriesNote(value);if(coverageNote)root.append(text("small",coverageNote,"muted"));if(seriesNote)root.append(text("small",seriesNote,"muted"));
     if(Number.isFinite(value.input_rows))root.append(text("small","Estadística sobre "+value.input_rows+" filas devueltas.","muted"));
    }else root.append(chatDetails("Resultado",text("pre",JSON.stringify(value,null,2))));
   }}return root;
@@ -140,7 +153,7 @@ function renderChatTurn(question,result){
  else if(data?.coverage&&Number.isFinite(data.pages))assistant.append(metricGrid([["Páginas",fmt(data.pages)],["Enlaces",fmt(data.links)],["Errores",fmt(data.error_pages)],["Observadas",fmt(data.coverage.observed)]]));
  else if(data)assistant.append(chatDetails("Datos",text("pre",JSON.stringify(data,null,2))));
  const chips=text("div",null,"chat-chips"),metadata=text("div");metadata.append(text("p",[result.provider,result.model,result.cached?"Caché del plan":result.cost_nanos===null?"Coste desconocido":Number.isFinite(result.cost_nanos)?"Coste API estimado $"+(result.cost_nanos/1e9).toFixed(6):null].filter(Boolean).join(" · ")));
- if(Array.isArray(data?.coverage))metadata.append(text("p",data.coverage.length+"/"+data.requested_days+" días recogidos"+(data.has_next?" · Resultados limitados":"")));
+ const coverageNote=chatCoverageNote(data),seriesNote=chatSeriesNote(data);if(coverageNote)metadata.append(text("p",coverageNote+(data.has_next?" · Resultados limitados":"")));if(seriesNote)assistant.append(text("p",seriesNote,"muted"));
  if(result.usage)metadata.append(text("pre",JSON.stringify(result.usage,null,2)));
  chips.append(chatDetails(result.cached?"Caché":"Detalles",metadata));
  if(result.plan)chips.append(chatDetails("Plan",text("pre",JSON.stringify(result.plan,null,2))));

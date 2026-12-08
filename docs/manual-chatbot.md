@@ -33,10 +33,18 @@ y el registro de presupuesto se mantienen independientes.
 El chat utiliza las fechas de los campos Desde/Hasta al pulsar Enviar, incluso
 si todavía no se han aplicado al visor. Una consulta en curso conserva el
 intervalo con el que empezó; la siguiente usa el intervalo actualizado.
-Selecciona de 1 a 366 días. El visor admite históricos más amplios, pero el
-chat avisa y deshabilita el envío para esos intervalos. Los turnos anteriores
-pueden ayudar a resolver referencias, pero sus fechas no sustituyen a las de
-la nueva petición y no se reenvían cifras ni resultados históricos.
+No hay un límite fijo de días para el chatbot. En la vista Chatbot, el botón
+Todo selecciona el histórico completo sin descargar las observaciones al
+navegador; Enviar consulta la base de datos directamente. El botón Aplicar
+sigue actualizando las demás vistas del visor, lo que puede exigir más
+memoria. Si esa actualización falla, el chat conserva las fechas elegidas.
+Los turnos anteriores ayudan a resolver referencias, pero sus fechas no
+sustituyen a las de la nueva petición y no se reenvían cifras históricas.
+Los totales y rankings incluyen todas las filas visibles del intervalo. Las
+series que superan su presupuesto de puntos se agrupan en bloques de días
+de tamaño uniforme, con las fechas de inicio como etiquetas y el ancho de
+bloque indicado; no se descarta la parte final del histórico. Los días
+ausentes no se imputan a cero.
 En `dist/viewer.html` se conserva el comportamiento autónomo anterior:
 consultas locales por reglas, sin modelo ni conexiones de red.
 
@@ -44,8 +52,9 @@ consultas locales por reglas, sin modelo ni conexiones de red.
 
 - Rankings de páginas y consultas por impresiones, clics, CTR o posición.
 - Totales y series diarias, con filtros exactos de página o consulta.
-- Comparación con el intervalo inmediatamente anterior de igual duración
-  (hasta 183 días, para leer ambos intervalos en una transacción).
+- Comparación con el intervalo inmediatamente anterior de igual duración,
+  leído en una misma transacción; si no hay cobertura comparable, no se
+  calculan diferencias.
 - Resumen estructural del grafo registrado, independiente de las fechas.
 - Búsqueda literal en documentos previamente recuperados, con URL, fecha y hash. No envía documentos al modelo.
 - Respuesta explícita de operación no disponible.
@@ -88,7 +97,7 @@ Las familias especializadas de Local incluyen:
 
 | Familia | Operaciones deterministas |
 | --- | --- |
-| SEO | Comparación de totales con el intervalo inmediatamente anterior de igual duración (hasta 183 días), ganancias/pérdidas de clics por página y oportunidades por página/consulta |
+| SEO | Comparación de totales con el intervalo inmediatamente anterior de igual duración, ganancias/pérdidas de clics por página y oportunidades por página/consulta |
 | Estructura | Páginas con errores observados, enlaces a destinos HTTP 4xx/5xx y candidatas sin enlaces entrantes de otras páginas (excluye la raíz) |
 | Tendencias | Pendiente lineal diaria, media móvil retrospectiva de 2–100 días y candidatos a anomalías por z-score |
 
@@ -142,7 +151,7 @@ Las estadísticas trabajan sobre filas devueltas por la herramienta, no sobre fi
 
 SQL generado nunca se ejecuta en la fuente original. Al primer uso se copian exclusivamente las filas del ámbito autorizado a SQLite en memoria (hasta 100.000 filas y 16 MiB de texto), y se reutiliza esa copia en el mismo turno. Se rechazan ámbitos mayores, no se muestrean silenciosamente. El motor aplica query_only, autorizador de operaciones/columnas/funciones, límites de SQLite, plazo y progreso; no admite escrituras, ATTACH, PRAGMA, extensiones ni acceso a tablas internas. Se permiten SELECT y CTE no recursivas. La salida requiere alias únicos y hasta 500 filas/64 KiB. Para grandes intervalos usa metrics, que agrega en origen sin copiar filas. No existe aislamiento de proceso independiente para esta primera versión; el servicio sigue siendo de operador privado.
 
-Por defecto, hasta doce inferencias por turno y plazo cooperativo de 300 segundos (no cancelación estricta); cada llamada tiene el timeout del perfil o el tiempo restante. `agent_max_calls`, `agent_timeout_seconds` y `agent_budget_nanos` se pueden configurar en `[ai]`; sin presupuesto de agente explícito, se conserva el límite por llamada como máximo acumulado. Cada resultado para el modelo está limitado a 24 kB y el contexto total de datos a 48 kB; la cobertura se representa de forma compacta y se referencia si es idéntica a una anterior, conservando todas las fechas y recuentos en los resultados originales; la respuesta visual a 96 kB. Los resultados se mantienen en memoria y no se guardan en la caché de inferencia del servidor. Se conserva la contabilidad duradera. Cada conversación del navegador sigue limitada a diez mensajes; los resultados intermedios no se reenvían en turnos posteriores. El modelo puede equivocarse al interpretar datos; consulta las tablas y los avisos. El filtro de identificadores cloud es conservador, no una garantía de anonimización.
+Por defecto, hasta doce inferencias por turno y plazo cooperativo de 300 segundos (no cancelación estricta); cada llamada tiene el timeout del perfil o el tiempo restante. `agent_max_calls`, `agent_timeout_seconds` y `agent_budget_nanos` se pueden configurar en `[ai]`; sin presupuesto de agente explícito, se conserva el límite por llamada como máximo acumulado. Las consultas SQL fijas de métricas, comparativas y SEO pueden recorrer todo el histórico (plazo de lectura de 60 segundos); mantienen la validación de cobertura. El SQL arbitrario aislado conserva su presupuesto de filas. Cloud admite hasta 24 kB de resultado y 48 kB de contexto de datos. Local usa hasta 8 kB por resultado y 16 kB de contexto, o menos según el contexto administrado, y hasta 1536 tokens de salida por inferencia general (512 para planificación). Si hace falta, el modelo recibe una vista previa marcada como tal; las herramientas y la interfaz siguen usando los resultados completos dentro del presupuesto de presentación de 96 kB. La cobertura de intervalos largos se resume mediante recuentos exactos de días solicitados, recogidos y limitados. Las series estadísticas especializadas calculan sobre todos los días disponibles y pueden mostrar una muestra de hasta 500 puntos que incluye ambos extremos. Un error de proveedor muestra su categoría sanitizada (conexión, timeout, rechazo o formato) y el ID de diagnóstico; no se reintenta automáticamente una caída de transporte. Los resultados se mantienen en memoria y no se guardan en la caché de inferencia del servidor. Se conserva la contabilidad duradera. Cada conversación del navegador sigue limitada a diez mensajes; los resultados intermedios no se reenvían en turnos posteriores. El modelo puede equivocarse al interpretar datos; consulta las tablas y los avisos. El filtro de identificadores cloud es conservador, no una garantía de anonimización.
 
 ## Petición HTTP
 
@@ -168,7 +177,7 @@ y establece allow_cloud en false. El servidor no admite clientes de
 navegador de otros orígenes. Para consultar datos sin gastar tokens utiliza
 GET /api/v1/sites/{site_id}/metrics directamente.
 
-El campo opcional `history` admite hasta cuatro objetos `{"question":"…","plan":null}` o un plan completo con el mismo esquema devuelto por la API. Cada objeto admite además `start` y `end` opcionales (ambos o ninguno, ISO YYYY-MM-DD, hasta 366 días); son metadatos de un turno pasado y nunca cambian el ámbito de la petición actual. Se valida cada pregunta y filtro, se aplica el consentimiento de nube a todo el contexto y no se aceptan resultados anteriores arbitrarios. Los clientes existentes pueden omitirlo.
+El campo opcional `history` admite hasta cuatro objetos `{"question":"…","plan":null}` o un plan completo con el mismo esquema devuelto por la API. Cada objeto admite además `start` y `end` opcionales (ambos o ninguno, ISO YYYY-MM-DD, intervalo ordenado); son metadatos de un turno pasado y nunca cambian el ámbito de la petición actual. Se valida cada pregunta y filtro, se aplica el consentimiento de nube a todo el contexto y no se aceptan resultados anteriores arbitrarios. Los clientes existentes pueden omitirlo.
 
 Para el modo avanzado añade `"advanced":true` y, exclusivamente con consentimiento de transferencia de resultados a OpenAI, `"allow_cloud_results":true`. La respuesta avanzada incluye `blocks` (Markdown, resultados tipados visibles
 `result` y referencias de respaldo `evidence` con los mismos datos verificados), `tools` (traza sin argumentos, con estado, duración, código de error e ID del agente), `agent_id`, `prompt_revision`, `termination` y consumo acumulado; `execution_mode` distingue la vía directa y el agente

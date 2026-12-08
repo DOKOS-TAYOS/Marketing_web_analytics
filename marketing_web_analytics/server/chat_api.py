@@ -36,8 +36,11 @@ def chat_router(engines: dict[str, InferenceEngine], authenticate: Callable,
             return answer(selected, chat, engine, documents)
         except BudgetExceeded:
             raise HTTPException(429, "AI budget exhausted") from None
-        except ProviderError:
-            raise HTTPException(502, "Provider failed or returned an invalid response") from None
+        except ProviderError as exc:
+            code = exc.code if exc.code in {"timeout", "transport", "http_status",
+                "invalid_response", "incomplete", "response_limit", "incomplete_or_refused",
+                "refusal_or_format"} else "provider"
+            raise HTTPException(502, {"message": "Provider failed", "code": code}) from None
         finally:
             gate.release()
 

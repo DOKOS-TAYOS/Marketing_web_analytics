@@ -13,7 +13,7 @@ function serverChatKeyParts(key){
  return null;
 }
 function serverChatValidDates(start,end){
- return dateOK(start)&&dateOK(end)&&start<=end&&(Date.parse(end)-Date.parse(start))/86400000<366;
+ return dateOK(start)&&dateOK(end)&&start<=end;
 }
 function serverChatStamp(result){
  const d=result?._chat_dates;
@@ -101,7 +101,6 @@ function serverChatLabel(){
  if(!serverCurrent.has_analytics)return serverCurrent.label+" · Solo estructura";
  const start=$("start").value,end=$("end").value;
  if(!dateOK(start)||!dateOK(end)||start>end)return serverCurrent.label+" · Selecciona fechas válidas";
- if(!serverChatValidDates(start,end))return serverCurrent.label+" · "+start+" / "+end+" · Chat: máximo 366 días";
  return serverCurrent.label+" · "+start+" / "+end+
   (analytics?.start!==start||analytics?.end!==end?" · Fechas del chat (visor sin aplicar)":"");
 }

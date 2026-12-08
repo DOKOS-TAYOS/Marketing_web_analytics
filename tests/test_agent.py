@@ -550,9 +550,50 @@ class AgentTests(unittest.TestCase):
         with patch.object(Tools, "run", return_value=result):
             answer, _, captured = self._run_steps(steps)
         self.assertEqual(answer["termination"], "completed")
-        self.assertEqual(captured[1]["results"][0]["result"]["coverage"], compact["coverage"])
-        self.assertEqual(captured[2]["results"][1]["result"]["coverage_ref"], "r1")
+        expected = {"requested_days":366,"collected_days":366,"capped_days":0}
+        self.assertEqual(captured[1]["results"][0]["result"]["coverage_summary"], expected)
+        self.assertEqual(captured[2]["results"][1]["result"]["coverage_summary"], expected)
+        self.assertNotIn("coverage",captured[1]["results"][0]["result"])
         self.assertEqual(answer["blocks"][0]["value"]["coverage"], coverage)
+        # Cloud may still use the existing lossless compact coverage reference.
+        self.assertEqual(_context_result(result,[{"ref":"r1","result":compact}])["coverage_ref"],"r1")
+
+    def test_long_interval_direct_totals_and_chart(self) -> None:
+        from history_fixture import create_history
+        from marketing_web_analytics.server.settings import Dataset
+        db = self.dataset.database.with_name("history.sqlite")
+        self.start,self.end = create_history(db,rows_per_day=3)
+        self.dataset = Dataset("demo","Demo",self.dataset.graph,db,self.dataset.property)
+        result, _, captured = self._run_steps([{
+            "step":{"tool":"site_totals","page":None,"query":None},
+            "presentation":"table","language":"es"}],
+            local_plan=True,history=True,changed_dates=True,question="Total en el intervalo actual")
+        self.assertEqual(result["termination"],"completed")
+        self.assertEqual(result["inference_attempts"],1)
+        value = result["blocks"][0]["value"]
+        self.assertEqual(value["rows"][0][:3],["total",1506,3012])
+        self.assertEqual(value["coverage_summary"],{"requested_days":502,"collected_days":502,"capped_days":0})
+        self.assertEqual(captured[0]["start"],self.start.isoformat())
+        result, _, _ = self._run_steps([{
+            "step":{"tool":"daily_series","sort":"clicks","page":None,"query":None,"limit":366},
+            "presentation":"line","language":"es"}],
+            local_plan=True,question="Gráfica de evolución de clics de todo el histórico")
+        self.assertEqual(result["termination"],"completed")
+        chart = result["blocks"][0]["value"]
+        self.assertEqual(chart["bucket_days"],2)
+        self.assertFalse(chart["has_next"])
+        self.assertFalse(chart["daily"])
+        self.assertEqual(sum(chart["series"][0]["values"]),1506)
+
+    def test_local_large_series_context_is_a_preview_not_a_new_result(self) -> None:
+        from marketing_web_analytics.ai.agent import _context_result, _context_size, LOCAL_RESULT_BYTES
+        value = {"kind":"table","columns":["page","clicks"],
+                 "rows":[["https://example.com/"+str(i)+"x"*350,i] for i in range(100)]}
+        compact = _context_result(value,[],local=True)
+        self.assertLessEqual(_context_size(compact),LOCAL_RESULT_BYTES)
+        self.assertEqual(compact["result_rows"],100)
+        self.assertEqual(compact["model_preview_rows"],len(compact["rows"]))
+        self.assertEqual(len(value["rows"]),100)
 
     def test_agent_can_complete_more_than_seven_steps(self) -> None:
         steps = [{"tool": "calculate", "expression": f"{i}+1"} for i in range(8)]

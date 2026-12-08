@@ -148,10 +148,19 @@ try{
  await wait("serverCurrent?.id==='history'&&!serverBusy&&analytics?.days===31","history dataset loaded");
  await evaluate("$('date-start').click()");
  await check("$('start').value==='2024-01-01'&&analytics.days===31","server Inicio selects oldest day");
- await evaluate("$('date-all').click()");
- await wait("!serverBusy&&analytics?.days===502","server Todo applies full interval");
+ await evaluate("serverProfiles=[{provider:'llama_cpp',model:'synthetic-model'}];chooseAiProvider('llama_cpp');$('start').value=analytics.start;$('end').value=analytics.end;document.querySelector('[data-view=chat]').click();if(!$('chat-advanced').checked)$('chat-advanced').click();$('chat-question').value='Total recent history';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
+ await wait("!chatBusy&&chatTurns.length===1","local short history chat");
+ await evaluate("globalThis.historyChatKey=chatScopeKey;$('date-all').click()");
+ await check("analytics.days===31&&serverChatPeriod().start==='2024-01-01'&&chatScopeKey===historyChatKey&&chatTurns.length===1&&!serverBusy","Todo in chat selects full scope without loading raw observations");
+ await evaluate("$('chat-question').value='Total full history';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
+ await wait("!chatBusy&&chatTurns.length===2","local changed interval");
+ await check("chatTurns[1].result.execution_mode==='direct'&&chatTurns[1].result.blocks[0].value.rows[0][1]===50702&&chatTurns[1].result.blocks[0].value.rows[0][2]===101404&&chatTurns[1].result.blocks[0].value.coverage_summary.collected_days===502&&$('chat-results').textContent.includes('502/502')","full history numbers and coverage in existing chat");
+ await evaluate("$('chat-clear').click();$('chat-question').value='Total full history new chat';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
+ await wait("!chatBusy&&chatTurns.length===1","new chat full interval");
+ await check("chatScopeKey!==historyChatKey&&chatTurns[0].result.blocks[0].value.rows[0][1]===50702&&chatTurns[0].result._chat_dates.start==='2024-01-01'","full history in new chat");
+ await evaluate("document.querySelector('[data-view=pages]').click();$('apply').click()");
+ await wait("!serverBusy&&analytics?.days===502","explicit viewer application");
  await check("analytics.coverage.length===502&&analystData.records.length===50702&&analystData.allPages.get('https://example.com/products').impressions===101404","server full history totals");
- await check("$('chat-send').disabled&&$('chat-scope').textContent.includes('máximo 366 días')","long history has an explicit chat date limit");
  if(errors.length)throw Error(errors.join("; "));
  console.log("Server browser smoke passed");
 }finally{ws?.close();chrome.kill();}
