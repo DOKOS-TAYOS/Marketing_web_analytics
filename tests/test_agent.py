@@ -301,6 +301,8 @@ class AgentTests(unittest.TestCase):
         cases = [
             ("Consultas que contienen product", {"tool":"query_contains","term":"product",
                  "group":"total","sort":"clicks","limit":1}, "table", "table", ["total",2,200]),
+            ("Página relacionada con products con más clics", {"tool":"page_contains","term":"products",
+                 "sort":"clicks","limit":1}, "text", "table", ["https://example.com/products",2,200]),
             ("Evolución diaria", {"tool":"daily_series","sort":"clicks","page":None,
                  "query":None,"limit":1}, "table", "table", ["2026-11-02",15,310]),
             ("Busca Products", {"tool":"search_pages","term":"Products","limit":10},
