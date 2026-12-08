@@ -28,6 +28,15 @@ CASES = (
 )
 
 
+EXTENDED_CASES = (
+    ("keyword_total", "Muestra en una tabla el total de clics e impresiones de consultas que contienen literalmente product."),
+    ("daily_series", "Muestra una tabla de los clics por día del intervalo seleccionado."),
+    ("page_search", "Busca las páginas cuyo título o URL contenga Products y muestra una tabla."),
+    ("link_rank", "Muestra una tabla con la página más conectada según la suma de enlaces entrantes y salientes."),
+    ("graph_overview", "Muestra una tabla con el número de páginas, enlaces y páginas con error del último grafo."),
+)
+
+
 def _values(result: dict) -> list[dict]:
     return [b["value"] for b in result["blocks"] if b["type"] == "result"]
 
@@ -84,13 +93,29 @@ def _matches(identifier: str, result: dict) -> bool:
     if identifier == "calculation":
         return any(t["columns"] == ["expression", "value"] and len(t["rows"]) == 1
                    and t["rows"][0][1] == 6 for t in tables)
+    if identifier == "keyword_total":
+        return any(t.get("group") == "total" and t.get("query_contains") == "product"
+                   and t["rows"] and t["rows"][0][:3] == ["total", 2, 200] for t in tables)
+    if identifier == "daily_series":
+        return any(t.get("group") == "day" and [row[:3] for row in t["rows"]] ==
+                   [["2026-11-01", 14, 260], ["2026-11-02", 15, 310]] for t in tables)
+    if identifier == "page_search":
+        return any(t["columns"][:2] == ["page", "title"] and len(t["rows"]) == 1
+                   and t["rows"][0][:2] == ["https://example.com/products", "Products"] for t in tables)
+    if identifier == "link_rank":
+        return any(t["columns"] == ["page", "in_degree", "out_degree"] and t["rows"] ==
+                   [["https://example.com/products", 2, 1]] for t in tables)
+    if identifier == "graph_overview":
+        return any(t["columns"] == ["statistic", "value"] and dict(t["rows"]) ==
+                   {"pages": 6, "links": 4, "error_pages": 1} for t in tables)
     raise ValueError("Unknown synthetic evaluation case")
 
 
-def evaluate(engine: InferenceEngine) -> dict:
+def evaluate(engine: InferenceEngine, *, extended: bool = False) -> dict:
     if engine.provider.kind != "llama_cpp":
         raise ValueError("Advanced evaluation only permits the configured local provider")
     cases = []
+    selected = CASES + EXTENDED_CASES if extended else CASES
     with TemporaryDirectory() as directory:
         demo = Path(directory) / "demo"
         create_demo(demo)
@@ -98,28 +123,40 @@ def evaluate(engine: InferenceEngine) -> dict:
                           demo / "analytics.sqlite", "sc-domain:example.com")
         assert dataset.database is not None
         before = hashlib.sha256(dataset.database.read_bytes()).digest()
-        for identifier, question in CASES:
+        for identifier, question in selected:
             started = perf_counter()
             row = {"id": identifier, "passed": False}
             try:
                 request = ChatRequest(provider="llama_cpp", site_id=dataset.id,
-                                      start=date(2026, 11, 2), end=date(2026, 11, 2),
+                                      start=date(2026, 11, 1 if identifier == "daily_series" else 2),
+                                      end=date(2026, 11, 2),
                                       question=question, advanced=True)
                 result = answer_agent(dataset, request, engine)
                 unchanged = hashlib.sha256(dataset.database.read_bytes()).digest() == before
                 row.update(passed=unchanged and _matches(identifier, result),
                            source_unchanged=unchanged, termination=result["termination"],
                            usage=result["usage"], tools=result["tools"],
-                           blocks=result["blocks"], agent_id=result["agent_id"])
+                           blocks=result["blocks"], agent_id=result["agent_id"],
+                           execution_mode=result["execution_mode"],
+                           inference_attempts=result["inference_attempts"])
             except (ProviderError, ValueError):
                 row.update(error="provider_or_validation")
             row["elapsed_seconds"] = round(perf_counter() - started, 3)
             cases.append(row)
             if hashlib.sha256(dataset.database.read_bytes()).digest() != before:
                 break
-    return {"suite": "advanced-synthetic-v2", "model": engine.model, "revision": engine.revision,
+    managed = engine.provider.managed
+    return {"suite": "advanced-synthetic-v2+presets" if extended else "advanced-synthetic-v2",
+            "model": engine.model, "revision": engine.revision,
             "prompt_revision": PROMPT_REVISION, "cases": cases,
-            "passed": sum(row["passed"] for row in cases), "total": len(CASES),
+            "passed": sum(row["passed"] for row in cases), "total": len(selected),
+            "baseline_passed": sum(row["passed"] for row in cases[:len(CASES)]),
+            "baseline_total": len(CASES),
+            "inference_attempts": sum(row.get("inference_attempts", 0) for row in cases),
+            "elapsed_seconds": round(sum(row["elapsed_seconds"] for row in cases), 3),
+            "settings": {"max_output_tokens": engine.provider.max_output_tokens,
+                         "context_size": managed.config.context_size if managed else None,
+                         "gpu_layers": managed.config.gpu_layers if managed else None},
             "warning": "Strict structured-output acceptance; not a general semantic quality benchmark."}
 
 
@@ -127,10 +164,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--extended", action="store_true", help="Include five extra common-operation cases")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if not args.execute:
-        print(json.dumps({"mode": "dry-run", "cases": [name for name, _ in CASES],
+        cases = CASES + EXTENDED_CASES if args.extended else CASES
+        print(json.dumps({"mode": "dry-run", "cases": [name for name, _ in cases],
                           "network_calls": 0}))
         return
     if args.output is None or args.output.exists():
@@ -141,7 +180,7 @@ def main() -> None:
     engine = build_engines(settings.ai).get("llama_cpp")
     if engine is None:
         parser.error("Configure llama_cpp first")
-    result = evaluate(engine)
+    result = evaluate(engine, extended=args.extended)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)
         stream.write("\n")

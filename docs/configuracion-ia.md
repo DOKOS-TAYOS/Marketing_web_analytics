@@ -124,7 +124,21 @@ Cada perfil admite `classification_batch_size` (1–48, por defecto 12) y `class
 ## Perfil para modelos locales pequeños
 
 El prompt del plan básico es `chat-plan-v4` y el del agente avanzado
-`agent-v4`. Ambos incluyen ejemplos JSON específicos para llama.cpp.
+`agent-v7`. Local utiliza un catálogo fijo de operaciones frecuentes y
+una salida de planificación acotada a 512 tokens; las consultas sencillas
+no requieren una segunda generación. El agente general conserva las
+herramientas y los límites configurados.
+
+El objetivo de hardware es una RTX 4060 Laptop de 8 GB de VRAM con Qwen
+3.5 4B Q4_K_M y una única secuencia. No se aumenta el tamaño del modelo.
+La configuración inicial mantiene 16384 tokens de contexto; si falta VRAM,
+prueba context_size=8192 y max_output_tokens=2048 (mantén el límite de
+clasificación igual o inferior). Una ventana más corta puede limitar los
+análisis complejos; no se garantiza que todo el agente general quepa.
+Comprueba la evaluación y el pico de VRAM en el propio portátil, con
+`nvidia-smi --query-gpu=memory.used,memory.total --format=csv -l 1` en otra
+terminal. La aceptación en ese equipo sigue pendiente; no se presupone
+rendimiento a partir de las pruebas de CI.
 El adaptador solicita temperatura 0 para las salidas estructuradas locales;
 la reproducibilidad exacta no está garantizada por el runtime. Para un GGUF
 pequeño, empieza con modo básico y comprueba la evaluación avanzada antes
