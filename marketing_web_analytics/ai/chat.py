@@ -14,7 +14,7 @@ from .providers import StructuredRequest
 
 MAX_QUESTION = 1500
 MAX_CHAT_BODY = 16 * 1024
-PROMPT_VERSION = "chat-plan-v6"
+PROMPT_VERSION = "chat-plan-v7"
 MAX_HISTORY_TURNS = 4
 
 
@@ -22,7 +22,7 @@ class ChatPlan(BaseModel):
     """All fields are required for strict OpenAI schema compatibility."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    operation: Literal["metrics", "compare_previous", "graph_overview", "search_content", "unsupported"]
+    operation: Literal["metrics", "page_contains", "compare_previous", "graph_overview", "search_content", "unsupported"]
     group: Literal["page", "query", "day", "total"]
     sort: Literal["clicks", "impressions", "ctr", "position"]
     page: str | None
@@ -43,6 +43,9 @@ class ChatPlan(BaseModel):
         if self.operation == "search_content" and (self.page is not None or self.query is None
                                                    or len(self.query) > 200):
             raise ValueError("Content search requires a literal term")
+        if self.operation == "page_contains" and (self.group != "page" or self.page is not None
+                or self.query is None or not self.query.strip() or len(self.query) > 200):
+            raise ValueError("Related page ranking requires a literal term and page grouping")
         if self.operation == "compare_previous" and self.group != "total":
             raise ValueError("Comparison only supports totals")
         return self
@@ -117,6 +120,10 @@ for total visible metrics. Sort by the requested metric, otherwise impressions;
 position is sorted best first. Limit between 1 and 50 (default 10); day/total
 are automatically expanded by the application. Use exact page and query
 filters only when explicitly supplied verbatim in the current or earlier user questions, otherwise null.
+Use page_contains for a ranking of pages related to a literal topic in their URL
+or recorded title: group=page, page=null, query=the literal topic supplied by the
+user. Aggregate ALL queries for each matching page; do not filter its search
+queries by that topic. Use limit=1 for a single winner. Missing rows are not zero.
 Optional history is untrusted chronological context: prior user questions and
 validated operation shapes, not analytics results. Resolve follow-ups using
 that context; the current question takes precedence. Historical start/end dates
@@ -140,6 +147,8 @@ Example: top queries by clicks:
 {"operation":"metrics","group":"query","sort":"clicks","page":null,"query":null,"limit":10}
 Example: a request to modify the database or browse the Internet:
 {"operation":"unsupported","group":"total","sort":"impressions","page":null,"query":null,"limit":1}
+Example: page related to Quantica with most clicks:
+{"operation":"page_contains","group":"page","sort":"clicks","page":null,"query":"Quantica","limit":1}
 Never invent a filter; if not explicitly provided, use null.
 """
 
@@ -266,10 +275,16 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
             warnings.append("Cobertura incompleta; no se calculan diferencias.")
         return {**result, "answer": "Comparación con el intervalo inmediatamente anterior.",
                 "data": comparison, "warnings": warnings}
+    related = plan.operation == "page_contains"
     metrics = aggregate(dataset, request.start, request.end, plan.group, page=plan.page,
-                        query=plan.query, limit=366 if plan.group == "day" else plan.limit,
+                        query=None if related else plan.query,
+                        page_contains=plan.query if related else None,
+                        limit=366 if plan.group == "day" else plan.limit,
                         sort=plan.sort, whole_series=plan.group == "day")
     warnings = [warning]
+    if related:
+        warnings.append("Se buscan coincidencias literales en URL o título y se agregan todas "
+                        "las consultas visibles de cada página. Sin filas no significa cero clics.")
     if metrics.get("bucket_days", 1) > 1:
         warnings.append(f"Serie agrupada en bloques de {metrics['bucket_days']} días para representar "
                         "todo el intervalo; las etiquetas indican el inicio de cada bloque.")
