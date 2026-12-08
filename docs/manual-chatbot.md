@@ -103,7 +103,9 @@ GET /api/v1/sites/{site_id}/metrics directamente.
 El campo opcional `history` admite hasta cuatro objetos `{"question":"…","plan":null}` o un plan completo con el mismo esquema devuelto por la API. Se valida cada pregunta y filtro, se aplica el consentimiento de nube a todo el contexto y no se aceptan resultados anteriores arbitrarios. Los clientes existentes pueden omitirlo.
 
 Para el modo avanzado añade `"advanced":true` y, exclusivamente con consentimiento de transferencia de resultados a OpenAI, `"allow_cloud_results":true`. La respuesta avanzada incluye `blocks` (Markdown, resultados tipados visibles
-`result` y referencias de respaldo `evidence` con los mismos datos verificados), `tools` (traza sin argumentos, con estado, duración, código de error e ID del agente), `agent_id`, `prompt_revision`, `termination` y consumo acumulado; no contiene un plan básico. Los clientes anteriores conservan el comportamiento actual.
+`result` y referencias de respaldo `evidence` con los mismos datos verificados), `tools` (traza sin argumentos, con estado, duración, código de error e ID del agente), `agent_id`, `prompt_revision`, `termination` y consumo acumulado; no contiene un plan básico. Los clientes con un visor anterior pueden ignorar
+los bloques `evidence`; actualiza los recursos del visor de servidor para
+mostrar los datos de respaldo. El visor HTML autónomo no cambia.
 
 La respuesta básica incluye el plan validado, datos, advertencias, proveedor,
 modelo, estado de caché, tokens reportados y coste estimado. El campo data
