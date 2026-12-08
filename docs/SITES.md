@@ -247,3 +247,11 @@ Las pruebas sintéticas ejercitan loopback HTTP real, paridad de bytes,
 autenticación, allowlist, límites y errores sin túnel ni llamadas de IA
 externas. No sustituyen la prueba real de ChatGPT Sites, Cloudflare y
 concurrencia de empleados.
+
+### Intervalos de análisis y mapa de enlaces
+
+El chat consulta las métricas agregadas del intervalo seleccionado sin cargar todas las observaciones en el navegador. El visor servido muestra su intervalo efectivamente aplicado y avisa si todavía no coincide con el seleccionado. Al salir del chat hacia una vista de análisis se aplica el intervalo pendiente. Las lecturas del visor se dividen en ventanas de hasta 31 días; ante determinados errores de transporte o tamaño se subdividen hasta un día. Solo se aplica el conjunto cuando todas las ventanas son válidas. Si falla una ventana, se conserva el último intervalo completo. No se repiten automáticamente peticiones de IA ni de adquisición. La disponibilidad del proveedor de IA no condiciona la carga del visor.
+
+Para un ranking de páginas por tema, la IA puede seleccionar la operación determinista de coincidencia literal en URL o título (sin distinguir mayúsculas ni acentos). Los clics se suman sobre todas las consultas visibles de cada página dentro del intervalo, no solo aquellas que contienen el tema. La ausencia de filas no equivale a cero clics. La coincidencia literal no es una búsqueda semántica.
+
+El mapa servido mantiene el alcance de hosts autorizado en el snapshot, separa secciones y subrutas en islas y pondera la visibilidad de aristas por el grado de sus extremos. La selección inicial no activa el foco de un hub; al seleccionar o pasar por encima de un nodo se recuperan sus conexiones dentro del presupuesto de visualización. Los nodos de foco fuera del subconjunto visible siguen siendo páginas del alcance autorizado. No cambia el grafo almacenado ni el HTML portátil autónomo.
