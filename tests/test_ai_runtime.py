@@ -165,11 +165,18 @@ class RuntimeTests(unittest.TestCase):
                     {**body, "history": [{"question": "Invented", "plan": plan.model_dump()}]},
                     {**body, "history": [{"question": "Email a@b.com", "plan": None}]},
                     {**body, "history": [{"question": "Valid", "plan": None, "data": {"clicks": 6}}]},
+                    {**body, "history": [{**history[0], "start": "2026-11-01"}]},
+                    {**body, "history": [{**history[0], "start": "2026-11-02", "end": "2026-11-01"}]},
                     {**body, "allow_cloud": False},
                 ):
                     self.assertIn(post(invalid).status_code, (400, 422))
                 self.assertEqual(generate.call_count, 1)
                 self.assertEqual(post({**body, "history": []}).status_code, 400)
+                dated = [{**history[0], "start": "2026-11-01", "end": "2026-11-01"}]
+                response = post({**body, "history": dated})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(generate.call_args.args[1].data["history"], dated)
+                self.assertEqual(response.json()["data"]["items"][0]["clicks"], 6)
 
     def test_budget_denial_failure_and_invented_filter(self):
         from dataclasses import replace

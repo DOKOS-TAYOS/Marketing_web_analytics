@@ -78,7 +78,7 @@ def build_page(root: Path = WEB_ROOT) -> str:
 
 def viewer_script(root: Path = WEB_ROOT) -> str:
     parts = ("portable.js", "analyst.js", "office.js", "hierarchy.js", "chat.js", "links.js",
-             "server.js", "server-intelligence.js")
+             "server-chat.js", "server.js", "server-intelligence.js")
     return "\n".join((root / part).read_text(encoding="utf-8") for part in parts)
 
 
