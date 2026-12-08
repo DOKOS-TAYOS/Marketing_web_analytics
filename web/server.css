@@ -119,3 +119,32 @@
 .graph .hg-toolbar .hg-search input{width:100%;max-width:none;min-height:30px}
 .hg-icon-menu>summary span{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .hg-toolbar .hg-zoom{display:inline-flex;gap:4px;align-items:center}
+
+/* Compact options and inspector; the canvas keeps all of its vertical space. */
+.hg-frame{position:relative;min-width:0}
+.hg-zoom-overlay{position:absolute;z-index:5;right:9px;top:9px;display:flex;flex-direction:column;align-items:center;gap:5px;padding:5px;border:1px solid var(--line);border-radius:8px;background:var(--paper);box-shadow:0 2px 8px #0002}
+.hg-zoom-overlay button{width:29px;height:29px;padding:4px;display:grid;place-items:center}
+.hg-zoom-overlay button svg{width:17px;height:17px}
+.hg-zoom-overlay input[type=range]{writing-mode:vertical-lr;direction:rtl;width:18px;height:130px;padding:0;margin:3px 0;accent-color:var(--accent)}
+.hg-zoom-overlay output{font-size:.68rem;min-width:34px;text-align:center;font-variant-numeric:tabular-nums}
+.hg-toolbar .hg-check{display:inline-flex!important;flex:0 0 auto!important;flex-direction:row!important;align-items:center;gap:4px!important;white-space:nowrap;font-size:.73rem;cursor:pointer}
+.hg-toolbar .hg-check input[type=checkbox]{width:15px!important;height:15px!important;margin:0;padding:0;accent-color:var(--accent)}
+.hg-settings{min-width:255px;gap:8px;padding:12px}
+.hg-settings>strong{font-size:.84rem;margin-bottom:3px}
+.hg-settings label{display:grid;grid-template-columns:1fr minmax(110px,1fr);align-items:center;gap:8px;font-size:.76rem}
+.hg-settings select{min-width:0;width:100%;padding:5px}
+.hg-side{margin-top:8px;border-top:1px solid var(--line);padding-top:7px;overflow-wrap:anywhere}
+.hg-side[hidden]{display:none}
+.hg-side .hg-detail{max-height:clamp(260px,48vh,680px);padding:3px 0}
+.hg-side .hg-detail summary{font-weight:650;font-size:.86rem}
+.hg-side .hg-count-notice{margin:8px 0 0}
+.hg-side .hg-actions button{font-size:.74rem;padding:4px 7px}
+.hg-side .hg-connections button{font-size:.74rem}
+.hg-side .metric-grid{gap:4px;margin:6px 0}
+.hg-marquee{fill:#4e91c32b;stroke:#5a9ed6;stroke-width:1.5;stroke-dasharray:5 3;vector-effect:non-scaling-stroke;pointer-events:none}
+.hg-box-mode{cursor:crosshair}
+.hg-icon[aria-pressed=true]{background:var(--light);color:var(--accent);outline:1px solid var(--accent)}
+.hg-compact-labels .hg-page .hg-label{display:none}
+.hg-compact-labels .hg-page.hg-selected .hg-label,.hg-compact-labels .hg-page:focus .hg-label{display:block}
+.hg-busy{position:absolute;z-index:6;left:50%;top:12px;transform:translateX(-50%);background:var(--paper);border:1px solid var(--line);padding:7px 12px;border-radius:8px;box-shadow:0 2px 10px #0002;font-size:.82rem;pointer-events:none}
+.hg-busy[hidden]{display:none}
