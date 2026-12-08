@@ -9,6 +9,7 @@ from ._atomic import atomic_output
 from .snapshot import load_snapshot, validate_snapshot
 from .analytics import associate_pages
 from .opportunities import review_signals
+from .redirects import redirect_connectivity
 
 
 _TEMPLATE = Path(__file__).with_name("viewer.html")
@@ -27,6 +28,7 @@ def render_viewer(graph: dict, *, summary: dict | None = None) -> str:
     stop = diagnostic.get("stop_reason")
     analytics = associate_pages(graph, summary) if summary is not None else None
     signals = review_signals(graph, analytics)
+    connectivity, redirect_summary = redirect_connectivity(graph)
     data = {
         "site": graph["site"], "crawl_id": graph["crawl_id"],
         "created_at": graph["created_at"], "coverage": graph["coverage"],
@@ -35,7 +37,9 @@ def render_viewer(graph: dict, *, summary: dict | None = None) -> str:
         "crawlseo_link_cap": diagnostic.get("upstream_link_cap_reached") is True,
         "analytics": analytics,
         "signals": signals[:1000], "signal_count": len(signals),
-        "nodes": [{key: node.get(key) for key in fields} for node in graph["nodes"]],
+        "redirect_audit": redirect_summary,
+        "nodes": [{**{key: node.get(key) for key in fields},
+                   **connectivity[node["url"]]} for node in graph["nodes"]],
         "edges": [{key: edge[key] for key in ("source", "target", "count")}
                   for edge in graph["edges"]],
     }

@@ -73,17 +73,17 @@ class BrowserTests(unittest.TestCase):
  const result=document.createElement("p");result.id="browser-test-result";
  try {
   check(e("rows").rows.length===100,"first page");
-  check(e("global-map").querySelectorAll("circle").length===60,"graph first page");
-  e("graph-next").click();check(e("global-map").querySelectorAll("circle").length===46,"graph next page");
-  e("graph-prev").click();check(e("global-map").querySelectorAll("circle").length===60,"graph previous page");
+  check(e("global-map").querySelectorAll("[data-page-node]").length===60,"graph first page");
+  e("graph-next").click();check(e("global-map").querySelectorAll("[data-page-node]").length===46,"graph next page");
+  e("graph-prev").click();check(e("global-map").querySelectorAll("[data-page-node]").length===60,"graph previous page");
   e("next").click();check(e("rows").rows.length===6,"second page");
   e("prev").click();check(e("rows").rows.length===100,"previous page");
   const far=e("rows").rows[85].querySelector("button");far.focus();far.click();
-  const active=e("global-map").querySelector('circle[data-active="true"]');
+  const active=e("global-map").querySelector('[data-page-node][data-active="true"]');
   check(active&&active.getAttribute("aria-label")===far.title,"table selection visible on graph page");
   check(document.activeElement===far,"table selection preserves focus");
   change("search","needle");check(e("rows").rows.length===1,"search");
-  check(e("global-map").querySelectorAll("circle").length===1,"graph follows search");
+  check(e("global-map").querySelectorAll("[data-page-node]").length===1,"graph follows search");
   const button=e("rows").querySelector("button");
   button.focus();button.click();
   check(document.activeElement===button,"selection focus");
@@ -92,6 +92,7 @@ class BrowserTests(unittest.TestCase):
   check(e("metrics").textContent.includes("7.20"),"weighted position");
   change("date-end","2026-11-01");e("apply-dates").click();
   check(e("metrics").textContent.includes("50.00%"),"filtered CTR");
+  check(e("metrics").textContent.includes("Last click: 2026-11-01")&&e("rows").textContent.includes("2026-11-01")&&e("queries").textContent.includes("Last recorded"),"observed activity dates");
   check(e("queries").textContent.includes("query A")&&!e("queries").textContent.includes("query B"),"query filter");
   check(e("daily").querySelectorAll("tbody tr").length===1,"daily observations");
   check(e("compare-table").textContent.includes("outside the export"),"missing prior interval");
@@ -123,9 +124,9 @@ class BrowserTests(unittest.TestCase):
  const check=(condition,message)=>{if(!condition)throw Error(message);};
  const result=document.createElement("p");result.id="demo-browser-test";
  try {
-  check(e("global-map").querySelectorAll("circle").length===6,"global nodes");
+  check(e("global-map").querySelectorAll("[data-page-node]").length===6,"global nodes");
   check(e("global-map").querySelectorAll('path[marker-end]').length===4,"actual edges");
-  check(e("signal-list").children.length===3,"three review signals");
+  check(e("signal-list").children.length===3+isolatedSignals.length,"review and isolated signals");
   document.querySelector('[data-view="signals"]').click();
   check(!e("signals-section").hidden&&e("explore-view").hidden,"review workspace");
   e("signal-kind").value="review_ctr";
@@ -135,7 +136,7 @@ class BrowserTests(unittest.TestCase):
   check(e("detail").textContent.includes("Title: Products"),"signal navigation");
   check(!e("explore-view").hidden&&e("signals-section").hidden,"return to explorer");
   check(e("metrics").textContent.includes("0.86%"),"weighted demo CTR");
-  check(e("global-map").querySelectorAll('circle[data-active="true"]').length===1,"graph selection");
+  check(e("global-map").querySelectorAll('[data-page-node][data-active="true"]').length===1,"graph selection");
   result.textContent="PASS";
  }catch(error){result.textContent="FAIL: "+error.message;}
  document.body.append(result);
@@ -219,7 +220,7 @@ class BrowserTests(unittest.TestCase):
  const result=document.createElement("p");result.id="scale-browser-test";
  try {
   if(e("rows").rows.length!==100)throw Error("bounded table");
-  if(e("global-map").querySelectorAll("circle").length!==60)throw Error("bounded graph");
+  if(e("global-map").querySelectorAll("[data-page-node]").length!==60)throw Error("bounded graph");
   e("search").value="page-1999";e("search").dispatchEvent(new Event("input"));
   if(e("rows").rows.length!==1)throw Error("last page search");
   e("rows").querySelector("button").click();

@@ -29,7 +29,7 @@ Use `report-bundle graph.json --output data/report-2026-11-07` with the same fou
 
 For an operator-run weekly update: select an authorized historical final Search Console interval, inspect `plan-gsc`, collect missing/capped days with `collect-gsc --resume`, perform the restricted authorized pilot or import a completed CrawlSEO export, then run `report-bundle` with that snapshot and the previous compatible snapshot. Verify the manifest and archive the complete directory. Use explicit dates and paths; the CLI does not choose a site or property implicitly, delete old reports, start a scheduler or persist OAuth tokens. Offline bundle generation can be called from an approved OS scheduler once its input graph and database are available; unattended acquisition and retention still require a separately validated policy.
 
-## Auditoría y actividad en el visor servido
+## Auditoría y actividad en los visores
 
 La vista de auditoría incorpora el indicio «Aislada (incluidas redirecciones)».
 Se agrupan todas las URL relacionadas por saltos HTTP observados, en ambas
@@ -48,5 +48,29 @@ fechas ausentes no prueban tráfico cero; conserva la información de cobertura.
 Los CSV/XLSX de Páginas y Consultas incluyen esas fechas y, en Páginas, el tamaño,
 completitud y aislamiento del componente. Los informes JSON, PDF y Word del
 visor incluyen recuentos estructurales, actividad observada y ejemplos acotados;
-las tablas exportables conservan todas las filas seleccionadas. No se modifica
-el informe CLI ni el HTML autónomo en esta revisión.
+las tablas exportables conservan todas las filas seleccionadas. El HTML reutilizable incluye el mismo mapa jerárquico, auditoría y exportaciones que
+el servidor. El HTML compacto generado por render-graph/report-bundle muestra
+las aristas de redirección, los cuadrados de aislamiento, recuentos y fechas
+en su mapa paginado, lista de páginas e inspector.
+
+## Exportación CLI ampliada
+
+`export-pages` (CSV/JSON) y los archivos pages.csv/pages.json de report-bundle
+incluyen los recuentos con redirecciones, tamaño y completitud del componente,
+indicador de aislamiento, destinos observados y fechas de último clic e impresión
+positivos. El resumen JSON incorpora los recuentos del análisis de redirecciones
+y URL sin actividad observada. Los campos estructurales de URL solo analíticas
+son nulos; no se incluye texto de consultas.
+
+Para exportar consultas agregadas explícitamente (datos sensibles):
+
+```sh
+marketing-web-analytics export-queries --analytics-db analytics.sqlite --property sc-domain:example.com --start 2026-11-01 --end 2026-11-07 --output queries.csv
+```
+
+Usa `--format json` para JSON. Incluye fecha del último registro, longitud de
+consulta, URL con impresiones, clics, impresiones, CTR y posición ponderada,
+además de propiedad, intervalo y cobertura. No incorpora filas individuales
+página-consulta. El límite es 100.000 consultas y 64 MiB de salida. Las consultas
+no se añaden automáticamente a report-bundle: se conserva el contrato de
+privacidad, con HTML interactivo solo mediante --interactive-analytics.
