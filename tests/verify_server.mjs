@@ -25,6 +25,29 @@ try{
  await send("Page.navigate",{url});
  await wait("typeof serverCurrent!=='undefined'&&serverCurrent!==null&&!serverBusy&&analytics!==null","server data not loaded");
  await check("$('nodes').querySelectorAll('circle').length===6","graph");
+ await check(`(()=>{
+  const n=(id,path)=>({id,url:"https://example.com"+path,title:path});
+  const sample={nodes:[n("a","/blog/a"),n("b","/blog/b"),n("c","/services"),n("d","/services/x"),n("e","/technologies")],
+   edges:[{source:"a",target:"b",count:2},{source:"b",target:"c",count:1},{source:"a",target:"d",count:3},{source:"d",target:"a",count:1},{source:"e",target:"c",count:1}]};
+  const t=hgTree(sample),host=t.root.children[0],blog=t.index.get('path:["example.com","blog"]'),services=t.index.get('path:["example.com","services"]');
+  const base=new Set(["root",host.key]),all=hgProject(sample,t,base,new Set(),new Set());
+  if(all.pages!==5||all.frontier.length!==3||all.total!==5||all.internal!==1||all.edges.find(e=>e.source===blog.key&&e.target===services.key)?.count!==2)return false;
+  const deep=new Set([...base,blog.key,services.key]),open=hgProject(sample,t,deep,new Set(),new Set());
+  if(open.pages!==5||open.frontier.length!==5||open.total!==5||open.internal!==0||open.edges.reduce((s,e)=>s+e.occurrences,0)!==8)return false;
+  const limited=hgProject(sample,t,base,new Set([blog.key,services.key]),new Set());
+  if(limited.pages!==4||limited.total!==4||limited.frontier.length!==2)return false;
+  const excluding=hgProject(sample,t,base,new Set(),new Set([blog.key]));
+  if(excluding.pages!==3||excluding.total!==1)return false;
+  const positions=hgLayout(t,open,deep),points=[...positions.points.values()];
+  if(points.length!==5||positions.halos.length!==2||points.some((a,i)=>points.slice(i+1).some(b=>Math.hypot(a.x-b.x,a.y-b.y)<a.r+b.r)))return false;
+  const wide={nodes:Array.from({length:300},(_,i)=>n(String(i),"/wide/p"+i)),edges:[]},w=hgTree(wide),wh=w.root.children[0],wb=wh.children[0];
+  const grouped=hgProject(wide,w,new Set(["root",wh.key,wb.key]),new Set(),new Set());
+  return grouped.pages===300&&grouped.frontier.length<=HG_CHILDREN&&grouped.frontier.some(g=>g.node.batch);
+ })()`,"hierarchical projection preserves pages, directed links, filters and bounded batches");
+ await evaluate("document.querySelector('[data-view=hierarchical-map]').click()");
+ await check("!$('analysis-hierarchical-map').hidden&&$('workspace').hidden&&$('analysis-hierarchical-map').textContent.includes('6/6 URL representadas')","hierarchical view renders whole snapshot");
+ await evaluate("document.querySelector('[data-view=explore]').click()");
+ await check("$('analysis-hierarchical-map').hidden&&!$('workspace').hidden","page-level map still available");
  await check("$('focus-edges').children.length===0","initial selection does not flood the graph");
  await check(`(()=>{
   const group=clusterSeeds(graph.nodes),again=clusterSeeds(graph.nodes);

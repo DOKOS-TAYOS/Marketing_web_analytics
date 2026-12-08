@@ -8,6 +8,7 @@ WEB_FILES = (
     "portable.html", "portable.css", "portable.js", "analyst.js", "office.js",
     "hierarchy.js", "chat.js", "links.js", "server.js", "server.css", "server-chat.html",
     "server-intelligence.html", "server-intelligence.js", "server-chat.js",
+    "hierarchical-graph.js",
 )
 
 
