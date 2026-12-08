@@ -67,3 +67,13 @@
 .hg-connections{display:grid;gap:4px}
 .hg-connections button{text-align:left;overflow-wrap:anywhere;white-space:normal}
 @media(max-width:850px){.hg-body{grid-template-columns:1fr}.hg-detail{max-height:380px}}
+/* Integrated hierarchy map: preserve workspace sidebars and maximize canvas. */
+.graph .hg-panel{padding:8px;min-height:0;overflow:auto;flex:1}
+.graph .hg-panel[hidden]{display:none}
+.graph .hg-panel>p{margin:4px 0;font-size:.8rem}
+.graph .hg-body{display:block}
+.graph .hg-viewport{height:clamp(360px,65vh,1100px)}
+.graph .hg-detail{max-height:300px;padding:8px 0}
+.graph .hg-detail summary{cursor:pointer;font-weight:600}
+.graph .hg-panel .analysis-controls{gap:5px;flex-wrap:wrap}
+.graph .hg-panel .analysis-controls select{max-width:220px}

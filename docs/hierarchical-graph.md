@@ -1,39 +1,33 @@
-# Grafo jerárquico de enlaces (visor servido)
+# Mapa jerárquico de enlaces (visor servido)
 
-La nueva pestaña **Grafo jerárquico** ofrece una representación distinta del mapa
-de páginas y del árbol de URL. No es un muestreo: parte de todas las páginas y
-aristas del snapshot validado. Los datos no se modifican.
+El **Mapa de enlaces** de Explorar representa las ramas reales de la jerarquía
+de host y ruta del snapshot completo. No se modifica el JSON ni la API.
 
-- Cada círculo muestra una URL o una rama de la jerarquía de host y ruta. Su
-  número indica las URL representadas. Las variantes exactas de URL conservan
-  su identidad. Pulsa una rama para sustituirla por sus hijos; su contorno
-  señala el grupo y permite contraerlo. También puedes contraer desde los
-  chips de ramas desplegadas o volver al nivel inicial.
-- Una arista dirigida agrega todos los pares dirigidos de URL entre los dos
-  nodos visibles. Su intensidad y grosor crecen con ese recuento. Los enlaces
-  internos a un nodo no dibujan bucles: se cuentan en el detalle. El detalle
-  también indica las apariciones originales de enlaces por conexión.
-- Busca una ruta o título y usa Mostrar solo, Añadir zona u Ocultar zona.
-  Empieza con Mostrar solo para construir una selección de varias ramas.
-  Los filtros se aplican en cualquier nivel, sin duplicar páginas solapadas.
-  Quita los chips para restaurar zonas o usa Toda la web. El mapa se puede
-  contraer conservando los filtros.
-- Los grupos expandidos se mantienen en islas anidadas sin inferir enlaces
-  parentales. El empaquetado es determinista, basado en la jerarquía y el
-  tamaño de los grupos y la afinidad entre ramas enlazadas; las posiciones
-  pueden cambiar al desplegar ramas. El color identifica la zona superior,
-  no una métrica SEO. Usa los botones de zoom, Ctrl+rueda o Ajustar para leer
-  etiquetas y arrastra el fondo para desplazar el lienzo ampliado.
-- Se muestran hasta 160 nodos simultáneos; las ramas anchas tienen grupos
-  explícitos Más zonas que permiten acceder a todos sus hijos. Si una
-  expansión supera el presupuesto, contrae otras ramas o acota el alcance.
-  Se dibujan hasta 650 conexiones agregadas, por peso; el umbral mínimo
-  permite despejar el mapa. El contador declara el total y el detalle del
-  nodo permite revisar todas sus conexiones agregadas, incluso las omitidas.
-  No hay nodos fantasma. El inspector original y las rutas mínimas siguen
-  disponibles en Mapa.
-- No se añaden dependencias ni se cambia el contrato del grafo o la API.
-  La vista pertenece al visor servido; el HTML autónomo permanece intacto.
-  La validación inicial se realiza en el servidor local antes de desplegar
-  la revisión en Sites.
-
+- Cada círculo muestra una URL o una rama completa. Su número indica cuántas
+  URL representa. Las variantes de la portada se agrupan bajo Inicio; cada
+  URL exacta sigue siendo accesible. No se crean bloques «Más zonas».
+- Pulsa una rama para desplegarla y su contorno o chip para contraerla.
+  Los enlaces se agregan entre los nodos visibles, incluso entre niveles
+  diferentes. Los enlaces internos se cuentan en el detalle.
+- Busca rutas o títulos y usa Mostrar solo, Añadir zona u Ocultar zona.
+  Los filtros del listado también afectan al mapa, incluidos descargas y WP.
+  Los chips permiten restaurar zonas; Toda la web restablece el alcance
+  jerárquico, sin modificar los filtros del listado.
+- Los grupos expandidos conservan islas anidadas y el color de su rama superior.
+  En ramas anchas se usa una distribución radial de coste acotado.
+  El zoom llega a 3200 %, mediante botones o Ctrl+rueda. Arrastra el fondo
+  para desplazarte cuando el mapa está ampliado.
+- El presupuesto de nodos se puede configurar entre 600 y 20.000 (6.000 por
+  defecto). No hay muestreo ni bloques alfabéticos: si una expansión excede
+  el presupuesto, aumenta el máximo, contrae otras ramas o acota el alcance.
+- Las conexiones se ordenan por su número de pares dirigidos de URL. Se
+  dibujan hasta 2.500 por defecto, configurables hasta 30.000; el umbral mínimo
+  ayuda a despejar el mapa. Las flechas se muestran al enfocar un nodo para
+  no saturar el dibujo. Las conexiones omitidas del lienzo permanecen en
+  el detalle con sus recuentos exactos.
+- El inspector original se mantiene. Seleccionar una página desde el listado
+  despliega su ruta cuando pertenece al alcance del mapa. El mapa de páginas
+  anterior permanece únicamente en Rutas para la selección de extremos y
+  visualización de caminos mínimos. Árbol y Visual siguen disponibles.
+- No se añaden dependencias. El HTML autónomo permanece intacto. La validación
+  inicial se realiza en el servidor local antes de desplegar en Sites.

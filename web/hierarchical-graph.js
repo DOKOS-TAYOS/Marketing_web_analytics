@@ -172,9 +172,8 @@ function hgLayout(tree,projection,expanded){
  panel.id="analysis-hierarchical-map";panel.hidden=true;
  document.querySelector(".graph").append(panel);
  const button=(label,fn)=>{const b=text("button",label);b.type="button";b.addEventListener("click",fn);return b;};
- const heading=text("div",null,"analysis-heading"),intro=text("div");
- intro.append(text("h2","Grafo jerárquico de enlaces"),text("p","Cada nodo representa una página o una rama completa. Pulsa una rama para desplegarla; pulsa su contorno o Contraer para cerrarla.","muted"));
- heading.append(intro);panel.append(heading);
+ const intro=text("p","Pulsa una rama para desplegarla; pulsa su contorno para contraerla. Cada número indica las URL representadas.","muted");
+ panel.append(intro);
  const controls=text("div",null,"analysis-controls"),notice=text("p",null,"notice");
  notice.setAttribute("role","status");
  const search=text("input");search.type="search";search.placeholder="Buscar zona por ruta o título";search.setAttribute("aria-label","Buscar zona");
@@ -297,10 +296,11 @@ function hgLayout(tree,projection,expanded){
    list.push(n);
   }
   list.sort((a,b)=>b.pages-a.pages||a.path.localeCompare(b.path));
-  for(const n of list.slice(0,60)){const o=text("option",(n.page?.url||n.path)+" · "+n.pages+" URL");o.value=n.key;scopeSelect.append(o);}
+  const maxResults=q?500:list.length;
+  for(const n of list.slice(0,maxResults)){const o=text("option",(n.page?.url||n.path)+" · "+n.pages+" URL");o.value=n.key;scopeSelect.append(o);}
   if([...scopeSelect.options].some(o=>o.value===old))scopeSelect.value=old;
   if(!scopeSelect.options.length){const o=text("option","Sin coincidencias");o.value="";scopeSelect.append(o);}
-  scopeSelect.title=list.length>60?"60 de "+fmt(list.length)+" coincidencias. Especifica más la búsqueda.":fmt(list.length)+" coincidencias";
+  scopeSelect.title=list.length>maxResults?fmt(maxResults)+" de "+fmt(list.length)+" coincidencias. Especifica más la búsqueda.":fmt(list.length)+" coincidencias";
  }
  search.addEventListener("input",searchZones);
  level.addEventListener("change",()=>{if(projection)render();});
@@ -323,7 +323,7 @@ function hgLayout(tree,projection,expanded){
    el.classList.toggle("hg-active",!!on);el.classList.toggle("hg-dim",!!key&&!on);
    if(on)el.setAttribute("marker-end","url(#hg-arrow)");else el.removeAttribute("marker-end");
   }
-  const group=projection.groups.get(key),n=tree.index.get(key);
+  const group=projection.groups?.get(key),n=tree.index.get(key);
   detailTitle.textContent=n?(n.batch?n.path+" · "+n.label:(n.page?.url||n.path)):"Detalle";
   if(!n){detailBody.append(text("p","Selecciona o enfoca un nodo para ver sus enlaces agregados.","muted"));return;}
   detailBody.append(text("p",fmt(projection.counts.get(key)||0)+" de "+fmt(n.pages)+" URL de la rama"));
@@ -354,6 +354,7 @@ function hgLayout(tree,projection,expanded){
  function bindNode(el,n,action){
   el.setAttribute("tabindex","0");el.setAttribute("role","button");el.setAttribute("aria-label",(n.batch?n.label:(n.page?.url||n.path))+" · "+n.pages+" URL"+(n.page?"":" · "+(expanded.has(n.key)?"Contraer":"Desplegar")));
   if(!n.page)el.setAttribute("aria-expanded",String(expanded.has(n.key)));
+  el.addEventListener("pointerleave",()=>{if(!detail.open&&active===n.key)showDetail(null);});
   el.addEventListener("pointerenter",()=>{if(active!==n.key){moreLimit=30;showDetail(n.key);}});
   el.addEventListener("focus",()=>{if(active!==n.key){moreLimit=30;showDetail(n.key);}});
   el.addEventListener("click",action);
@@ -417,7 +418,7 @@ function hgLayout(tree,projection,expanded){
   if(changed){
    source=graph;tree=hgTree(graph);includes=new Set();excludes=new Set();expanded=baseExpanded();active=null;zoom=1;search.value="";searchZones();
   }
-  if(!changed&&projection&&allowedIds?.size===ids.size&&[...ids].every(id=>allowedIds.has(id)))return;
+  if(!changed&&projection&&!projection.overflow&&allowedIds?.size===ids.size&&[...ids].every(id=>allowedIds.has(id)))return;
   allowedIds=ids;projection=project();
   if(projection.overflow){expanded=new Set([tree.root.key]);projection=project();}
   if(projection.overflow){notice.textContent="Demasiados hosts; reduce el filtro.";drawing.replaceChildren();return;}

@@ -24,7 +24,7 @@ try{
  await send("Fetch.enable",{handleAuthRequests:true,patterns:[{urlPattern:new URL(url).origin+"/*"}]});
  await send("Page.navigate",{url});
  await wait("typeof serverCurrent!=='undefined'&&serverCurrent!==null&&!serverBusy&&analytics!==null","server data not loaded");
- await check("$('nodes').querySelectorAll('circle').length===6","graph");
+ await check("!$('analysis-hierarchical-map').hidden&&$('graph-wrap').hidden&&$('analysis-hierarchical-map').textContent.includes('6/6 URL representadas')","hierarchical graph is default");
  await check(`(()=>{
   const n=(id,path)=>({id,url:"https://example.com"+path,title:path});
   const sample={nodes:[n("a","/blog/a"),n("b","/blog/b"),n("c","/services"),n("d","/services/x"),n("e","/technologies")],
@@ -42,13 +42,14 @@ try{
   if(points.length!==5||positions.halos.length!==2||points.some((a,i)=>points.slice(i+1).some(b=>Math.hypot(a.x-b.x,a.y-b.y)<a.r+b.r)))return false;
   const wide={nodes:Array.from({length:300},(_,i)=>n(String(i),"/wide/p"+i)),edges:[]},w=hgTree(wide),wh=w.root.children[0],wb=wh.children[0];
   const grouped=hgProject(wide,w,new Set(["root",wh.key,wb.key]),new Set(),new Set());
-  return grouped.pages===300&&grouped.frontier.length<=HG_CHILDREN&&grouped.frontier.some(g=>g.node.batch);
+  const largeLayout=hgLayout(w,grouped,new Set(["root",wh.key,wb.key]));
+  const largePoints=[...largeLayout.points.values()];
+  return grouped.pages===300&&grouped.frontier.length===300&&grouped.frontier.every(g=>!g.node.batch)&&largePoints.length===300&&!largePoints.some((a,i)=>largePoints.slice(i+1).some(b=>Math.hypot(a.x-b.x,a.y-b.y)<a.r+b.r));
  })()`,"hierarchical projection preserves pages, directed links, filters and bounded batches");
- await evaluate("document.querySelector('[data-view=hierarchical-map]').click()");
- await check("!$('analysis-hierarchical-map').hidden&&$('workspace').hidden&&$('analysis-hierarchical-map').textContent.includes('6/6 URL representadas')","hierarchical view renders whole snapshot");
- await evaluate("document.querySelector('[data-view=explore]').click()");
- await check("$('analysis-hierarchical-map').hidden&&!$('workspace').hidden","page-level map still available");
- await check("$('focus-edges').children.length===0","initial selection does not flood the graph");
+ await evaluate("document.querySelector('[data-view=routes]').click();$('viewer-map').click()");
+ await check("$('analysis-hierarchical-map').hidden&&!$('graph-wrap').hidden&&$('nodes').querySelectorAll('circle').length===6","page-level route map still available");
+ await evaluate("document.querySelector('[data-view=explore]').click();$('viewer-map').click()");
+ await check("!$('analysis-hierarchical-map').hidden&&!$('workspace').hidden&&$('graph-wrap').hidden","return to hierarchical map");
  await check(`(()=>{
   const group=clusterSeeds(graph.nodes),again=clusterSeeds(graph.nodes);
   return group.placed.every((a,i)=>group.placed.slice(i+1).every(b=>Math.hypot(a.x-b.x,a.y-b.y)>=a.r+b.r))&&JSON.stringify(group.placed)===JSON.stringify(again.placed);
@@ -205,7 +206,7 @@ try{
  await check("analytics.coverage.length===502&&analystData.records.length===50702&&analystData.allPages.get('https://example.com/products').impressions===101404","server full history totals");
  await evaluate("$('server-site').value='hierarchy';$('server-site').dispatchEvent(new Event('change'))");
  await wait("serverCurrent?.id==='hierarchy'&&!serverBusy&&graph.nodes.length===6","nested graph dataset loaded");
- await evaluate("document.querySelector('[data-view=hierarchical-map]').click()");
+ await evaluate("document.querySelector('[data-view=explore]').click();$('viewer-map').click()");
  await check("document.querySelectorAll('.hg-node').length===4&&document.querySelector('.hg-panel .notice').textContent.includes('6/6 URL representadas')","overview aggregates sections");
  await evaluate("Array.from(document.querySelectorAll('.hg-branch')).find(n=>n.getAttribute('aria-label').includes('example.com/blog')).dispatchEvent(new MouseEvent('click',{bubbles:true}))");
  await check("document.querySelectorAll('.hg-node').length===5&&document.querySelectorAll('.hg-halo-hit').length===1","expand blog via SVG");
