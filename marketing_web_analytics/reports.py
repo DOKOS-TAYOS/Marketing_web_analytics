@@ -10,11 +10,15 @@ from urllib.parse import urlsplit
 from ._atomic import atomic_output
 from .analytics import associate_pages
 from .opportunities import review_signals
+from .redirects import redirect_connectivity
 from .snapshot import load_snapshot, validate_snapshot
 
 
 MAX_REPORT_BYTES = 64 * 1024**2
 _METRICS = ("clicks", "impressions", "ctr", "position")
+_ACTIVITY = ("last_click_in_interval", "last_impression_in_interval")
+_REDIRECT_FIELDS = ("incoming_with_redirects", "outgoing_with_redirects", "redirect_component_urls",
+                    "redirect_component_complete", "isolated_with_redirects", "observed_redirect_targets")
 _METADATA = ("title", "description", "h1", "language", "canonical", "robots", "error")
 
 
@@ -118,9 +122,13 @@ def page_report(graph: dict, summary: dict | None = None) -> dict:
     """Join all returned page summaries exactly; never include individual queries."""
     graph = validate_snapshot(graph)
     associated = associate_pages(graph, summary) if summary is not None else None
+    connectivity, redirect_summary = redirect_connectivity(graph)
     signals: dict[str, list[str]] = defaultdict(list)
     for signal in review_signals(graph, associated):
         signals[signal["node_id"]].append(signal["kind"])
+    for node in graph["nodes"]:
+        if connectivity[node["url"]]["isolated_with_redirects"]:
+            signals[node["id"]].append("isolated")
     metrics_by_url = {row["page"]: row for row in summary["pages"]} if summary is not None else {}
     graph_urls = {node["url"] for node in graph["nodes"]}
     inbound = Counter(edge["target"] for edge in graph["edges"])
@@ -131,7 +139,7 @@ def page_report(graph: dict, summary: dict | None = None) -> dict:
         status = ("not_requested" if summary is None else "no_returned_rows"
                   if row is None else "returned_rows")
         return {"analytics_status": status,
-                **{key: row[key] if row is not None else None for key in _METRICS}}
+                **{key: row.get(key) if row is not None else None for key in (*_METRICS, *_ACTIVITY)}}
 
     rows = []
     for node in graph["nodes"]:
@@ -140,19 +148,33 @@ def page_report(graph: dict, summary: dict | None = None) -> dict:
                      **{key: node.get(key) for key in ("observed", "status", "depth", "title",
                                                        "description", "canonical", "robots")},
                      "incoming": inbound[identifier], "outgoing": outbound[identifier],
-                     "signals": signals[identifier], **metrics(node["url"])})
+                     "signals": signals[identifier], **connectivity[node["url"]],
+                     **metrics(node["url"])})
     for url in sorted(metrics_by_url.keys() - graph_urls):
         rows.append({"kind": "analytics_only", "url": url, "node_id": None,
                      **{key: None for key in ("observed", "status", "depth", "title", "description",
                                              "canonical", "robots", "incoming", "outgoing")},
-                     "signals": [], **metrics(url)})
+                     "signals": [], **dict.fromkeys(_REDIRECT_FIELDS), **metrics(url)})
     provenance = None
     if associated is not None:
         provenance = {key: associated[key] for key in ("property", "start", "end", "search_type",
                      "aggregation", "dimensions", "data_state", "coverage", "requested_days",
                      "unmatched_count")}
     return {"report_version": 1, "kind": "page_report", "site": graph["site"],
-            "snapshot": _context(graph), "analytics": provenance, "pages": rows}
+            "snapshot": _context(graph), "analytics": provenance, "pages": rows,
+            "redirect_audit": redirect_summary,
+            "activity_scope": "applied_interval_visible_rows",
+            "without_observed_clicks": (sum(not r["last_click_in_interval"] for r in rows
+                                           if r["kind"] == "graph") if summary is not None else None),
+            "without_observed_impressions": (sum(not r["last_impression_in_interval"] for r in rows
+                                                if r["kind"] == "graph") if summary is not None else None)}
+
+
+def query_report(summary: dict) -> dict:
+    """Export aggregated queries only when explicitly requested."""
+    return {"report_version": 1, "kind": "query_report",
+            "analytics": {key: value for key, value in summary.items() if key != "queries"},
+            "activity_scope": "applied_interval_visible_rows", "queries": summary["queries"]}
 
 
 class _BoundedWriter:
@@ -181,6 +203,18 @@ def _csv_text(value: object) -> object:
 
 def _write_csv(writer: _BoundedWriter, report: dict) -> None:
     analytics = report["analytics"]
+    if report["kind"] == "query_report":
+        context = {key: analytics[key] for key in ("property", "start", "end", "aggregation",
+                   "search_type", "data_state", "requested_days")}
+        context.update(collected_days=len(analytics["coverage"]),
+                       capped_days=sum(d["status"] == "row_cap" for d in analytics["coverage"]))
+        fields = (*context, "query", "query_word_count", "pages_with_impressions",
+                  *_METRICS, "last_recorded_in_interval")
+        table = csv.DictWriter(writer, fieldnames=fields, quoting=csv.QUOTE_ALL, lineterminator="\n")
+        table.writeheader()
+        for row in report["queries"]:
+            table.writerow({key: _csv_text(value) for key, value in {**context, **row}.items()})
+        return
     snapshot = report["snapshot"]
     context = {"site": report["site"], "crawl_id": snapshot["crawl_id"],
                "snapshot_created_at": snapshot["created_at"], "snapshot_source": snapshot["source"],
@@ -196,17 +230,18 @@ def _write_csv(writer: _BoundedWriter, report: dict) -> None:
                               if analytics else None}
     fields = (*context, "kind", "url", "node_id", "observed", "status", "depth", "title",
               "description", "canonical", "robots", "incoming", "outgoing", "signals",
-              "analytics_status", *_METRICS)
+              "analytics_status", *_METRICS, *_ACTIVITY, *_REDIRECT_FIELDS)
     table = csv.DictWriter(writer, fieldnames=fields, quoting=csv.QUOTE_ALL, lineterminator="\n")
     table.writeheader()
     for row in report["pages"]:
-        values = {**context, **row, "signals": "|".join(row["signals"])}
+        values = {**context, **row, "signals": "|".join(row["signals"]),
+                  "observed_redirect_targets": " | ".join(row["observed_redirect_targets"] or [])}
         table.writerow({key: _csv_text(value) for key, value in values.items()})
 
 
 def write_report(destination: Path, report: dict, *, format: str = "json") -> None:
     """Atomically publish a bounded UTF-8 report without touching old output on failure."""
-    if format not in ("json", "csv") or (format == "csv" and report["kind"] != "page_report"):
+    if format not in ("json", "csv") or (format == "csv" and report["kind"] not in ("page_report", "query_report")):
         raise ValueError("Unsupported report format")
     with atomic_output(destination, mode="wb") as stream:
         writer = _BoundedWriter(stream)

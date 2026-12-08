@@ -98,6 +98,51 @@ class ReportTests(unittest.TestCase):
             raw = json.loads((root/"pages.json").read_text(encoding="utf-8"))
             self.assertEqual(raw["pages"][0]["title"], "=1+1")
 
+    def test_redirect_chains_and_activity_exports(self) -> None:
+        graph = build_graph(ROOT, "redirects",
+            [Page(ROOT, 200), Page(ROOT+"a", 301), Page(ROOT+"b", 302),
+             Page(ROOT+"c", 200), Page(ROOT+"d", 301), Page(ROOT+"e", 404),
+             Page(ROOT+"unknown", 301), Page(ROOT+"standalone", 200)],
+            [(ROOT, ROOT+"a"), (ROOT+"c", ROOT), (ROOT+"standalone", ROOT+"standalone")])
+        graph["crawl"] = {"acquisitions": [{"redirects": [
+            {"source": ROOT+a, "target": ROOT+b, "status": status}
+            for a, b, status in (("a", "b", 301), ("b", "c", 302),
+                                 ("d", "e", 301), ("unknown", "missing", 301))
+        ]}]}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root/"data.sqlite"
+            store_day(db, SearchDay(PROP, DAY, (SearchRow(ROOT+"a", "q", 2, 4, 3),),
+                                    1, "visible_exhausted"))
+            day2 = date(2026, 11, 2)
+            store_day(db, SearchDay(PROP, day2, (SearchRow(ROOT+"a", "q", 0, 5, 4),),
+                                    1, "visible_exhausted"))
+            result = page_report(graph, summarize_pages(db, PROP, DAY, day2))
+            rows = {r["url"]: r for r in result["pages"]}
+            self.assertEqual(rows[ROOT+"b"]["incoming_with_redirects"], 1)
+            self.assertEqual(rows[ROOT+"b"]["outgoing_with_redirects"], 1)
+            self.assertFalse(rows[ROOT+"a"]["isolated_with_redirects"])
+            self.assertTrue(rows[ROOT+"d"]["isolated_with_redirects"])
+            self.assertTrue(rows[ROOT+"standalone"]["isolated_with_redirects"])
+            self.assertFalse(rows[ROOT+"unknown"]["redirect_component_complete"])
+            self.assertEqual(result["redirect_audit"]["isolated_urls"], 3)
+            self.assertEqual(rows[ROOT+"a"]["last_click_in_interval"], DAY.isoformat())
+            self.assertEqual(rows[ROOT+"a"]["last_impression_in_interval"], day2.isoformat())
+            self.assertIsNone(rows[ROOT+"c"]["last_click_in_interval"])
+            write_report(root/"pages.csv", result, format="csv")
+            for fmt in ("json", "csv"):
+                output = root/("queries."+fmt)
+                self.assertEqual(main(["export-queries", "--analytics-db", str(db),
+                    "--property", PROP, "--start", DAY.isoformat(), "--end", day2.isoformat(),
+                    "--output", str(output), "--format", fmt]), 0)
+                if fmt == "json":
+                    query = json.loads(output.read_text(encoding="utf-8"))["queries"][0]
+                else:
+                    with output.open(encoding="utf-8", newline="") as stream:
+                        query = next(csv.DictReader(stream))
+                self.assertEqual(query["last_recorded_in_interval"], day2.isoformat())
+                self.assertEqual(query["query"], "q")
+
     def test_atomic_byte_limit_and_cli(self) -> None:
         before, after = graphs()
         with tempfile.TemporaryDirectory() as directory:

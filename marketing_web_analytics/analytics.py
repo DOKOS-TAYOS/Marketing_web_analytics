@@ -95,7 +95,8 @@ def summarize_pages(path: Path, property_id: str, start: date, end: date, *,
             "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day", args
         ).fetchall()
         raw = connection.execute(
-            "SELECT page, SUM(clicks), SUM(impressions), SUM(position*impressions) "
+            "SELECT page, SUM(clicks), SUM(impressions), SUM(position*impressions), "
+            "MAX(CASE WHEN clicks>0 THEN day END), MAX(CASE WHEN impressions>0 THEN day END) "
             "FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY page "
             "ORDER BY page LIMIT 100001", args
         ).fetchall()
@@ -119,8 +120,9 @@ def summarize_pages(path: Path, property_id: str, start: date, end: date, *,
                 details.append(record)
     pages = [{"page": page, "clicks": clicks, "impressions": impressions,
               "ctr": clicks / impressions if impressions else None,
-              "position": weighted / impressions if impressions else None}
-             for page, clicks, impressions, weighted in raw]
+              "position": weighted / impressions if impressions else None,
+              "last_click_in_interval": last_click, "last_impression_in_interval": last_impression}
+             for page, clicks, impressions, weighted, last_click, last_impression in raw]
     return {"property": property_id, "start": start.isoformat(), "end": end.isoformat(),
             "search_type": "web", "aggregation": "byPage", "dimensions": ["page", "query"],
             "data_state": "final", "coverage": [
@@ -128,6 +130,40 @@ def summarize_pages(path: Path, property_id: str, start: date, end: date, *,
                 for day, status, count in coverage],
             "requested_days": (end-start).days+1, "pages": pages,
             **({"records": details} if include_details else {})}
+
+def summarize_queries(path: Path, property_id: str, start: date, end: date) -> dict:
+    """Explicit opt-in export of query aggregates, never raw page-query rows."""
+    validate_property(property_id)
+    if type(start) is not date or type(end) is not date or not 0 <= (end-start).days <= 365:
+        raise ValueError("Invalid date range")
+    args = property_id, start.isoformat(), end.isoformat()
+    with read_analytics(path.resolve().as_uri() + "?mode=ro", deadline_seconds=15.0) as connection:
+        connection.execute("BEGIN")
+        coverage = connection.execute(
+            "SELECT day, coverage, row_count FROM collection "
+            "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day", args).fetchall()
+        raw = connection.execute(
+            "SELECT query, SUM(clicks), SUM(impressions), SUM(position*impressions), "
+            "COUNT(DISTINCT CASE WHEN impressions>0 THEN page END), MAX(day) "
+            "FROM observation WHERE property=? AND day BETWEEN ? AND ? "
+            "GROUP BY query ORDER BY query LIMIT 100001", args).fetchall()
+        if len(raw) > 100_000:
+            raise ValueError("Analytics query limit exceeded")
+    queries = []
+    for query, clicks, impressions, weighted, pages, last_seen in raw:
+        if not 0 <= clicks <= impressions <= 2**53 - 1:
+            raise ValueError("Analytics count outside safe display range")
+        queries.append({"query": query, "query_word_count": len(query.split()),
+                        "pages_with_impressions": pages, "clicks": clicks,
+                        "impressions": impressions, "ctr": clicks / impressions if impressions else None,
+                        "position": weighted / impressions if impressions else None,
+                        "last_recorded_in_interval": last_seen})
+    return {"property": property_id, "start": args[1], "end": args[2],
+            "search_type": "web", "aggregation": "byPage", "dimensions": ["page", "query"],
+            "data_state": "final", "coverage": [
+                {"day": day, "status": status, "row_count": count} for day, status, count in coverage],
+            "requested_days": (end-start).days+1, "queries": queries}
+
 
 def associate_pages(graph: dict, summary: dict) -> dict:
     """Match exact raw page URL identities; never infer canonical equivalence."""
@@ -143,7 +179,8 @@ def associate_pages(graph: dict, summary: dict) -> dict:
         if node is None:
             unmatched.append(row)
         else:
-            matched[node] = {key: row[key] for key in ("clicks", "impressions", "ctr", "position")}
+            matched[node] = {key: row.get(key) for key in ("clicks", "impressions", "ctr", "position",
+                             "last_click_in_interval", "last_impression_in_interval")}
     return {**{key: summary[key] for key in ("property", "start", "end", "search_type",
                 "aggregation", "dimensions", "data_state", "coverage", "requested_days")},
             "matched": matched, "unmatched_count": len(unmatched),
