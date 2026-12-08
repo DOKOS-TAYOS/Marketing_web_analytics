@@ -96,10 +96,14 @@ def main() -> None:
                     subprocess.run(["node", str(Path(__file__).with_name("verify_server.mjs")),
                                     browser, f"http://127.0.0.1:{port}/", str(root)],
                                    timeout=60, check=True)
-                    if generate.call_count != 6:
-                        raise RuntimeError("Expected two basic, one planner and three advanced inferences")
-                    if len(basic_context[1].get("history", [])) != 1:
-                        raise RuntimeError("Follow-up context was not forwarded")
+                    if generate.call_count != 7:
+                        raise RuntimeError("Expected three basic, one planner and three advanced inferences")
+                    history_turn = basic_context[1].get("history", [])
+                    if (len(history_turn) != 1 or history_turn[0].get("start") != "2026-11-02"
+                            or basic_context[1]["start"] != "2026-11-01"):
+                        raise RuntimeError("Follow-up must distinguish historical and current dates")
+                    if basic_context[2].get("history") or basic_context[2]["end"] != "2026-11-01":
+                        raise RuntimeError("Third chat must have independent history and selected dates")
                 finally:
                     server.should_exit = True
                     thread.join(timeout=10)

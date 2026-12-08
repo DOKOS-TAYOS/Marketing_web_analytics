@@ -1,0 +1,190 @@
+/* Server-only chat identity, period selection and bounded browser persistence.
+ * Shared offline viewer and its generated artifact remain unchanged.
+ */
+const SERVER_CHAT_TAG="server-chat-v2";
+let serverChatSiteKey=null,serverChatSlot=1;
+function serverChatKeyParts(key){
+ try{
+  const v=JSON.parse(key);
+  if(Array.isArray(v)&&v.length===5&&v[0]===SERVER_CHAT_TAG&&
+     typeof v[1]==="string"&&typeof v[2]==="string"&&
+     (v[3]===null||typeof v[3]==="string")&&integer(v[4],1,CHAT_SCOPES))return v;
+ }catch{}
+ return null;
+}
+function serverChatValidDates(start,end){
+ return dateOK(start)&&dateOK(end)&&start<=end&&(Date.parse(end)-Date.parse(start))/86400000<366;
+}
+function serverChatStamp(result){
+ const d=result?._chat_dates;
+ return d&&serverChatValidDates(d.start,d.end)?{start:d.start,end:d.end}:null;
+}
+function serverChatSummary(result){
+ const markdown=Array.isArray(result.blocks)?result.blocks.filter(b=>b?.type==="markdown"&&typeof b.content==="string")
+  .map(b=>b.content).join("\n\n"):"";
+ const answer=String(result.answer||markdown||"Resultado extenso.").slice(0,1000);
+ return {answer,plan:compactChatPlan(result.plan),provider:String(result.provider||"").slice(0,100),
+  model:String(result.model||"").slice(0,100),_chat_dates:serverChatStamp(result),
+  warnings:["Resultado extenso: se conserva el resumen, no los datos de respaldo."]};
+}
+function serverChatSaveMemory(){
+ // Preserve conversation identities and questions under the existing storage
+ // budget, compacting old result details instead of evicting whole chats.
+ for(const [key,entry] of Object.entries(chatMemory).sort((a,b)=>a[1].updated-b[1].updated)){
+  if(chatBytes(chatMemory)<=CHAT_STORAGE_BYTES)break;
+  if(!Array.isArray(entry.turns))continue;
+  const turns=entry.turns.slice();
+  for(let i=0;i<turns.length&&chatBytes(chatMemory)>CHAT_STORAGE_BYTES;i++){
+   turns[i]={question:turns[i].question,result:serverChatSummary(turns[i].result)};
+   chatMemory[key]={...entry,turns:turns.slice()};
+  }
+ }
+ if(!chatRemember)return;
+ try{
+  if(chatBytes(chatMemory)>CHAT_STORAGE_BYTES)throw Error("Chat storage limit");
+  localStorage.setItem(CHAT_STORE,JSON.stringify(chatMemory));chatStorageOK=true;
+ }catch{chatStorageOK=false;}
+}
+function serverChatMigrate(){
+ // The old key included the date interval and crawl snapshot. Preserve all
+ // valid stored server conversations (at most eight) as independent chats.
+ const entries=Object.entries(chatMemory).filter(([k,v])=>k.length<=20000&&v&&chatStoredTurns(v.turns).length)
+  .sort((a,b)=>(Number(b[1].updated)||0)-(Number(a[1].updated)||0));
+ const next={};
+ for(const [key,entry] of entries){
+  if(Object.keys(next).length>=CHAT_SCOPES)break;
+  if(serverChatKeyParts(key))next[key]={updated:Number(entry.updated)||0,turns:chatStoredTurns(entry.turns)};
+ }
+ for(const [key,entry] of entries){
+  if(Object.keys(next).length>=CHAT_SCOPES)break;
+  let p;try{p=JSON.parse(key);}catch{continue;}
+  if(!Array.isArray(p)||p.length!==7||p[0]!=="server"||typeof p[1]!=="string"||
+     typeof p[2]!=="string"||(p[4]!==null&&typeof p[4]!=="string"))continue;
+  const prefix=[SERVER_CHAT_TAG,p[1],p[2],p[4]];
+  let slot=1;while(slot<=CHAT_SCOPES&&Object.hasOwn(next,JSON.stringify([...prefix,slot])))slot++;
+  if(slot>CHAT_SCOPES)continue;
+  const d=serverChatValidDates(p[5],p[6])?{start:p[5],end:p[6]}:null;
+  next[JSON.stringify([...prefix,slot])]={updated:Number(entry.updated)||0,
+   turns:chatStoredTurns(entry.turns).map(t=>({question:t.question,result:{...t.result,_chat_dates:d}}))};
+ }
+ chatMemory=next;
+ serverChatSaveMemory();
+}
+serverChatMigrate();
+
+function serverChatEntries(siteKey=serverChatSiteKey){
+ return Object.entries(chatMemory).map(([key,value])=>({key,value,parts:serverChatKeyParts(key)}))
+  .filter(e=>e.parts&&JSON.stringify(e.parts.slice(0,4))===siteKey&&chatStoredTurns(e.value.turns).length)
+  .sort((a,b)=>a.parts[4]-b.parts[4]);
+}
+function serverChatScope(){
+ if(!serverCurrent||!graph)return null;
+ const prefix=[SERVER_CHAT_TAG,serverCurrent.id,graph.site,serverCurrent.property??null];
+ const key=JSON.stringify(prefix);
+ if(key!==serverChatSiteKey){
+  serverChatSiteKey=key;
+  const newest=serverChatEntries(key).sort((a,b)=>b.value.updated-a.value.updated)[0];
+  serverChatSlot=newest?.parts[4]??1;
+ }
+ return [...prefix,serverChatSlot];
+}
+function serverChatPeriod(){
+ if(!serverCurrent)return null;
+ if(!serverCurrent.has_analytics){
+  const today=new Date().toISOString().slice(0,10);return {start:today,end:today};
+ }
+ const start=$("start").value,end=$("end").value;
+ return serverChatValidDates(start,end)?{start,end}:null;
+}
+function serverChatLabel(){
+ if(!serverCurrent)return "Selecciona una web.";
+ if(!serverCurrent.has_analytics)return serverCurrent.label+" · Solo estructura";
+ const start=$("start").value,end=$("end").value;
+ if(!dateOK(start)||!dateOK(end)||start>end)return serverCurrent.label+" · Selecciona fechas válidas";
+ if(!serverChatValidDates(start,end))return serverCurrent.label+" · "+start+" / "+end+" · Chat: máximo 366 días";
+ return serverCurrent.label+" · "+start+" / "+end+
+  (analytics?.start!==start||analytics?.end!==end?" · Fechas del chat (visor sin aplicar)":"");
+}
+const serverChatSelect=text("select");
+serverChatSelect.id="chat-conversation";
+serverChatSelect.setAttribute("aria-label","Conversación guardada");
+serverChatSelect.title="Cambiar conversación sin cambiar las fechas";
+$("chat-clear").before(serverChatSelect);
+$("chat-clear").title="Nueva conversación (conserva las anteriores)";
+const serverChatDelete=text("button","Borrar conversación actual","danger-action");
+serverChatDelete.id="chat-delete";
+serverChatDelete.type="button";
+$("chat-clear-all").before(serverChatDelete);
+function serverChatControls(){
+ const entries=serverChatEntries();
+ const occupied=new Map(entries.map(e=>[e.parts[4],e.value.turns]));
+ if(!occupied.has(serverChatSlot))occupied.set(serverChatSlot,[]);
+ const options=[...occupied].sort((a,b)=>a[0]-b[0]).map(([slot,turns])=>{
+  const label=turns.length?turns[0].question.replace(/\s+/g," ").slice(0,42):"Nueva conversación";
+  return Object.assign(text("option","Chat "+slot+" · "+label),{value:String(slot)});
+ });
+ serverChatSelect.replaceChildren(...options);serverChatSelect.value=String(serverChatSlot);
+ const blocked=chatBusy||serverBusy||!chatScopeKey;
+ serverChatSelect.disabled=blocked;
+ $("chat-clear").disabled=blocked;
+ serverChatDelete.disabled=blocked||!chatTurns.length;
+ $("chat-clear-all").disabled=chatBusy;
+}
+const sharedHistoryStatus=chatHistoryStatus;
+chatHistoryStatus=function(){sharedHistoryStatus();serverChatControls();};
+persistChat=function(){
+ if(!chatScopeKey)return;
+ if(chatTurns.length)chatMemory[chatScopeKey]={updated:Date.now(),turns:chatTurns.slice()};
+ else delete chatMemory[chatScopeKey];
+ serverChatSaveMemory();chatHistoryStatus();
+};
+chatContext=function(){
+ return pruneChatPlans(chatTurns.slice(-(CHAT_TURNS-1)).map(t=>{
+  const turn={question:t.question,plan:compactChatPlan(t.result.plan)};
+  const dates=serverChatStamp(t.result);
+  return dates?{...turn,...dates}:turn;
+ }));
+};
+const sharedRenderChatTurn=renderChatTurn;
+renderChatTurn=function(question,result){
+ sharedRenderChatTurn(question,result);
+ const d=serverChatStamp(result);
+ if(d)$("chat-results").lastElementChild?.querySelector(".chat-user")?.prepend(
+  text("small",d.start+" / "+d.end,"muted chat-turn-period"));
+};
+function serverChatChoose(slot){
+ if(chatBusy||serverBusy||!chatScopeKey)return;
+ if(!integer(slot,1,CHAT_SCOPES))return;
+ serverChatSlot=slot;syncChat();
+}
+serverChatSelect.addEventListener("change",()=>serverChatChoose(Number(serverChatSelect.value)));
+// The original shared handlers clear one date-keyed scope. Intercept only
+// these two server controls; the standalone viewer keeps its old behavior.
+$("chat-clear").addEventListener("click",event=>{
+ event.stopImmediatePropagation();
+ if(chatBusy||serverBusy||!chatScopeKey)return;
+ if(!chatTurns.length){chatNotice("Ya estás en una conversación nueva.");return;}
+ if(Object.keys(chatMemory).length>=CHAT_SCOPES){
+  chatNotice("Hay ocho conversaciones guardadas. Borra una antes de crear otra.");return;
+ }
+ const used=new Set(serverChatEntries().map(e=>e.parts[4]));
+ let slot=1;while(used.has(slot))slot++;
+ serverChatChoose(slot);
+},true);
+serverChatDelete.addEventListener("click",()=>{
+ if(chatBusy||serverBusy||!chatScopeKey)return;
+ chatEpoch++;chatTurns=[];chatPending=null;$("chat-question").value="";
+ persistChat();drawChat();syncChat();chatNotice("Conversación eliminada.");
+});
+$("chat-clear-all").addEventListener("click",event=>{
+ event.stopImmediatePropagation();if(chatBusy)return;
+ chatEpoch++;chatMemory={};chatTurns=[];chatPending=null;serverChatSlot=1;
+ $("chat-question").value="";
+ try{localStorage.removeItem(CHAT_STORE);}catch{chatStorageOK=false;}
+ chatScopeKey=null;syncChat();drawChat();chatNotice("Historiales locales eliminados.");
+},true);
+for(const id of ["start","end"]){
+ $(id).addEventListener("input",syncChat);
+ $(id).addEventListener("change",syncChat);
+}
+$("date-start").addEventListener("click",syncChat);

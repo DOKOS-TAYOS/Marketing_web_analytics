@@ -120,15 +120,17 @@ async function updateChatBudget(){
  }catch{$("chat-budget").textContent="Consumo no disponible";}
 }
 chatAdapter={
- scope:()=>serverCurrent&&graph?["server",serverCurrent.id,graph.site,graph.crawl_id,analytics?.property??null,analytics?.start??null,analytics?.end??null]:null,
- label:()=>serverCurrent?serverCurrent.label+" · "+(analytics?analytics.start+" / "+analytics.end:"Solo estructura"):"Selecciona una web.",
- ready:()=>!serverBusy&&!!serverCurrent&&(!serverCurrent.has_analytics||!!analytics)&&(analytics?.days??1)<=366,
+ scope:serverChatScope,
+ label:serverChatLabel,
+ ready:()=>!serverBusy&&!!serverCurrent&&!!graph&&!!serverChatPeriod(),
  request:async(question,history,provider,allowCloud)=>{
-  const fallback=new Date().toISOString().slice(0,10);
+  const period=serverChatPeriod();
+  if(!period)throw Error("Selecciona un intervalo válido de hasta 366 días.");
   const advanced=$("chat-advanced").checked;
-  const body={provider,site_id:serverCurrent.id,start:analytics?.start||fallback,end:analytics?.end||fallback,question,allow_cloud:allowCloud,history,advanced,allow_cloud_results:advanced&&allowCloud};
+  const body={provider,site_id:serverCurrent.id,...period,question,allow_cloud:allowCloud,history,advanced,allow_cloud_results:advanced&&allowCloud};
   while(history.length&&chatBytes(body)>16000){history.shift();pruneChatPlans(history);}
-  return serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat"},body:JSON.stringify(body)});
+  const result=await serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat"},body:JSON.stringify(body)});
+  return {...result,_chat_dates:period};
  },
  after:async()=>{await updateChatBudget();}
 };

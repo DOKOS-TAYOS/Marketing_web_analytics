@@ -20,3 +20,8 @@
 #ai-provider-icon{display:inline-flex;align-items:center}
 #analysis-intelligence input[type=checkbox]{width:16px;height:16px;min-height:0;margin:0;accent-color:var(--accent);flex:none}
 #analysis-intelligence label:has(input[type=checkbox])>span:last-child{display:flex;align-items:center;gap:6px;min-height:30px}
+
+/* Date-independent saved conversations, server only. */
+#chat-conversation{max-width:min(220px,42vw);min-width:0}
+.chat-turn-period{display:block;font-size:.72rem;margin-bottom:.3rem;overflow-wrap:anywhere}
+#chat-delete{margin-bottom:6px}

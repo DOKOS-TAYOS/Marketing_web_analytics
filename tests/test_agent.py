@@ -181,7 +181,7 @@ class AgentTests(unittest.TestCase):
 
     def _run_steps(self, steps: list, *, local_plan: bool = False,
                    question: str = "SENSITIVE QUESTION SENTINEL",
-                   history: bool = False) -> tuple[dict, object, list]:
+                   history: bool = False, changed_dates: bool = False) -> tuple[dict, object, list]:
         from marketing_web_analytics.ai.agent import LocalPlanStep, SpecialistPresentation, answer_agent
         from marketing_web_analytics.ai.chat import ChatHistoryTurn, ChatRequest
         from marketing_web_analytics.ai.pipeline import InferenceEngine
@@ -193,7 +193,9 @@ class AgentTests(unittest.TestCase):
         engine = InferenceEngine(provider, "synthetic", "v2", telemetry=telemetry)
         request = ChatRequest(provider="llama_cpp", site_id="demo", start=self.start,
                               end=self.end, question=question, advanced=True,
-                              history=[ChatHistoryTurn(question="Previous question", plan=None)] if history else [])
+                              history=[ChatHistoryTurn(question="Previous question", plan=None,
+                                  start=date(2026,11,1) if changed_dates else None,
+                                  end=date(2026,11,1) if changed_dates else None)] if history else [])
         responses = iter(steps)
         captured: list[dict] = []
 
@@ -359,6 +361,17 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(len(captured), 1)
         self.assertEqual(result["termination"], "repair_limit")
         self.assertFalse(any(b.get("value",{}).get("kind") == "chart" for b in result["blocks"]))
+
+    def test_changed_interval_uses_current_dates_and_compact_local_plan(self) -> None:
+        result, _, captured = self._run_steps([{
+            "step":{"tool":"site_totals","page":None,"query":None},
+            "presentation":"table","language":"es"}],
+            local_plan=True, history=True, changed_dates=True, question="¿Y ahora?")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0]["_schema"], "LocalPlanStep")
+        self.assertEqual(captured[0]["start"], "2026-11-02")
+        self.assertEqual(captured[0]["history"][0]["start"], "2026-11-01")
+        self.assertEqual(result["blocks"][0]["value"]["rows"][0][:3], ["total",15,310])
 
     def test_followup_retains_general_agent_and_history(self) -> None:
         result, _, captured = self._run_steps([

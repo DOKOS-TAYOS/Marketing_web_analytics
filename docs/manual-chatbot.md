@@ -1,21 +1,44 @@
 # Manual del chatbot
 
-El chatbot permite conversaciones sobre una web y un intervalo seleccionados. Conserva hasta diez mensajes (cinco preguntas y respuestas) por ámbito en el navegador; cada petición incluye hasta cuatro turnos anteriores y la pregunta actual. No hay recuperación web en directo ni análisis de múltiples webs. En el modo básico el modelo interpreta operaciones y el servidor calcula las cifras. El modo avanzado encadena herramientas, incluido SQL aislado de solo lectura.
+El chatbot permite conversaciones sobre una web y un intervalo seleccionados. Conserva hasta diez mensajes (cinco preguntas y respuestas) por conversación en el navegador; cada petición incluye hasta cuatro turnos anteriores y la pregunta actual. No hay recuperación web en directo ni análisis de múltiples webs. En el modo básico el modelo interpreta operaciones y el servidor calcula las cifras. El modo avanzado encadena herramientas, incluido SQL aislado de solo lectura.
 
 ## Uso desde el navegador
 
 Arranca el servidor instalado y abre
 http://127.0.0.1:8000. Introduce las credenciales del operador, selecciona
-una web, aplica las fechas y abre Chatbot. El botón Cloud/Local junto al
+una web, selecciona las fechas y abre Chatbot. El botón Cloud/Local junto al
 modo nocturno elige el proveedor; Cloud es el valor inicial si está
 configurado. Con un solo perfil no hay alternancia y con ninguno la IA
 queda apagada. El análisis avanzado y la autorización de envío a OpenAI aparecen seleccionados por defecto. Puedes desmarcar cualquiera de las casillas; su elección se mantiene mientras la página siga abierta. Al enviar con Cloud y análisis avanzado se transmiten la pregunta, el historial y resultados acotados de herramientas a OpenAI. En el modo básico no se envían la base de datos, tablas de resultados ni documentos al modelo. El contexto incluye preguntas anteriores y planes de operación validados; los filtros exactos deben figurar en las preguntas conservadas. El límite de 16 KiB del cuerpo puede reducir el número de turnos enviados. Las referencias ambiguas a resultados concretos pueden no resolverse.
 
 Escribe en el cuadro inferior (Enter para enviar, Mayús + Enter para salto de línea), con negrita, cursiva, código y listas Markdown básicas. Las preguntas frecuentes aparecen al iniciar y en un desplegable; plan, avisos y consumo se consultan en chips. El texto se renderiza sin HTML ejecutable.
 
-El historial se restaura por sitio, snapshot, propiedad e intervalo. Se conservan hasta ocho ámbitos y un máximo aproximado de 900 kB, con resultados extensos omitidos de la persistencia. En Opciones puedes desactivar la persistencia, iniciar una conversación nueva o eliminar todos los historiales. Los datos se guardan en localStorage sin cifrado: no uses persistencia en navegadores compartidos. Si el navegador bloquea localStorage, solo se conserva en memoria durante la sesión. No existe almacenamiento de conversaciones en el servidor; la caché opcional de planes y el registro de presupuesto se mantienen independientes.
+En el visor conectado al servidor, el selector Chat permite recuperar hasta
+ocho conversaciones guardadas en total, incluidas varias de una misma web.
+El botón + inicia otra conversación sin borrar las anteriores; cuando se
+alcanzan las ocho, elimina explícitamente una para crear otra. En Opciones
+puedes borrar la conversación activa, eliminar todos los historiales o
+desactivar la persistencia. La identidad depende de la web/propiedad y del
+chat, no de las fechas ni del snapshot. Los historiales antiguos por
+intervalo se migran a conversaciones separadas. Cada turno conserva las
+fechas de su consulta; cambiar de chat no restaura las fechas antiguas.
+El límite de almacenamiento sigue siendo 900 kB; para conservar las
+conversaciones se compactan primero los detalles de resultados extensos,
+manteniendo las preguntas y un resumen. Los datos se guardan en localStorage
+sin cifrado: no uses persistencia en navegadores compartidos. Si el navegador
+bloquea localStorage, solo se conserva en memoria durante la sesión. No existe
+almacenamiento de conversaciones en el servidor; la caché opcional de planes
+y el registro de presupuesto se mantienen independientes.
 
-Si hay datos Google, aplica un intervalo válido antes de consultar. En `dist/viewer.html` se ofrece la misma interfaz con consultas locales por reglas, sin modelo ni conexiones de red.
+El chat utiliza las fechas de los campos Desde/Hasta al pulsar Enviar, incluso
+si todavía no se han aplicado al visor. Una consulta en curso conserva el
+intervalo con el que empezó; la siguiente usa el intervalo actualizado.
+Selecciona de 1 a 366 días. El visor admite históricos más amplios, pero el
+chat avisa y deshabilita el envío para esos intervalos. Los turnos anteriores
+pueden ayudar a resolver referencias, pero sus fechas no sustituyen a las de
+la nueva petición y no se reenvían cifras ni resultados históricos.
+En `dist/viewer.html` se conserva el comportamiento autónomo anterior:
+consultas locales por reglas, sin modelo ni conexiones de red.
 
 ## Operaciones disponibles
 
@@ -44,7 +67,7 @@ Ejemplos:
 - «Dibuja las conexiones de https://example.com/products».
 - «Calcula una media móvil de siete observaciones sobre los clics diarios».
 
-En Local, un turno sin historial y con al menos tres pasos disponibles empieza
+En Local, un turno sin historial o cuyo intervalo ha cambiado desde el turno anterior registrado, y con al menos tres pasos disponibles, empieza
 con un catálogo fijo y compacto: totales, rankings de páginas/consultas,
 evolución diaria, métricas por fragmento de consulta, resumen/ranking/vecindario
 del grafo, búsqueda de páginas, rutas y aritmética. No busca herramientas
@@ -57,7 +80,7 @@ Python valida los filtros literales, ejecuta las herramientas autorizadas y
 construye texto, tabla, gráfica o diagrama directamente. Los valores no vuelven
 al modelo en esta vía; se conservan los datos de respaldo y los límites de
 salida. Las preguntas ambiguas, análisis complejos, idiomas no cubiertos y
-turnos con historial usan el agente general (la selección inicial, cuando
+turnos ordinarios con historial usan el agente general (la selección inicial, cuando
 se realiza, cuenta dentro de su presupuesto de llamadas). El modelo todavía
 puede interpretar mal una pregunta; comprueba el ámbito y los datos.
 
@@ -119,7 +142,7 @@ Las estadísticas trabajan sobre filas devueltas por la herramienta, no sobre fi
 
 SQL generado nunca se ejecuta en la fuente original. Al primer uso se copian exclusivamente las filas del ámbito autorizado a SQLite en memoria (hasta 100.000 filas y 16 MiB de texto), y se reutiliza esa copia en el mismo turno. Se rechazan ámbitos mayores, no se muestrean silenciosamente. El motor aplica query_only, autorizador de operaciones/columnas/funciones, límites de SQLite, plazo y progreso; no admite escrituras, ATTACH, PRAGMA, extensiones ni acceso a tablas internas. Se permiten SELECT y CTE no recursivas. La salida requiere alias únicos y hasta 500 filas/64 KiB. Para grandes intervalos usa metrics, que agrega en origen sin copiar filas. No existe aislamiento de proceso independiente para esta primera versión; el servicio sigue siendo de operador privado.
 
-Por defecto, hasta doce inferencias por turno y plazo cooperativo de 300 segundos (no cancelación estricta); cada llamada tiene el timeout del perfil o el tiempo restante. `agent_max_calls`, `agent_timeout_seconds` y `agent_budget_nanos` se pueden configurar en `[ai]`; sin presupuesto de agente explícito, se conserva el límite por llamada como máximo acumulado. Cada resultado para el modelo está limitado a 24 kB y el contexto total de datos a 48 kB; la cobertura se representa de forma compacta y se referencia si es idéntica a una anterior, conservando todas las fechas y recuentos en los resultados originales; la respuesta visual a 96 kB. Los resultados se mantienen en memoria y no se guardan en la caché de inferencia del servidor. Se conserva la contabilidad duradera. El historial del navegador sigue limitado a diez mensajes; los resultados intermedios no se reenvían en turnos posteriores. El modelo puede equivocarse al interpretar datos; consulta las tablas y los avisos. El filtro de identificadores cloud es conservador, no una garantía de anonimización.
+Por defecto, hasta doce inferencias por turno y plazo cooperativo de 300 segundos (no cancelación estricta); cada llamada tiene el timeout del perfil o el tiempo restante. `agent_max_calls`, `agent_timeout_seconds` y `agent_budget_nanos` se pueden configurar en `[ai]`; sin presupuesto de agente explícito, se conserva el límite por llamada como máximo acumulado. Cada resultado para el modelo está limitado a 24 kB y el contexto total de datos a 48 kB; la cobertura se representa de forma compacta y se referencia si es idéntica a una anterior, conservando todas las fechas y recuentos en los resultados originales; la respuesta visual a 96 kB. Los resultados se mantienen en memoria y no se guardan en la caché de inferencia del servidor. Se conserva la contabilidad duradera. Cada conversación del navegador sigue limitada a diez mensajes; los resultados intermedios no se reenvían en turnos posteriores. El modelo puede equivocarse al interpretar datos; consulta las tablas y los avisos. El filtro de identificadores cloud es conservador, no una garantía de anonimización.
 
 ## Petición HTTP
 
@@ -145,7 +168,7 @@ y establece allow_cloud en false. El servidor no admite clientes de
 navegador de otros orígenes. Para consultar datos sin gastar tokens utiliza
 GET /api/v1/sites/{site_id}/metrics directamente.
 
-El campo opcional `history` admite hasta cuatro objetos `{"question":"…","plan":null}` o un plan completo con el mismo esquema devuelto por la API. Se valida cada pregunta y filtro, se aplica el consentimiento de nube a todo el contexto y no se aceptan resultados anteriores arbitrarios. Los clientes existentes pueden omitirlo.
+El campo opcional `history` admite hasta cuatro objetos `{"question":"…","plan":null}` o un plan completo con el mismo esquema devuelto por la API. Cada objeto admite además `start` y `end` opcionales (ambos o ninguno, ISO YYYY-MM-DD, hasta 366 días); son metadatos de un turno pasado y nunca cambian el ámbito de la petición actual. Se valida cada pregunta y filtro, se aplica el consentimiento de nube a todo el contexto y no se aceptan resultados anteriores arbitrarios. Los clientes existentes pueden omitirlo.
 
 Para el modo avanzado añade `"advanced":true` y, exclusivamente con consentimiento de transferencia de resultados a OpenAI, `"allow_cloud_results":true`. La respuesta avanzada incluye `blocks` (Markdown, resultados tipados visibles
 `result` y referencias de respaldo `evidence` con los mismos datos verificados), `tools` (traza sin argumentos, con estado, duración, código de error e ID del agente), `agent_id`, `prompt_revision`, `termination` y consumo acumulado; `execution_mode` distingue la vía directa y el agente
