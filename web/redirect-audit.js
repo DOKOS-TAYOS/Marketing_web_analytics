@@ -85,7 +85,7 @@ function currentActivity(){
 }
 (function(){
  const pageBase=pageRows,termBase=termRows,tableBase=table,auditBase=auditRows,exportBase=tableExportData,reportBase=reportData,printBase=buildPrintReport,reportsBase=renderReports;
- const dateNote="Última fecha observada dentro del intervalo aplicado. Sin fecha no implica ausencia histórica de actividad; la cobertura puede ser parcial.";
+ const dateNote="Última fecha observada dentro del intervalo aplicado (selecciona Todo para el histórico recopilado). Sin fecha no implica ausencia histórica de actividad; la cobertura puede ser parcial.";
  const pageExtra=[["incomingRedirect","Ent. + redir.","Pares de hipervínculos entrantes a cualquier URL de la cadena o componente de redirección; excluye autoenlaces."],["outgoingRedirect","Sal. + redir.","Pares de hipervínculos salientes de cualquier URL de la cadena o componente de redirección; excluye autoenlaces."],["lastClick","Último clic",dateNote],["lastImpression","Última impr.",dateNote]];
  const termExtra=[["lastSeen","Último registro","Último día con fila registrada para la consulta en las URL y fechas seleccionadas."]];
  for(const [id,extra] of [["rank-sort",pageExtra],["term-sort",termExtra]])for(const [key,label,help] of extra){const option=text("option",label);option.value=key;option.title=help;$(id).append(option);}
@@ -136,7 +136,7 @@ function currentActivity(){
  };
  const previousAuditRender=renderAudit;
  renderAudit=function(){previousAuditRender();const item=text("div",null,"summary-item");item.append(text("span","Aisladas con redirecciones"),text("strong",fmt(auditContentRows().filter(r=>r.kind==="isolated").length)));$("audit-summary").append(item);};
- exportCSV; // CSV and XLSX both resolve tableExportData dynamically.
+ // CSV and XLSX both resolve tableExportData dynamically.
  tableExportData=function(kind){
   const out=exportBase(kind);
   if(kind==="pages"){
