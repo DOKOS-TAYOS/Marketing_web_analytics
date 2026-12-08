@@ -1,4 +1,17 @@
 /* Same-origin server mode. Offline sources are unchanged. */
+// Evidence blocks belong only to server-backed AI. Keep the offline renderer
+// and its generated standalone artifact byte-for-byte unchanged.
+const sharedChatRichBlocks=chatRichBlocks;
+chatRichBlocks=function(blocks){
+ if(!Array.isArray(blocks)||blocks.length>12||!blocks.some(block=>block?.type==="evidence"))return sharedChatRichBlocks(blocks);
+ const root=sharedChatRichBlocks([]);
+ for(const block of blocks){
+  if(block?.type==="evidence"){
+   if(block.value&&typeof block.value==="object")root.append(chatDetails("Datos de respaldo ("+String(block.ref??"")+")",sharedChatRichBlocks([{...block,type:"result"}])));
+  }else root.append(...sharedChatRichBlocks([block]).childNodes);
+ }
+ return root;
+};
 let serverCatalog=[],serverCurrent=null,serverBusy=false;
 let serverProfiles=[],serverProviderPromise=null,activeAiProvider="";
 function chooseAiProvider(provider){

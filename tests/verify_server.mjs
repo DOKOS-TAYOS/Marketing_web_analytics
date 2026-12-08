@@ -96,6 +96,7 @@ try{
  await check("$('chat-results').querySelector('math mfrac')!==null&&$('chat-results').textContent.includes('example guide')","mixed math chart table");
  await check("analyticalNumber(0.0001)!=='0'&&analyticalNumber(.9999)!=='1'&&chatResultTable({columns:['value'],rows:[[.004]]}).textContent.includes('0,004')","analytical precision");
  await check("chatMarkdown('[Link](https://example.com/)').querySelector('a').href==='https://example.com/'&&!chatMarkdown('[bad](javascript:alert(1))').querySelector('a')","safe Markdown links");
+  await check("(()=>{const root=chatRichBlocks([{type:'markdown',content:'12 clicks'},{type:'evidence',ref:'r1',value:{kind:'table',columns:['key','clicks'],rows:[['example',12]]}}]);const details=root.querySelector('details');return root.querySelector('.chat-markdown').textContent==='12 clicks'&&details&&!details.open&&!!details.querySelector('table')&&!root.querySelector(':scope > table');})()","text-only answer retains collapsed evidence");
  await evaluate("$('chat-clear').click();$('chat-advanced').click()");
  await evaluate("document.querySelector('[data-view=pages]').click()");
  await check("$('analysis-chat').hidden&&!$('analysis-pages').hidden","navigation");
