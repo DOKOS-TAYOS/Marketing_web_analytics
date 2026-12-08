@@ -15,15 +15,26 @@ de host y ruta del snapshot completo. No se modifica el JSON ni la API.
   llegar a todas las URL exactas, sujeto al presupuesto de nodos.
   Los enlaces se agregan entre los nodos visibles, incluso entre niveles
   diferentes. Los enlaces internos se cuentan en el detalle.
-- Busca rutas o títulos, selecciona una sugerencia y usa los iconos Mostrar
-  solo, Añadir zona u Ocultar zona. Supr/Delete oculta el nodo enfocado
-  sin borrar datos. El desplegable Ocultas permite restaurar cada zona o
-  todas. Los filtros del listado también afectan al mapa, incluidos descargas
-  y WP. Toda la web restablece el alcance jerárquico, sin modificar los filtros
-  del listado. Los límites de nodos, aristas y peso están en Ajustes.
+- Busca rutas o títulos, selecciona una sugerencia y usa Ocultar zona.
+  Supr/Delete oculta la selección sin borrar datos. El desplegable Ocultas
+  permite restaurar cada zona o todas. La vista parte de toda la web;
+  los checkboxes Descargas y WP ocultan esos conjuntos si están marcados.
+  Toda la web restaura las exclusiones manuales, no los filtros del listado.
+  Los límites de nodos, aristas y peso están en Ajustes, con ayudas al pasar
+  el cursor.
+- Mayús + arrastrar sobre el fondo (o activar Selección rectangular) selecciona
+  nodos por su centro y grupos completos si su contorno queda dentro del
+  rectángulo. Mayús + clic alterna elementos. Arrastrar una selección mueve
+  todos sus miembros; Ctrl + clic, clic central o Desplegar nivel abren las
+  ramas seleccionadas. Ctrl + clic derecho contrae sus grupos. Supr oculta
+  todos los elementos seleccionados. Las ramas superpuestas se deduplican.
+- El inspector derecho muestra los datos de la página elegida o los recuentos
+  agregados de la carpeta o selección múltiple. El resumen del mapa está debajo
+  del detalle. Sin selección no se muestra una página antigua.
 - Los grupos expandidos conservan islas anidadas y el color de su rama superior.
   En ramas anchas se usa una distribución radial de coste acotado.
-  El zoom llega a 3200 %, mediante botones o Ctrl+rueda. Arrastra el fondo
+  El zoom llega a 3200 %, mediante el deslizador vertical dentro del mapa,
+  botones o Ctrl+rueda. Arrastra el fondo
   para desplazarte cuando el mapa está ampliado.
 - El presupuesto de nodos se puede configurar entre 600 y 20.000 (6.000 por
   defecto). No hay muestreo ni bloques alfabéticos: si una expansión excede
@@ -32,8 +43,12 @@ de host y ruta del snapshot completo. No se modifica el JSON ni la API.
   dibujan hasta 10.000 por defecto, configurables hasta 30.000; el umbral mínimo
   ayuda a despejar el mapa. Al enfocar un nodo se dibujan todas sus conexiones
   incidentes, incluidas las omitidas por el presupuesto de fondo o el umbral.
-  Las flechas se muestran en este foco para no saturar el dibujo. Las
-  conexiones omitidas del fondo permanecen en el detalle con sus recuentos exactos.
+  En vistas densas el fondo se agrupa en hasta doce trazados SVG por peso,
+  se simplifican etiquetas a bajo zoom y el foco se limita al presupuesto
+  de aristas (los recuentos y detalle siguen completos). Las flechas se
+  muestran en el foco para no saturar el dibujo. Desplegar todo muestra un
+  indicador antes del cálculo en grafos grandes; el cálculo sigue siendo
+  síncrono y puede tardar según el equipo.
 - El inspector original se mantiene. Seleccionar una página desde el listado
   despliega su ruta cuando pertenece al alcance del mapa. El mapa de páginas
   anterior permanece únicamente en Rutas para la selección de extremos y

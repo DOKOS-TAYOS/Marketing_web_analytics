@@ -24,7 +24,7 @@ try{
  await send("Fetch.enable",{handleAuthRequests:true,patterns:[{urlPattern:new URL(url).origin+"/*"}]});
  await send("Page.navigate",{url});
  await wait("typeof serverCurrent!=='undefined'&&serverCurrent!==null&&!serverBusy&&analytics!==null","server data not loaded");
- await check("!$('analysis-hierarchical-map').hidden&&$('graph-wrap').hidden&&$('analysis-hierarchical-map').textContent.includes('6/6 URL representadas')","hierarchical graph is default");
+ await check("!$('analysis-hierarchical-map').hidden&&$('graph-wrap').hidden&&$('hg-map-summary').textContent.includes('6/6 URL representadas')","hierarchical graph is default");
  await check(`(()=>{
   const n=(id,path)=>({id,url:"https://example.com"+path,title:path});
   const sample={nodes:[n("a","/blog/a"),n("b","/blog/b"),n("c","/services"),n("d","/services/x"),n("e","/technologies")],
@@ -215,7 +215,7 @@ try{
  await evaluate("$('server-site').value='hierarchy';$('server-site').dispatchEvent(new Event('change'))");
  await wait("serverCurrent?.id==='hierarchy'&&!serverBusy&&graph.nodes.length===6","nested graph dataset loaded");
  await evaluate("document.querySelector('[data-view=explore]').click();$('viewer-map').click()");
- await check("document.querySelectorAll('.hg-node').length===4&&document.querySelector('.hg-panel .notice').textContent.includes('6/6 URL representadas')","overview aggregates sections");
+ await check("document.querySelectorAll('.hg-node').length===4&&$('hg-map-summary').textContent.includes('6/6 URL representadas')","overview aggregates sections");
  await evaluate("globalThis.hgBlog=()=>Array.from(document.querySelectorAll('.hg-branch')).find(n=>n.getAttribute('aria-label').includes('example.com/blog'));hgBlog().dispatchEvent(new MouseEvent('click',{bubbles:true}))");
  await check("document.querySelectorAll('.hg-node').length===4&&hgBlog().classList.contains('hg-selected')","plain click pins focus without expanding");
  await evaluate("Array.from(document.querySelectorAll('.hg-node')).find(n=>n!==hgBlog()).dispatchEvent(new PointerEvent('pointerenter'))");
@@ -225,7 +225,7 @@ try{
  await evaluate("hgBlog().dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}))");
  await check("document.querySelectorAll('.hg-node').length===5&&document.querySelectorAll('.hg-halo-hit').length===1","Ctrl click expands blog");
  await evaluate("document.querySelector('.hg-halo-hit').dispatchEvent(new MouseEvent('click',{bubbles:true}))");
- await check("document.querySelector('.hg-halo').classList.contains('hg-selected')&&document.querySelector('.hg-detail').textContent.includes('internos')","expanded group focus");
+ await check("document.querySelector('.hg-halo').classList.contains('hg-selected')&&document.querySelector('.hg-detail').textContent.includes('Internos')","expanded group focus");
  await evaluate("Array.from(document.querySelectorAll('.hg-page')).find(n=>n.getAttribute('aria-label').includes('/blog/')).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,ctrlKey:true,button:2}))");
  await check("document.querySelectorAll('.hg-node').length===4&&document.querySelectorAll('.hg-halo-hit').length===0","Ctrl right click collapses immediate group");
  await evaluate("hgBlog().dispatchEvent(new MouseEvent('auxclick',{bubbles:true,button:1}))");
@@ -233,23 +233,35 @@ try{
  await evaluate("document.querySelector('.hg-halo').dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',ctrlKey:true,bubbles:true}))");
  await check("document.querySelectorAll('.hg-node').length===4","keyboard collapse");
  await evaluate("hgBlog().dispatchEvent(new MouseEvent('click',{bubbles:true}));hgBlog().dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true}))");
- await check("document.querySelector('.hg-panel .notice').textContent.includes('4/6 URL representadas')&&graph.nodes.length===6","Delete hides the selected branch without deleting graph data");
+ await check("$('hg-map-summary').textContent.includes('4/6 URL representadas')&&graph.nodes.length===6","Delete hides the selected branch without deleting graph data");
  await evaluate("Array.from(document.querySelectorAll('.hg-scope-menu button')).find(b=>b.textContent.startsWith('Restaurar example.com/blog')).click()");
- await check("document.querySelector('.hg-panel .notice').textContent.includes('6/6 URL representadas')","restore hidden branch from menu");
+ await check("$('hg-map-summary').textContent.includes('6/6 URL representadas')","restore hidden branch from menu");
  await evaluate("Array.from($('hg-toolbar').querySelectorAll('button')).find(b=>b.title==='Desplegar todo').click()");
  await check("document.querySelectorAll('.hg-node.hg-page').length===6","expand all exact pages");
  await evaluate("Array.from($('hg-toolbar').querySelectorAll('button')).find(b=>b.title==='Contraer todo').click()");
  await check("document.querySelectorAll('.hg-node').length===4","collapse all real sections");
- await evaluate("globalThis.hgSelectZone=(term,label)=>{const p=$('hg-toolbar'),input=p.querySelector('input[type=search]');input.value=term;input.dispatchEvent(new Event('input'));p.querySelector('.hg-suggestions [role=option]').click();Array.from(p.querySelectorAll('button')).find(b=>b.title===label).click();};hgSelectZone('blog','Mostrar solo')");
- await check("document.querySelector('.hg-panel .notice').textContent.includes('2/6 URL representadas')","only blog");
- await evaluate("hgSelectZone('services','Añadir zona')");
- await check("document.querySelector('.hg-panel .notice').textContent.includes('4/6 URL representadas')","add services at same level");
- await evaluate("hgSelectZone('blog','Ocultar zona')");
- await check("document.querySelector('.hg-panel .notice').textContent.includes('2/6 URL representadas')","hide one included branch");
- await evaluate("hgSelectZone('blog','Añadir zona')");
- await check("document.querySelector('.hg-panel .notice').textContent.includes('4/6 URL representadas')","restore hidden branch");
- await evaluate("Array.from($('analysis-hierarchical-map').querySelectorAll('.analysis-controls button')).find(b=>b.title==='Toda la web').click()");
- await check("document.querySelector('.hg-panel .notice').textContent.includes('6/6 URL representadas')","restore whole site");
+ await evaluate("globalThis.hgSelectZone=(term)=>{const p=$('hg-toolbar'),input=p.querySelector('input[type=search]');input.value=term;input.dispatchEvent(new Event('input'));p.querySelector('.hg-suggestions [role=option]').click();Array.from(p.querySelectorAll('button')).find(b=>b.title==='Ocultar zona').click();};hgSelectZone('blog')");
+ await check("$('hg-map-summary').textContent.includes('4/6 URL representadas')","hide branch from suggestions");
+ await evaluate("hgSelectZone('services')");
+ await check("$('hg-map-summary').textContent.includes('2/6 URL representadas')","hide second branch");
+ await evaluate("Array.from($('hg-toolbar').querySelectorAll('button')).find(b=>b.title==='Toda la web').click()");
+ await check("$('hg-map-summary').textContent.includes('6/6 URL representadas')","restore whole site");
+ await check("!Array.from($('hg-toolbar').querySelectorAll('button')).some(b=>b.title==='Mostrar solo')&&$('hg-map-summary').closest('.right')!==null&&document.querySelector('.hg-zoom-overlay input').getAttribute('aria-orientation')==='vertical'","simplified controls, side summary and vertical zoom");
+ await evaluate("hgBlog().dispatchEvent(new MouseEvent('click',{bubbles:true}));Array.from(document.querySelectorAll('.hg-branch')).find(n=>n.getAttribute('aria-label').includes('example.com/services')).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}))");
+ await check("document.querySelectorAll('.hg-selected').length===2&&$('selected').hidden&&$('inspector').hidden&&document.querySelector('.hg-detail summary').textContent==='Selección múltiple'","multi selection replaces stale page inspector");
+ await evaluate("hgBlog().dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}))");
+ await check("document.querySelectorAll('.hg-halo').length===2&&document.querySelectorAll('.hg-node').length===6","multi expansion");
+ await evaluate("document.querySelector('.hg-halo-hit').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,ctrlKey:true,button:2}))");
+ await check("document.querySelectorAll('.hg-halo').length===0&&document.querySelectorAll('.hg-selected').length===2","multi collapse");
+ await evaluate("document.querySelector('.hg-selected').dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true}))");
+ await check("$('hg-map-summary').textContent.includes('2/6 URL representadas')&&graph.nodes.length===6","multi hide preserves graph");
+ await evaluate("Array.from($('hg-toolbar').querySelectorAll('button')).find(b=>b.title==='Toda la web').click()");
+ await check("$('hg-map-summary').textContent.includes('6/6 URL representadas')","restore multi hidden");
+ await evaluate("hgBlog().dispatchEvent(new MouseEvent('click',{bubbles:true}));");
+ await check("$('selected').hidden&&$('inspector').hidden&&document.querySelector('.hg-detail summary').textContent==='Carpeta · blog'","folder inspector");
+ await evaluate("hgBlog().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2}));document.querySelector('.hg-page').dispatchEvent(new MouseEvent('click',{bubbles:true}))");
+ await check("!$('selected').hidden&&!$('inspector').hidden&&document.querySelector('.hg-detail summary').textContent==='Enlaces en el mapa'","page inspector");
+ await evaluate("document.querySelector('.hg-page').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2}))");
  // Use real CDP pointer gestures, not only synthetic click events.
  async function dragMap(selector,dx,dy){
   const point=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:"center",inline:"center"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
