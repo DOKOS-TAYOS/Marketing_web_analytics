@@ -1,4 +1,4 @@
-# Mapa jerárquico de enlaces (visor servido)
+# Mapa jerárquico de enlaces (servidor y visor reutilizable)
 
 El **Mapa de enlaces** de Explorar representa las ramas reales de la jerarquía
 de host y ruta del snapshot completo. No se modifica el JSON ni la API.
@@ -53,5 +53,22 @@ de host y ruta del snapshot completo. No se modifica el JSON ni la API.
   despliega su ruta cuando pertenece al alcance del mapa. El mapa de páginas
   anterior permanece únicamente en Rutas para la selección de extremos y
   visualización de caminos mínimos. Árbol y Visual siguen disponibles.
-- No se añaden dependencias. El HTML autónomo permanece intacto. La validación
+- No se añaden dependencias. El HTML reutilizable comparte la implementación y conserva Mapa clásico como alternativa explícita. La validación
   inicial se realiza en el servidor local antes de desplegar en Sites.
+
+## Redirecciones e indicios de aislamiento
+
+Las aristas amarillas discontinuas son saltos HTTP observados entre URL, agregados
+al nivel visible; no modifican el recuento de hipervínculos ni la profundidad.
+Los destinos externos o ausentes del snapshot no crean nodos fantasma. Un nodo
+página cuadrado identifica una URL cuyo componente de redirección conocido no
+tiene hipervínculos entrantes ni salientes entre páginas distintas. Se recorren
+también las redirecciones inversas para incluir alias y cadenas convergentes.
+No se clasifica como aislado un componente con destinos ausentes, saltos sin
+destino, URL no observadas, estado HTTP desconocido o fallo 5xx. Es un indicio
+limitado al snapshot, no una prueba de desaparición, tráfico cero ni desindexación.
+Los filtros del mapa no cambian esta clasificación. Las redirecciones entre
+páginas dentro de una misma rama contraída no se dibujan hasta desplegarla.
+
+El HTML compacto de render-graph/report-bundle conserva su mapa paginado,
+con los mismos indicadores estructurales, redirecciones y fechas observadas.

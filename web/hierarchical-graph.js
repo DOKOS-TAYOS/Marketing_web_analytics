@@ -1,5 +1,5 @@
 /* Progressive quotient graph of the complete validated URL snapshot.
- * This is a separate served view: no mutation of the page graph or route mode. */
+ * Shared by served and portable viewers: no mutation of the page graph or route mode. */
 const HG_VISIBLE=6000,HG_EDGES=10000;
 function hgTree(snapshot){
  const index=new Map(),root={key:"root",label:"Web",path:"",children:[],parent:null,pages:0,page:null};
@@ -86,7 +86,8 @@ function hgProject(snapshot,tree,expanded,includes,excludes,allowedIds=null,limi
   edge.count++;edge.occurrences+=e.count;
  }
  const edges=[...pairs.values()].sort((a,b)=>b.count-a.count||a.order-b.order);
- return {frontier,counts,groups,assignment,edges,pages:assignment.size,total,occurrences,internal:frontier.reduce((sum,g)=>sum+g.internal,0)};
+ const result={frontier,counts,groups,assignment,edges,pages:assignment.size,total,occurrences,internal:frontier.reduce((sum,g)=>sum+g.internal,0)};
+ result.redirects=redirectProjection(snapshot,result);return result;
 }
 function hgLayout(tree,projection,expanded,offsets=new Map()){
  // Aggregate the undirected placement affinity at the lowest common
@@ -262,7 +263,7 @@ function hgSelection(tree,projection,incident,key){
  }
  let tree=null,source=null,expanded=new Set(),excludes=new Set(),projection=null,layout=null,zoom=1,active=null,searchKey=null;
  let positions=new Map(),haloViews=new Map(),focusViews=new Map(),edgeGeometry=null,searchMatches=[],suggestionIndex=-1;
- let selection=new Set(),boxMode=false,marquee=null,dense=false,batchEdges=[],batchFocus=[],batchMaximum=1,batchFrame=0,renderBusy=false;
+ let selection=new Set(),boxMode=false,marquee=null,dense=false,batchEdges=[],batchFocus=[],batchMaximum=1,batchFrame=0,renderBusy=false,redirectLayer=null,redirectViews=new Map(),redirectFocusLayer=null,redirectFocusViews=new Map();
  const selectedRoots=keys=>[...keys].filter(key=>{for(let p=tree.index.get(key)?.parent;p;p=p.parent)if(keys.has(p.key))return false;return true;});
  function visibleKeys(keys){return new Set([...keys].filter(k=>nodeViews.has(k)||haloViews.has(k)));}
  function updateInspector(){
@@ -418,7 +419,7 @@ function hgSelection(tree,projection,incident,key){
   }
   for(const e of d.edges){
    const path=edgeGeometry(e)||"";
-   edgeViews.get(e)?.setAttribute("d",path);focusViews.get(e)?.setAttribute("d",path);
+   edgeViews.get(e)?.setAttribute("d",path);focusViews.get(e)?.setAttribute("d",path);redirectViews.get(e)?.setAttribute("d",path);redirectFocusViews.get(e)?.setAttribute("d",path);
   }
   if(dense)scheduleBatches();
  }
@@ -444,7 +445,7 @@ function hgSelection(tree,projection,incident,key){
   // Only painted edges need geometry updates; a dense hidden adjacency
   // list must not be scanned again on every pointermove.
   const movedKeys=new Set(items.map(item=>item[0])),edges=new Set();
-  for(const map of [edgeViews,focusViews])for(const e of map.keys())
+  for(const map of [edgeViews,focusViews,redirectViews,redirectFocusViews])for(const e of map.keys())
    if(movedKeys.has(e.source)||movedKeys.has(e.target))edges.add(e);
   drag={id:event.pointerId,key,roots,box,additive:event.shiftKey,items,edges,start:p,x:event.clientX,y:event.clientY,left:viewport.scrollLeft,top:viewport.scrollTop,moved:false,dx:0,dy:0};
  });
@@ -592,6 +593,10 @@ function hgSelection(tree,projection,incident,key){
     if(el){focusLayer.append(el);focusViews.set(edge,el);}
    }
   }else if(dense)scheduleBatches();
+  redirectFocusLayer?.replaceChildren();redirectFocusViews=new Map();
+  redirectLayer?.classList.toggle("hg-muted-layer",selection.size>0);
+  const redirectLinks=info?projection.redirects.filter(e=>info.members.has(e.source)!==info.members.has(e.target)):[];
+  for(const e of redirectLinks.slice(0,edgeLimit)){const el=drawEdge(e,true);if(el){redirectFocusLayer.append(el);redirectFocusViews.set(e,el);}}
   updateInspector();
   const n=tree.index.get(active);
   // A marquee reduced to one page must update the native page inspector.
@@ -600,7 +605,14 @@ function hgSelection(tree,projection,incident,key){
   const pages=[...info.members].reduce((sum,k)=>sum+projection.groups.get(k).pages,0);
   if(n&&!n.page)detailBody.append(text("strong",n.path),text("p",fmt(pages)+" de "+fmt(n.pages)+" URL de la carpeta"));
   else if(!n)detailBody.append(text("p",fmt(selection.size)+" nodos o carpetas · "+fmt(pages)+" URL"));
-  if(info)detailBody.append(metricGrid([["Entrantes",fmt(info.incoming)],["Salientes",fmt(info.outgoing)],["Internos",fmt(info.internal)]]));
+  if(info)detailBody.append(metricGrid([["Entrantes",fmt(info.incoming)],["Salientes",fmt(info.outgoing)],["Internos",fmt(info.internal)],["Redirecciones visibles",fmt(redirectLinks.reduce((s,e)=>s+e.count,0))]]));
+  if(n?.page){const g=redirectConnectivity(source).byURL.get(n.page.url);if(g)detailBody.append(metricGrid([["Entrantes + redir.",fmt(g.incoming)],["Salientes + redir.",fmt(g.outgoing)],["URL en cadena",fmt(g.urls)]]),text("p",g.isolated?"Aislada en el snapshot (incluidas redirecciones).":g.complete?"Componente de redirecciones observado.":"Cadena no verificable por completo.","muted"));}
+  if(redirectLinks.length){
+   const red=text("div",null,"hg-connections");red.append(text("h4","Redirecciones entre nodos"));
+   for(const e of redirectLinks.slice(0,30)){const k=info.members.has(e.source)?e.target:e.source;red.append(button((info.members.has(e.source)?"→ ":"← ")+tree.index.get(k).path+" · "+fmt(e.count),()=>selectNode(tree.index.get(k))));}
+   if(redirectLinks.length>30)red.append(text("small","Primeras 30 conexiones. Total: "+fmt(redirectLinks.length),"muted"));
+   detailBody.append(red);
+  }
   if(dense&&links.length>edgeLimit)detailBody.append(text("p",fmt(edgeLimit)+" de "+fmt(links.length)+" conexiones enfocadas dibujadas. El detalle conserva todas.","muted"));
   const actions=text("div",null,"hg-actions");
   if(n?.page)actions.append(externalPageLink(n.page.url,"Abrir URL"));
@@ -665,7 +677,9 @@ function hgSelection(tree,projection,incident,key){
   }
   const defs=svg("defs"),marker=svg("marker",{id:"hg-arrow",viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:5,markerHeight:5,orient:"auto-start-reverse"});
   marker.append(svg("path",{d:"M0 0L10 5L0 10Z",fill:"currentColor",opacity:.5}));defs.append(marker);drawing.append(defs);
-  const halos=svg("g"),nodes=svg("g");edgeLayer=svg("g");focusLayer=svg("g");drawing.append(halos,edgeLayer,focusLayer,nodes);
+  const yellow=svg("marker",{id:"hg-redirect-arrow",viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:5,markerHeight:5,orient:"auto"});
+  yellow.append(svg("path",{d:"M0 0L10 5L0 10Z",fill:"#d9ad36"}));defs.append(yellow);
+  const halos=svg("g"),nodes=svg("g");edgeLayer=svg("g");focusLayer=svg("g");redirectLayer=svg("g");redirectFocusLayer=svg("g");redirectViews=new Map();redirectFocusViews=new Map();drawing.append(halos,edgeLayer,redirectLayer,focusLayer,redirectFocusLayer,nodes);
   const eligible=projection.edges.filter(e=>e.count>=Number(level.value));
   const shown=eligible.slice(0,edgeLimit),maximum=Math.max(1,shown[0]?.count||1);
   const reciprocal=new Set((dense?shown:projection.edges).map(e=>JSON.stringify([e.source,e.target])));
@@ -690,7 +704,7 @@ function hgSelection(tree,projection,incident,key){
   edgeGeometry=e=>{
    const a=layout.points.get(e.source),b=layout.points.get(e.target),dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
    if(!d)return null;
-   const ux=dx/d,uy=dy/d,bend=reciprocal.has(JSON.stringify([e.target,e.source]))?Math.min(34,d*.15):0;
+   const ux=dx/d,uy=dy/d,bend=e.redirect?Math.min(45,d*.2):reciprocal.has(JSON.stringify([e.target,e.source]))?Math.min(34,d*.15):0;
    const x1=a.x+ux*(a.r+3),y1=a.y+uy*(a.r+3),x2=b.x-ux*(b.r+6),y2=b.y-uy*(b.r+6);
    const cx=(x1+x2)/2-uy*bend,cy=(y1+y2)/2+ux*bend;
    return "M"+x1+" "+y1+" Q"+cx+" "+cy+" "+x2+" "+y2;
@@ -698,15 +712,18 @@ function hgSelection(tree,projection,incident,key){
   drawEdge=(e,focus=false)=>{
    const d=edgeGeometry(e);if(!d)return null;
    const w=Math.min(1,Math.log1p(e.count)/Math.log1p(maximum));
-   const el=svg("path",{d,class:focus?"hg-edge hg-active":"hg-edge","stroke-width":.65+3*w,"stroke-opacity":.12+.6*w});
-   if(focus)el.setAttribute("marker-end","url(#hg-arrow)");
-   const title=svg("title");title.textContent=tree.index.get(e.source).path+" → "+tree.index.get(e.target).path+" · "+e.count+" enlaces";el.append(title);return el;
+   const el=svg("path",{d,class:e.redirect?"hg-edge hg-redirect"+(focus?" hg-redirect-active":""):focus?"hg-edge hg-active":"hg-edge","stroke-width":e.redirect?1.8: .65+3*w,"stroke-opacity":e.redirect?.85:.12+.6*w});
+   if(e.redirect)el.setAttribute("marker-end","url(#hg-redirect-arrow)");else if(focus)el.setAttribute("marker-end","url(#hg-arrow)");
+   const title=svg("title");title.textContent=tree.index.get(e.source).path+" → "+tree.index.get(e.target).path+" · "+e.count+(e.redirect?" redirecciones":" enlaces");el.append(title);return el;
   };
   batchEdges=shown;batchMaximum=maximum;
   if(!dense)for(const e of shown){const el=drawEdge(e);if(el){edgeLayer.append(el);edgeViews.set(e,el);}}
+  for(const e of projection.redirects.slice(0,edgeLimit)){const el=drawEdge(e);if(el){redirectLayer.append(el);redirectViews.set(e,el);}}
+  const structural=redirectConnectivity(source);
   for(const g of projection.frontier){
-   const n=g.node,p=layout.points.get(n.key),el=svg("g",{class:"hg-node"+(n.page?" hg-page":" hg-branch"),transform:"translate("+p.x+" "+p.y+")","data-hg-key":n.key});
-   const top=svg("circle",{r:p.r}),count=svg("text",{y:5,"text-anchor":"middle",class:"hg-count"});
+   const n=g.node,p=layout.points.get(n.key),isolated=!!n.page&&structural.byURL.get(n.page.url)?.isolated;
+   const el=svg("g",{class:"hg-node"+(n.page?" hg-page":" hg-branch")+(isolated?" hg-isolated":""),transform:"translate("+p.x+" "+p.y+")","data-hg-key":n.key});
+   const top=isolated?svg("rect",{x:-p.r,y:-p.r,width:2*p.r,height:2*p.r,rx:2,class:"hg-isolated-shape"}):svg("circle",{r:p.r}),count=svg("text",{y:5,"text-anchor":"middle",class:"hg-count"});
    el.style.setProperty("--hg-branch-color",color(n));
    count.textContent=n.page?"1":fmt(g.pages);el.append(top);if(!dense||!n.page)el.append(count);
    const tag=svg("text",{y:p.r+17,"text-anchor":"middle",class:"hg-label"});
@@ -716,7 +733,7 @@ function hgSelection(tree,projection,incident,key){
    bindNode(el,n);
    nodes.append(el);nodeViews.set(n.key,el);
   }
-  notice.textContent=fmt(projection.pages)+"/"+fmt(source.nodes.length)+" URL representadas · "+fmt(projection.frontier.length)+" nodos agregados · "+fmt(projection.total)+" enlaces de URL ("+fmt(projection.internal)+" dentro de los nodos) · "+fmt(shown.length)+"/"+fmt(projection.edges.length)+" conexiones entre nodos dibujadas"+(shown.length<projection.edges.length?" · Las restantes siguen en el detalle.":"");
+  notice.textContent=fmt(projection.pages)+"/"+fmt(source.nodes.length)+" URL representadas · "+fmt(projection.frontier.length)+" nodos agregados · "+fmt(projection.total)+" enlaces de URL ("+fmt(projection.internal)+" dentro de los nodos) · "+fmt(shown.length)+"/"+fmt(projection.edges.length)+" conexiones entre nodos dibujadas"+(shown.length<projection.edges.length?" · Las restantes siguen en el detalle.":"")+" · "+fmt(Math.min(projection.redirects.length,edgeLimit))+"/"+fmt(projection.redirects.length)+" conexiones de redirección (amarillo) · Cuadrado: URL aislada con su cadena.";
   setZoom(zoom);
   // Preserve a selected branch through expansion and select its nearest
   // visible ancestor when it is contracted. Explicit exclusion removes focus.
@@ -744,10 +761,24 @@ function hgSelection(tree,projection,incident,key){
   if(projection.overflow){notice.textContent="Demasiados hosts; reduce el filtro.";drawing.replaceChildren();return;}
   render();
  }
- function isHierarchical(){return analystView==="explore"&&viewerMode==="map";}
+ // Preserve the portable viewer's detailed page-level graph as an explicit
+ // alternate, while making the hierarchical map the default in both viewers.
+ let classic=false;
+ const standalone=typeof serverCurrent==="undefined";
+ const classicToggle=button("Mapa clásico",()=>{
+  classic=!classic;classicToggle.textContent=classic?"Mapa jerárquico":"Mapa clásico";
+  classicToggle.setAttribute("aria-pressed",String(classic));setViewerMode("map");
+ });
+ classicToggle.id="hg-classic-toggle";classicToggle.classList.add("hg-classic-toggle");
+ classicToggle.title="Alternar el mapa jerárquico y el mapa clásico de páginas";
+ classicToggle.setAttribute("aria-pressed","false");
+ classicToggle.hidden=true;
+ if(standalone)document.querySelector(".graph-top").append(classicToggle);
+ function isHierarchical(){return analystView==="explore"&&viewerMode==="map"&&!classic;}
  function syncVisibility(){
   const enabled=isHierarchical()&&!$("workspace").hidden;
   panel.hidden=!enabled;controls.hidden=!enabled;
+  classicToggle.hidden=!standalone||analystView!=="explore"||viewerMode!=="map"||$("workspace").hidden;
   $("graph-count-help").hidden=enabled;updateInspector();
   if(enabled){
    $("graph-wrap").hidden=true;document.querySelector(".graph-tools").hidden=true;

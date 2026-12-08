@@ -15,7 +15,7 @@ from time import perf_counter
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from .analytics import summarize_pages
+from .analytics import summarize_pages, summarize_queries
 from .collected_urls import UrlCandidate, reconciliation
 from .bundle import create_bundle, verify_bundle
 from .gsc_oauth import open_google_query
@@ -28,7 +28,7 @@ from .crawlseo import import_file
 from .demo import create_demo
 from .site import SiteSession
 from .snapshot import load_snapshot
-from .reports import compare_files, page_report, write_report
+from .reports import compare_files, page_report, query_report, write_report
 from .viewer import export_viewer
 from .transport import CrawlCancelled, TransportError
 from .workspace import load_workspace, read_config
@@ -250,6 +250,13 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
     pages.add_argument("--property")
     pages.add_argument("--start", type=date.fromisoformat)
     pages.add_argument("--end", type=date.fromisoformat)
+    queries = commands.add_parser("export-queries", help="Export sensitive aggregate query data (explicit opt-in)")
+    queries.add_argument("--analytics-db", type=Path, required=True)
+    queries.add_argument("--property", required=True)
+    queries.add_argument("--start", type=date.fromisoformat, required=True)
+    queries.add_argument("--end", type=date.fromisoformat, required=True)
+    queries.add_argument("--output", type=Path, required=True)
+    queries.add_argument("--format", choices=("json", "csv"), default="csv")
     comparison = commands.add_parser("compare-graphs", help="Compare two historical snapshots")
     comparison.add_argument("before", type=Path)
     comparison.add_argument("after", type=Path)
@@ -374,6 +381,13 @@ def main(argv: list[str] | None = None, *, _collection_worker: bool = False) -> 
                       result.stored_days, result.reused_days, result.requested_days,
                       result.capped_days, result.requests, result.stop_reason)
             return 0 if result.stop_reason == "finished" and not result.capped_days else 1
+        if args.command == "export-queries":
+            if args.output.resolve() == args.analytics_db.resolve():
+                raise ValueError("Report cannot replace analytics database")
+            summary = summarize_queries(args.analytics_db, args.property, args.start, args.end)
+            write_report(args.output, query_report(summary), format=args.format)
+            _LOG.info("Offline query report written; keep sensitive query data private")
+            return 0
         if args.command == "compare-graphs":
             compare_files(args.before, args.after, args.output)
             _LOG.info("Offline snapshot comparison written")

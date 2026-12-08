@@ -52,6 +52,27 @@ def main() -> None:
             )],
         ))
         hierarchy = Dataset("hierarchy", "Hierarchy", hierarchy_graph, None, None)
+        redirect_graph = root / "redirects.json"
+        redirect_snapshot = build_graph(
+            base_url, "synthetic-redirects",
+            [Page(base_url + suffix, status, suffix or "Home") for suffix, status in (
+                ("", 200), ("live-alias", 301), ("live-mid", 302), ("live", 200),
+                ("dead-alias", 301), ("dead-mid", 308), ("dead", 404),
+                ("unknown-target", 301), ("standalone", 200), ("unresolved", 302),
+            )],
+            [(base_url, base_url + "live-alias"), (base_url + "live", base_url),
+             (base_url + "standalone", base_url + "standalone")],
+        )
+        redirect_snapshot["crawl"] = {"acquisitions": [{"redirects": [
+            {"source": base_url + a, "target": base_url + b if b else None, "status": status}
+            for a, b, status in (
+                ("live-alias", "live-mid", 301), ("live-mid", "live", 302),
+                ("dead-alias", "dead-mid", 301), ("dead-mid", "dead", 308),
+                ("unknown-target", "not-in-snapshot", 301), ("unresolved", None, 302),
+            )
+        ]}]}
+        write_snapshot(redirect_graph, redirect_snapshot)
+        redirects = Dataset("redirects", "Redirects", redirect_graph, None, None)
         ai = AIConfig(root, (
             Profile("llama_cpp", "synthetic-model", "test", "http://127.0.0.1:8080/v1", ""),
             Profile("openai", "synthetic-cloud", "test", "https://api.openai.com/v1",
@@ -60,7 +81,7 @@ def main() -> None:
         taxonomy = root / "taxonomy.toml"
         taxonomy.write_text('version="browser"\n[[categories]]\nid="product"\ndimension="topic"\n'
                             'label="Product"\naliases=["product"]\n', encoding="utf-8")
-        settings = Settings((dataset, history, hierarchy), ("127.0.0.1",), "operator", "x" * 24, ai,
+        settings = Settings((dataset, history, hierarchy, redirects), ("127.0.0.1",), "operator", "x" * 24, ai,
                             taxonomy, root)
         app = create_app(settings)
         plan = ChatPlan(operation="metrics", group="query", sort="clicks",

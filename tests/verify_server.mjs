@@ -119,7 +119,14 @@ try{
  await evaluate("$('chat-advanced').click()");
 
  await evaluate("document.querySelector('[data-view=terms]').click()");
- await check("$('term-table').textContent.includes('example product')","query ranking");
+ await check("$('term-table').textContent.includes('example product')&&$('term-table').textContent.includes('Último registro')","query ranking with activity date");
+ await check(`(()=>{
+  const rows=[["2026-01-03","a","q",0,0,0],["2026-01-01","a","q",1,2,1],["2026-01-02","a","q",0,3,1],["2026-01-04","b","q",2,3,1]];
+  const dates=observedActivity(rows,new Set(["a"]));
+  const p=dates.pages.get("a"),q=dates.terms.get("q");
+  return p.lastClick==="2026-01-01"&&p.lastImpression==="2026-01-02"&&q.lastSeen==="2026-01-03"&&dates.pages.get("b").lastClick==="2026-01-04"&&observedActivity(rows).terms.get("q").lastSeen==="2026-01-04";
+ })()`,"date aggregation uses positive metrics, latest row and URL scope");
+ await check("tableExportData('terms').headers.includes('last_recorded_in_interval')","query export dates");
  await evaluate("$('term-table').querySelectorAll('th button')[1].click()");
  await check("$('term-table').querySelectorAll('th')[1].getAttribute('aria-sort')==='descending'&&termRows().every((r,i,rows)=>i===0||rows[i-1].length>=r.length)","server query length descending");
  await evaluate("document.querySelector('[data-view=explore]').click();$('viewer-tree').click()");
@@ -142,6 +149,16 @@ try{
  await evaluate("document.querySelector('[data-view=pages]').click()");
  await wait("!serverBusy&&analytics.start==='2026-11-01'","apply the new viewer interval when leaving chat");
  await check("!$('server-period-notice').textContent.includes('pendiente')","applied interval is visible");
+ await check("$('rank-table').textContent.includes('Último clic')&&$('rank-table').textContent.includes('Última impr.')&&$('rank-table').textContent.includes('Ent. + redir.')","page columns");
+ await check(`(()=>{
+  const data=tableExportData("pages"),i=data.headers.indexOf("last_click_in_interval"),j=data.headers.indexOf("last_impression_in_interval");
+  if(i<0||j<0||!data.headers.includes("incoming_with_redirects"))return false;
+  return data.rows.every(r=>{
+   const records=analystData.records.filter(x=>x[1]===r[0]);
+   const last=k=>records.filter(x=>x[k]>0).map(x=>x[0]).sort().at(-1)??null;
+   return r[i]===last(3)&&r[j]===last(4);
+  });
+ })()`,"page export uses exact observed dates");
  await evaluate("document.querySelector('[data-view=chat]').click()");
  await check("chatScopeKey===firstConversationKey&&chatTurns.length===2","applying dates does not replace the chat");
  await evaluate("$('chat-results').replaceChildren();chatScopeKey=null;syncChat()");
@@ -292,6 +309,22 @@ try{
  await check("Array.from(document.querySelectorAll('.hg-page')).find(n=>n.dataset.hgKey===hgLeafKey).getAttribute('transform')!==hgLeafBefore","drag individual node");
  await evaluate("globalThis.hgLeafAfter=Array.from(document.querySelectorAll('.hg-page')).find(n=>n.dataset.hgKey===hgLeafKey).getAttribute('transform');const budget=$('hg-toolbar').querySelector('[aria-label=\"Máximo de enlaces dibujados\"]');budget.value='2500';budget.dispatchEvent(new Event('change'))");
  await check("Array.from(document.querySelectorAll('.hg-page')).find(n=>n.dataset.hgKey===hgLeafKey).getAttribute('transform')===hgLeafAfter","manual position survives redraw");
+ await evaluate("$('server-site').value='redirects';$('server-site').dispatchEvent(new Event('change'))");
+ await wait("serverCurrent?.id==='redirects'&&!serverBusy&&graph.nodes.length===10","redirect fixture loaded");
+ await check(`(()=>{
+  const a=redirectConnectivity(graph),g=p=>a.byURL.get("https://example.com/"+p);
+  return g("live-alias")===g("live-mid")&&g("live-mid")===g("live")&&g("live").incoming===1&&g("live").outgoing===1&&!g("live").isolated&&
+   g("dead-alias")===g("dead-mid")&&g("dead-mid")===g("dead")&&g("dead").isolated&&g("dead").urls===3&&
+   g("standalone").isolated&&!g("unknown-target").complete&&!g("unknown-target").isolated&&!g("unresolved").complete&&a.hops.length===5;
+ })()`,"redirect connectivity counts full components, excludes self-links and handles unknown destinations");
+ await evaluate("document.querySelector('[data-view=explore]').click();$('viewer-map').click();Array.from($('hg-toolbar').querySelectorAll('button')).find(b=>b.title==='Desplegar todo').click()");
+ await check("document.querySelectorAll('.hg-isolated rect.hg-isolated-shape').length===4&&document.querySelectorAll('.hg-redirect').length===4","isolated squares and separate redirect edges");
+ await evaluate("document.querySelector('[data-view=audit]').click();$('audit-kind').value='isolated';$('audit-kind').dispatchEvent(new Event('change'))");
+ await check("$('audit-table').querySelectorAll('tbody tr').length===4&&tableExportData('audit').rows.length===4","isolated audit filter and export");
+ await evaluate("document.querySelector('[data-view=pages]').click()");
+ await check("pageRows().find(r=>r.url.endsWith('/live-mid')).incomingRedirect===1&&pageRows().find(r=>r.url.endsWith('/dead')).isolated&&tableExportData('pages').headers.includes('redirect_component_complete')","redirect-aware page columns and export");
+ await evaluate("document.querySelector('[data-view=reports]').click()");
+ await check("reportData().redirect_audit.isolated_urls===4&&buildPrintReport().textContent.includes('Redirecciones, aislamiento y última actividad')","reports include redirect audit");
  if(errors.length)throw Error(errors.join("; "));
  console.log("Server browser smoke passed");
 }finally{ws?.close();chrome.kill();}

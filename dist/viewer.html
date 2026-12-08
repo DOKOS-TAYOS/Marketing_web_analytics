@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-zCtHqd/QRPoOd/dkhhOm7g3sLLToBSmvoDw0LA7Pi4E=' 'wasm-unsafe-eval'; style-src 'sha256-kTm1PSOgSrufI5RwJX/cO4z/PgN4G+2och2fwq8Iz/M='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-tpdIzaFaIZhlfp4eIFmYuq8CA1tHY7TQzPPykQQXQQ0=' 'wasm-unsafe-eval'; style-src 'sha256-4DiwlE0XnNz/c2PRcraWzxuU68eEK7BKzsOWN1G07jM='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Marketing Web Analytics | Explorer</title>
 <style>
 :root{color-scheme:light;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;--ink:#19313e;--sub:#607580;--line:#dce6e8;--accent:#087e83;--light:#e6f4f3;--paper:#fff;--bg:#f4f7f7}
@@ -251,6 +251,146 @@ header #diagnostics-panel{max-height:min(65dvh,700px);overflow:auto;overscroll-b
 #focus-edges .focus-link{fill:none;stroke:var(--accent);stroke-width:1.9;opacity:.92;vector-effect:non-scaling-stroke}
 #focus-edges .focus-external{stroke-dasharray:4 3;opacity:.7}
 #focus-nodes .focus-ghost{fill:var(--map-bg);stroke:var(--accent);stroke-width:1.2;stroke-dasharray:2 1;vector-effect:non-scaling-stroke}
+
+/* Progressive aggregated links: separate from the page-level map. */
+.hg-panel{min-width:0}
+.hg-panel .analysis-controls{align-items:center}
+.hg-panel input[type=search]{max-width:min(260px,100%)}
+.hg-panel select{max-width:min(330px,100%)}
+.hg-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,280px);gap:10px;align-items:start}
+.hg-viewport{height:clamp(420px,67vh,900px);overflow:auto;border:1px solid #71869b55;border-radius:12px;background:#f4f7fa}
+:root[data-theme=dark] .hg-viewport{background:#152132}
+.hg-viewport svg{display:block;width:100%;height:100%;color:#537d87}
+:root[data-theme=dark] .hg-viewport svg{color:#7cbdc0}
+.hg-node{cursor:pointer;outline:none}
+.hg-node circle{stroke:var(--hg-branch-color,#466e8e);stroke-width:2.5;fill:#dcebf5;fill:color-mix(in srgb,var(--hg-branch-color,#466e8e) 18%,#f4f7fa)}
+.hg-node.hg-page circle{fill:#edf3f7;stroke-width:1.6}
+:root[data-theme=dark] .hg-node circle{stroke:#72bcca;stroke:color-mix(in srgb,var(--hg-branch-color,#466e8e) 55%,#c2e8ee);fill:#21445a;fill:color-mix(in srgb,var(--hg-branch-color,#466e8e) 35%,#152132)}
+:root[data-theme=dark] .hg-node.hg-page circle{fill:#293d50}
+.hg-node:hover circle,.hg-node:focus circle,.hg-node.hg-selected circle{stroke:#c08a27;stroke-width:4}
+.hg-count,.hg-label,.hg-halo-label{fill:#243c50;pointer-events:none;font-family:system-ui,sans-serif}
+:root[data-theme=dark] .hg-count,:root[data-theme=dark] .hg-label,:root[data-theme=dark] .hg-halo-label{fill:#e2eef5}
+.hg-count{font-size:15px;font-weight:650}
+.hg-label{font-size:12px;font-weight:550;paint-order:stroke;stroke:#f4f7fa;stroke-width:3px;stroke-linejoin:round}
+:root[data-theme=dark] .hg-label{stroke:#152132}
+.hg-halo circle{fill:#5382ae0b;stroke:var(--hg-branch-color,#6488b1);stroke-opacity:.8;stroke-width:1.6;stroke-dasharray:6 4;pointer-events:none}
+:root[data-theme=dark] .hg-halo circle{stroke:color-mix(in srgb,var(--hg-branch-color,#6488b1) 60%,#c2e8ee)}
+.hg-halo-label-bg{fill:#e7edf4;stroke:#6488b1;stroke-opacity:.5}
+:root[data-theme=dark] .hg-halo-label-bg{fill:#283e55}
+.hg-halo-label{font-size:12px;font-weight:600}
+.hg-halo-hit{fill:transparent;cursor:pointer}
+.hg-halo-hit:focus,.hg-halo-hit:hover{stroke:#c08a27;stroke-width:2;outline:none}
+.hg-edge{fill:none;stroke:currentColor;transition:stroke-opacity .12s}
+.hg-edge.hg-dim{stroke-opacity:.08;opacity:.35}
+.hg-edge.hg-active{stroke:#087e83;stroke-opacity:.95;stroke-width:2.8}
+:root[data-theme=dark] .hg-edge.hg-active{stroke:#68dbd3}
+.hg-detail{min-width:0;max-height:clamp(420px,67vh,900px);overflow:auto;padding:8px;overflow-wrap:anywhere}
+.hg-detail h3{margin:0 0 8px;font-size:1rem}
+.hg-detail h4{margin:12px 0 6px;font-size:.88rem}
+.hg-actions,.hg-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.hg-chips{margin:6px 0;font-size:.82rem}
+.hg-chip{max-width:100%;overflow-wrap:anywhere;text-align:left}
+.hg-connections{display:grid;gap:4px}
+.hg-connections button{text-align:left;overflow-wrap:anywhere;white-space:normal}
+@media(max-width:850px){.hg-body{grid-template-columns:1fr}.hg-detail{max-height:380px}}
+/* Integrated hierarchy map: preserve workspace sidebars and maximize canvas. */
+.graph .hg-panel{padding:8px;min-height:0;overflow:auto;flex:1}
+.graph .hg-panel[hidden]{display:none}
+.graph .hg-panel>p{margin:4px 0;font-size:.8rem}
+.graph .hg-body{display:block}
+.graph .hg-viewport{height:clamp(360px,65vh,1100px)}
+.graph .hg-detail{max-height:300px;padding:8px 0}
+.graph .hg-detail summary{cursor:pointer;font-weight:600}
+.graph .hg-panel .analysis-controls{gap:5px;flex-wrap:wrap}
+.graph .hg-panel .analysis-controls select{max-width:220px}
+.hg-muted-layer{opacity:.13}
+.hg-muted-layer .hg-focused-source{visibility:hidden}
+.hg-viewport .hg-edge.hg-active{pointer-events:none}
+
+/* Compact map toolbar, in the same visual language as the original map. */
+.graph .hg-panel{padding:4px 8px 8px}
+.graph .hg-toolbar{display:flex;align-items:center;gap:4px;padding:4px 0 8px;flex-wrap:wrap}
+.hg-toolgroup{display:flex;align-items:center;gap:3px;padding-right:5px;border-right:1px solid #71869b55}
+.hg-toolbar .hg-icon,.hg-popover>summary{display:inline-flex;align-items:center;justify-content:center;min-height:30px;min-width:30px;padding:4px;gap:4px}
+.hg-toolbar .hg-icon svg,.hg-popover>summary svg{width:17px;height:17px;flex:none}
+.hg-popover{position:relative}
+.hg-popover>summary{list-style:none;cursor:pointer;border:1px solid #71869b55;border-radius:6px;font-size:.75rem;white-space:nowrap}
+.hg-popover>summary::-webkit-details-marker{display:none}
+.hg-popover[open]>summary{outline:1px solid #7199b3}
+.hg-search{position:relative;flex:1 1 190px;max-width:290px;min-width:140px}
+.hg-search input{width:100%;max-width:none!important}
+.hg-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:20;min-width:200px;max-width:min(390px,80vw);max-height:300px;overflow:auto;display:grid;gap:4px;padding:8px;background:#fff;color:#243c50;border:1px solid #71869b77;border-radius:8px;box-shadow:0 6px 20px #0002}
+.hg-menu[hidden],.hg-popover:not([open])>.hg-menu{display:none}
+:root[data-theme=dark] .hg-menu{background:#203044;color:#e2eef5;border-color:#58728a}
+.hg-suggestions{min-width:100%;width:320px}
+.hg-suggestions button,.hg-scope-menu button{display:grid;gap:2px;text-align:left;white-space:normal;overflow-wrap:anywhere;font-size:.78rem}
+.hg-suggestions button small{opacity:.75;font-size:.72rem}
+.hg-suggestions [aria-selected=true]{outline:2px solid #6488b1}
+.hg-settings,.hg-help{left:auto;right:0}
+.hg-settings label{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.8rem}
+.hg-help{width:290px}
+.hg-help p{font-size:.77rem;margin:3px 0}
+.hg-zoom input{width:72px}
+.hg-count-notice{margin:5px 0;font-size:.8rem}
+.hg-node,.hg-halo-hit,.hg-halo-border-hit{cursor:grab}
+.hg-node:active,.hg-halo-hit:active,.hg-halo-border-hit:active{cursor:grabbing}
+.hg-halo-border-hit{fill:none!important;stroke:transparent!important;stroke-width:14!important;pointer-events:stroke!important}
+.hg-halo.hg-selected>circle:first-child{stroke:#c08a27;stroke-width:3}
+.hg-halo:focus{outline:none}
+.hg-halo:focus .hg-halo-hit,.hg-halo.hg-selected .hg-halo-hit{stroke:#c08a27;stroke-width:2}
+.hg-edge{pointer-events:none}
+.hg-viewport svg{touch-action:none;user-select:none}
+.graph .hg-toolbar{display:flex;align-items:center;gap:4px;padding:4px 0 6px;flex-wrap:wrap}
+.graph .hg-toolbar[hidden]{display:none}
+.graph .hg-toolbar .hg-search input{width:100%;max-width:none;min-height:30px}
+.hg-icon-menu>summary span{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.hg-toolbar .hg-zoom{display:inline-flex;gap:4px;align-items:center}
+
+/* Compact options and inspector; the canvas keeps all of its vertical space. */
+.hg-frame{position:relative;min-width:0}
+.hg-zoom-overlay{position:absolute;z-index:5;right:9px;top:9px;display:flex;flex-direction:column;align-items:center;gap:5px;padding:5px;border:1px solid var(--line);border-radius:8px;background:var(--paper);box-shadow:0 2px 8px #0002}
+.hg-zoom-overlay button{width:29px;height:29px;padding:4px;display:grid;place-items:center}
+.hg-zoom-overlay button svg{width:17px;height:17px}
+.hg-zoom-overlay input[type=range]{writing-mode:vertical-lr;direction:rtl;width:18px;height:130px;padding:0;margin:3px 0;accent-color:var(--accent)}
+.hg-zoom-overlay output{font-size:.68rem;min-width:34px;text-align:center;font-variant-numeric:tabular-nums}
+.hg-toolbar .hg-check{display:inline-flex!important;flex:0 0 auto!important;flex-direction:row!important;align-items:center;gap:4px!important;white-space:nowrap;font-size:.73rem;cursor:pointer}
+.hg-toolbar .hg-check input[type=checkbox]{width:15px!important;height:15px!important;margin:0;padding:0;accent-color:var(--accent)}
+.hg-settings{min-width:255px;gap:8px;padding:12px}
+.hg-settings>strong{font-size:.84rem;margin-bottom:3px}
+.hg-settings label{display:grid;grid-template-columns:1fr minmax(110px,1fr);align-items:center;gap:8px;font-size:.76rem}
+.hg-settings select{min-width:0;width:100%;padding:5px}
+.hg-side{margin-top:8px;border-top:1px solid var(--line);padding-top:7px;overflow-wrap:anywhere}
+.hg-side[hidden]{display:none}
+.hg-side .hg-detail{max-height:clamp(260px,48vh,680px);padding:3px 0}
+.hg-side .hg-detail summary{font-weight:650;font-size:.86rem}
+.hg-side .hg-count-notice{margin:8px 0 0}
+.hg-side .hg-actions button{font-size:.74rem;padding:4px 7px}
+.hg-side .hg-connections button{font-size:.74rem}
+.hg-side .metric-grid{gap:4px;margin:6px 0}
+.hg-marquee{fill:#4e91c32b;stroke:#5a9ed6;stroke-width:1.5;stroke-dasharray:5 3;vector-effect:non-scaling-stroke;pointer-events:none}
+.hg-box-mode{cursor:crosshair}
+.hg-icon[aria-pressed=true]{background:var(--light);color:var(--accent);outline:1px solid var(--accent)}
+.hg-compact-labels .hg-page .hg-label{display:none}
+.hg-compact-labels .hg-page.hg-selected .hg-label,.hg-compact-labels .hg-page:focus .hg-label{display:block}
+.hg-busy{position:absolute;z-index:6;left:50%;top:12px;transform:translateX(-50%);background:var(--paper);border:1px solid var(--line);padding:7px 12px;border-radius:8px;box-shadow:0 2px 10px #0002;font-size:.82rem;pointer-events:none}
+.hg-busy[hidden]{display:none}
+.hg-toolbar .hg-check input[type=checkbox]{flex:none;appearance:auto}
+.hg-toolbar .hg-check{min-height:28px;padding:2px 3px}
+/* Redirects are observed HTTP hops, not navigational hyperlinks. */
+.hg-edge.hg-redirect{stroke:#b88a14;stroke-opacity:.9;stroke-width:1.8;stroke-dasharray:6 3}
+:root[data-theme=dark] .hg-edge.hg-redirect{stroke:#e3ba4b}
+.hg-edge.hg-redirect-active{stroke-width:3;stroke-opacity:1}
+.hg-node .hg-isolated-shape{fill:var(--paper);stroke:var(--hg-branch-color,#466e8e);stroke-width:2.5}
+.hg-node.hg-selected .hg-isolated-shape,.hg-node:focus .hg-isolated-shape{stroke:#c08a27;stroke-width:4}
+.activity-table th,.activity-table td{padding:6px 5px;font-size:.75rem}
+.activity-table .sort-header{white-space:normal;line-height:1.2}
+
+/* The standalone viewer retains the old detailed map as an explicit alternate. */
+.hg-classic-toggle[hidden]{display:none}
+.hg-classic-toggle{font-size:.75rem;white-space:nowrap}
+.graph .hg-toolbar{min-width:0}
+.graph .hg-search{min-width:min(140px,100%)}
+.activity-table{width:100%}
 </style>
 </head>
 <body>
@@ -2366,5 +2506,995 @@ for(const kind of ["backlinks","url-history"]){
   else{urlHistoryOffset=0;renderUrlHistory();}
  });
 }
+
+/* Served structural audit and observed activity extensions.
+ * Keep HTTP redirects separate from hyperlinks and preserve exact URL identity.
+ */
+const redirectAuditCache=new WeakMap();
+function redirectConnectivity(snapshot){
+ const cached=redirectAuditCache.get(snapshot);if(cached)return cached;
+ const nodes=new Map(snapshot.nodes.map(n=>[n.url,n])),byID=new Map(snapshot.nodes.map(n=>[n.id,n]));
+ const parents=new Map(),sizes=new Map(),uncertain=new Set(),hops=[],seen=new Set(),sources=new Set();
+ function find(url){
+  if(!parents.has(url)){parents.set(url,url);sizes.set(url,1);}
+  let root=url;while(parents.get(root)!==root)root=parents.get(root);
+  while(parents.get(url)!==url){const next=parents.get(url);parents.set(url,root);url=next;}
+  return root;
+ }
+ function join(a,b){a=find(a);b=find(b);if(a===b)return;if(sizes.get(a)<sizes.get(b))[a,b]=[b,a];parents.set(b,a);sizes.set(a,sizes.get(a)+sizes.get(b));}
+ for(const n of snapshot.nodes)find(n.url);
+ // Use the same validated redirect evidence as the page inspector.
+ const index=buildRedirectIndex(snapshot);
+ for(const [url,targets] of index){
+  find(url);sources.add(url);
+  for(const hop of targets.values()){
+   if(!hop.target){uncertain.add(url);continue;}
+   join(url,hop.target);
+   const key=JSON.stringify([url,hop.target]);
+   if(!seen.has(key)){seen.add(key);hops.push({source:url,target:hop.target});}
+  }
+ }
+ for(const n of snapshot.nodes){
+  if(!n.observed||n.status==null||n.status>=500||n.error||([301,302,303,307,308].includes(n.status)&&!sources.has(n.url)))uncertain.add(n.url);
+ }
+ const groups=new Map(),byURL=new Map();
+ for(const url of parents.keys()){
+  const root=find(url);let g=groups.get(root);
+  if(!g){g={urls:0,known:0,redirects:0,incoming:0,outgoing:0,complete:true,isolated:false};groups.set(root,g);}
+  g.urls++;if(nodes.has(url))g.known++;
+  if(!nodes.has(url)||uncertain.has(url))g.complete=false;
+  byURL.set(url,g);
+ }
+ for(const hop of hops)byURL.get(hop.source).redirects++;
+ for(const e of snapshot.edges){
+  if(e.source===e.target)continue; // a self-link does not connect another page
+  const a=byID.get(e.source),b=byID.get(e.target);
+  if(!a||!b)continue;
+  byURL.get(a.url).outgoing++;byURL.get(b.url).incoming++;
+ }
+ for(const g of groups.values())g.isolated=g.complete&&!g.incoming&&!g.outgoing;
+ const result={byURL,groups,hops};redirectAuditCache.set(snapshot,result);return result;
+}
+function redirectProjection(snapshot,projection){
+ if(projection.overflow)return [];
+ const byURL=new Map(snapshot.nodes.map(n=>[n.url,n.id])),pairs=new Map();
+ for(const hop of redirectConnectivity(snapshot).hops){
+  const a=projection.assignment.get(byURL.get(hop.source)),b=projection.assignment.get(byURL.get(hop.target));
+  if(!a||!b||a===b)continue;
+  const key=JSON.stringify([a.key,b.key]);let edge=pairs.get(key);
+  if(!edge){edge={source:a.key,target:b.key,count:0,occurrences:0,redirect:true};pairs.set(key,edge);}
+  edge.count++;edge.occurrences++;
+ }
+ return [...pairs.values()].sort((a,b)=>b.count-a.count);
+}
+// Activity dates are based on positive observations in the applied interval,
+// not on assumptions about missing/capped Search Console data.
+let activityData=null,activityScopeKey=null,activityTerms=new Map(),activityPages=new Map();
+function observedActivity(records,scope=null){
+ const pages=new Map(),terms=new Map();
+ function record(map,key,day,c,i){
+  let v=map.get(key);if(!v){v={lastClick:null,lastImpression:null,lastSeen:null};map.set(key,v);}
+  if(c>0&&(!v.lastClick||day>v.lastClick))v.lastClick=day;
+  if(i>0&&(!v.lastImpression||day>v.lastImpression))v.lastImpression=day;
+  if(!v.lastSeen||day>v.lastSeen)v.lastSeen=day;
+ }
+ for(const [day,url,term,c,i] of records){
+  record(pages,url,day,c,i);
+  if(!scope||!scope.size||scope.has(url))record(terms,term,day,c,i);
+ }
+ return {pages,terms};
+}
+function currentActivity(){
+ const scopeKey=JSON.stringify([...termScope].sort());
+ if(activityData!==analystData||activityScopeKey!==scopeKey){
+  activityData=analystData;activityScopeKey=scopeKey;
+  const v=observedActivity(analystData?.records||[],termScope);activityPages=v.pages;activityTerms=v.terms;
+ }
+ return {pages:activityPages,terms:activityTerms};
+}
+(function(){
+ const pageBase=pageRows,termBase=termRows,tableBase=table,auditBase=auditRows,exportBase=tableExportData,reportBase=reportData,printBase=buildPrintReport,reportsBase=renderReports;
+ const dateNote="Última fecha observada dentro del intervalo aplicado (selecciona Todo para el histórico recopilado). Sin fecha no implica ausencia histórica de actividad; la cobertura puede ser parcial.";
+ const pageExtra=[["incomingRedirect","Ent. + redir.","Pares de hipervínculos entrantes a cualquier URL de la cadena o componente de redirección; excluye autoenlaces."],["outgoingRedirect","Sal. + redir.","Pares de hipervínculos salientes de cualquier URL de la cadena o componente de redirección; excluye autoenlaces."],["lastClick","Último clic",dateNote],["lastImpression","Última impr.",dateNote]];
+ const termExtra=[["lastSeen","Último registro","Último día con fila registrada para la consulta en las URL y fechas seleccionadas."]];
+ for(const [id,extra] of [["rank-sort",pageExtra],["term-sort",termExtra]])for(const [key,label,help] of extra){const option=text("option",label);option.value=key;option.title=help;$(id).append(option);}
+ auditLabels.isolated="Aislada (incluidas redirecciones)";
+ const auditOption=text("option",auditLabels.isolated);auditOption.value="isolated";$("audit-kind").append(auditOption);
+ const rankHelp=text("p",dateNote+" Ent./Sal. + redir.: suma de pares dirigidos distintos (no apariciones) de todas las URL conectadas por redirecciones observadas. * = cadena incompleta.","muted");
+ $("rank-table").before(rankHelp);
+ $("term-table").before(text("p",dateNote+" Último registro respeta también el filtro de URL.","muted"));
+ pageRows=function(){
+  const data=redirectConnectivity(graph),dates=currentActivity().pages,order=$("rank-sort").value;
+  return pageBase().map(row=>{const group=data.byURL.get(row.url),a=dates.get(row.url);return {...row,incomingRedirect:group?.incoming??null,outgoingRedirect:group?.outgoing??null,redirectComplete:group?.complete??null,isolated:group?.isolated??null,redirectURLs:group?.urls??null,lastClick:a?.lastClick??null,lastImpression:a?.lastImpression??null};}).sort((a,b)=>compareMetric(a,b,order,rankDirection??defaultAscending(order))||a.url.localeCompare(b.url));
+ };
+ termRows=function(){
+  const dates=currentActivity().terms,order=$("term-sort").value;
+  return termBase().map(row=>({...row,lastSeen:dates.get(row.term)?.lastSeen??null})).sort((a,b)=>compareMetric(a,b,order,termDirection??defaultAscending(order))||a.term.localeCompare(b.term));
+ };
+ // Use the established sorting/pagination model, with narrow additional
+ // columns and a scrollable table on small screens.
+ table=function(target,headers,rows,empty,lengthAscending){
+  if(!["rank-table","term-table"].includes(target)||!rows.length)return tableBase(target,headers,rows,empty,lengthAscending);
+  const isRank=target==="rank-table",extra=isRank?pageExtra:termExtra;
+  const data=(isRank?pageRows():termRows()).slice(isRank?rankOffset:termOffset,(isRank?rankOffset:termOffset)+rows.length);
+  const keys=(isRank?["url","http","depth","incoming","outgoing","clicks","impressions","ctr","position"]:["term","length","pages","clicks","impressions","ctr","position"]).concat(extra.map(x=>x[0]));
+  const labels=[...headers,...extra.map(x=>x[1])],root=$(target),t=text("table",null,"data-table activity-table"),cols=text("colgroup"),head=text("thead"),tr=text("tr"),body=text("tbody");
+  const widths=keys.map(k=>k==="url"?300:k==="term"?250:/^last/.test(k)?100:/Redirect$/.test(k)?78:k==="http"||k==="depth"?47:67),total=widths.reduce((a,b)=>a+b,0);
+  t.style.width="100%";t.style.minWidth=total+"px";for(const w of widths){const col=text("col");col.style.width=100*w/total+"%";cols.append(col);}t.append(cols);
+  for(const [i,key] of keys.entries()){
+   const select=$(isRank?"rank-sort":"term-sort"),direction=isRank?rankDirection:termDirection,active=select.value===key,asc=direction??defaultAscending(key);
+   const th=text("th"),button=text("button",labels[i]+(active?(asc?" ↑":" ↓"):""),"sort-header");
+   th.scope="col";th.setAttribute("aria-sort",active?(asc?"ascending":"descending"):"none");
+   button.title=extra.find(x=>x[0]===key)?.[2]||(key==="length"?"Número de palabras de la consulta":labels[i]);
+   button.addEventListener("click",()=>{const next=active?!asc:defaultAscending(key);select.value=key;if(isRank){rankDirection=next;rankOffset=0;renderPages();}else{termDirection=next;termOffset=0;renderTerms();}});
+   th.append(button);tr.append(th);
+  }
+  head.append(tr);t.append(head);
+  for(const [i,row] of rows.entries()){
+   const r=data[i],line=text("tr");
+   const values=[...row,...extra.map(([key])=>r?.[key]==null?null:/Redirect$/.test(key)&&r.redirectComplete===false?r[key]+"*":r[key])];
+   for(const v of values){const td=text("td");td.append(v instanceof Node?v:document.createTextNode(String(v??"—")));line.append(td);}
+   body.append(line);
+  }
+  t.append(body);root.replaceChildren(t);
+ };
+ auditRows=function(){
+  const rows=auditBase(),data=redirectConnectivity(graph);
+  for(const n of graph.nodes){const g=data.byURL.get(n.url);if(g?.isolated)rows.push({kind:"isolated",url:n.url,evidence:fmt(g.urls)+" URL en el componente · "+fmt(g.redirects)+" redirecciones · 0 entrantes y 0 salientes observados entre páginas distintas"});}
+  return rows;
+ };
+ const previousAuditRender=renderAudit;
+ renderAudit=function(){previousAuditRender();const item=text("div",null,"summary-item");item.append(text("span","Aisladas con redirecciones"),text("strong",fmt(auditContentRows().filter(r=>r.kind==="isolated").length)));$("audit-summary").append(item);};
+ // CSV and XLSX both resolve tableExportData dynamically.
+ tableExportData=function(kind){
+  const out=exportBase(kind);
+  if(kind==="pages"){
+   const map=new Map(pageRows().map(r=>[r.url,r]));
+   out.headers.push("incoming_with_redirects","outgoing_with_redirects","redirect_component_urls","redirect_component_complete","isolated_with_redirects","last_click_in_interval","last_impression_in_interval");
+   out.rows=out.rows.map(row=>{const r=map.get(row[0]);return [...row,r.incomingRedirect,r.outgoingRedirect,r.redirectURLs,r.redirectComplete,r.isolated,r.lastClick,r.lastImpression];});
+  }else if(kind==="terms"){
+   const map=currentActivity().terms;out.headers.push("last_recorded_in_interval");out.rows=out.rows.map(row=>[...row,map.get(row[0])?.lastSeen??null]);
+  }
+  return out;
+ };
+ function auditSummary(){
+  const a=redirectConnectivity(graph),dates=currentActivity().pages;
+  let isolated=0,isolatedComponents=0,incomplete=0,redirectComponents=0,noClicks=0,noImpressions=0;
+  for(const g of a.groups.values()){if(g.isolated)isolatedComponents++;if(g.redirects)redirectComponents++;}
+  for(const n of graph.nodes){const g=a.byURL.get(n.url);if(g.isolated)isolated++;if(!g.complete)incomplete++;if(analytics){const v=dates.get(n.url);if(!v?.lastClick)noClicks++;if(!v?.lastImpression)noImpressions++;}}
+  return {redirect_pairs:a.hops.length,redirect_components:redirectComponents,isolated_urls:isolated,isolated_components:isolatedComponents,incomplete_urls:incomplete,without_observed_clicks:analytics?noClicks:null,without_observed_impressions:analytics?noImpressions:null};
+ }
+ reportData=function(){return {...reportBase(),redirect_audit:auditSummary(),activity_scope:"applied_interval_visible_rows"};};
+ function reportMetrics(s){return metricGrid([["Redirecciones",fmt(s.redirect_pairs)],["Componentes con redirección",fmt(s.redirect_components)],["URL aisladas",fmt(s.isolated_urls)],["Componentes aislados",fmt(s.isolated_components)],["URL de cadena no verificable",fmt(s.incomplete_urls)],["Sin clic observado",fmt(s.without_observed_clicks)],["Sin impresión observada",fmt(s.without_observed_impressions)]]);}
+ renderReports=function(){reportsBase();$("report-content").append(text("h3","Redirecciones y última actividad"),reportMetrics(auditSummary()),text("p",dateNote,"muted"));};
+ buildPrintReport=function(){
+  const root=printBase(),section=printSection(root,"Redirecciones, aislamiento y última actividad","Evidencia del snapshot; no prueba de indexación ni de desaparición de tráfico. "+dateNote);
+  section.append(reportMetrics(auditSummary()));
+  const data=redirectConnectivity(graph),dates=currentActivity();
+  const isolated=graph.nodes.filter(n=>data.byURL.get(n.url)?.isolated).sort((a,b)=>a.url.localeCompare(b.url));
+  section.append(text("h3","URL aisladas (primeras 30)"),reportTable(["URL","URL en cadena","Últ. clic","Últ. impr."],isolated.slice(0,30).map(n=>[n.url,data.byURL.get(n.url).urls,dates.pages.get(n.url)?.lastClick??"—",dates.pages.get(n.url)?.lastImpression??"—"])));
+  if(analytics){
+   const old=[...dates.pages].filter(([,v])=>v.lastImpression).sort((a,b)=>a[1].lastImpression.localeCompare(b[1].lastImpression)||a[0].localeCompare(b[0])).slice(0,20);
+   section.append(text("h3","Páginas con impresión más antigua (20 ejemplos)"),reportTable(["URL","Últ. clic","Últ. impr."],old.map(([url,v])=>[url,v.lastClick??"—",v.lastImpression])));
+   const terms=[...dates.terms].sort((a,b)=>a[1].lastSeen.localeCompare(b[1].lastSeen)||a[0].localeCompare(b[0])).slice(0,20);
+   section.append(text("h3","Consultas con registro más antiguo (20 ejemplos)"),reportTable(["Consulta","Último registro"],terms.map(([q,v])=>[q,v.lastSeen])));
+  }
+  section.append(text("p","Exporta Páginas, Consultas y Auditoría para obtener todas las filas del filtro, con fechas y recuentos completos.","muted"));
+  return root;
+ };
+})();
+
+/* Progressive quotient graph of the complete validated URL snapshot.
+ * Shared by served and portable viewers: no mutation of the page graph or route mode. */
+const HG_VISIBLE=6000,HG_EDGES=10000;
+function hgTree(snapshot){
+ const index=new Map(),root={key:"root",label:"Web",path:"",children:[],parent:null,pages:0,page:null};
+ index.set(root.key,root);
+ const make=(key,label,path,parent,page=null)=>{
+  const n={key,label,path,parent,page,children:[],pages:0};
+  parent.children.push(n);index.set(key,n);return n;
+ };
+ for(const page of snapshot.nodes){
+  const parts=hierarchyParts(page.url);
+  let parent=root;
+  for(let i=0;i<parts.length;i++){
+   const path=parts.slice(0,i+1),key="path:"+JSON.stringify(path);
+   parent=index.get(key)||make(key,parts[i],path.join("/"),parent);
+  }
+  // Root URL and its query variants have a real common pathname, not
+  // an invented alphabetical collection of unrelated routes.
+  if(parts.length===1){
+   const key="home:"+parts[0];
+   parent=index.get(key)||make(key,"Inicio",parts[0]+"/",parent);
+  }
+  make("page:"+page.id,page.title||page.url,page.url,parent,page);
+ }
+ // Collapse trivial URL branches into their one exact page. Keep exact page
+ // identities distinct when a route has descendants or URL variants.
+ const raw=[...index.values()];
+ for(let i=raw.length-1;i>=0;i--){
+  const n=raw[i];if(n===root)continue;
+  if(!n.page&&n.children.length===1&&n.children[0].key.startsWith("page:")){
+   const leaf=n.children[0];n.page=leaf.page;n.children=[];index.delete(leaf.key);
+  }
+  n.pages=n.page?1:n.children.reduce((sum,c)=>sum+c.pages,0);
+ }
+ root.pages=root.children.reduce((sum,c)=>sum+c.pages,0);
+ // Preserve every actual child; never batch unrelated URL branches.
+ for(const n of index.values())n.children.sort((a,b)=>b.pages-a.pages||a.path.localeCompare(b.path));
+ return {root,index};
+}
+function hgProject(snapshot,tree,expanded,includes,excludes,allowedIds=null,limit=HG_VISIBLE){
+ const counts=new Map(),order=[],stack=[[tree.root,includes.size===0,false]];
+ while(stack.length){
+  const [n,allowed,blocked]=stack.pop();
+  const off=blocked||excludes.has(n.key),on=allowed||includes.has(n.key);
+  order.push(n);
+  if(n.page)counts.set(n.key,on&&!off&&(!allowedIds||allowedIds.has(n.page.id))?1:0);
+  else for(const child of n.children)stack.push([child,on,off]);
+ }
+ for(let i=order.length-1;i>=0;i--){
+  const n=order[i];if(!n.page)counts.set(n.key,n.children.reduce((sum,c)=>sum+counts.get(c.key),0));
+ }
+ const frontier=[],assignment=new Map(),groups=new Map();
+ function admit(n,owner=null){
+  if(!counts.get(n.key))return;
+  if(!owner){
+   if(!n.page&&(n===tree.root||expanded.has(n.key))){
+    for(const c of n.children)admit(c);
+    return;
+   }
+   owner={key:n.key,index:frontier.length,node:n,pages:counts.get(n.key),internal:0,incoming:0,outgoing:0};
+   groups.set(n.key,owner);frontier.push(owner);
+  }
+  if(n.page)assignment.set(n.page.id,owner);
+  else{
+   // Avoid deep recursive walks through collapsed URL paths.
+   const todo=n.children.slice();
+   while(todo.length){const c=todo.pop();if(!counts.get(c.key))continue;
+    if(c.page)assignment.set(c.page.id,owner);else for(const ch of c.children)todo.push(ch);
+   }
+  }
+ }
+ admit(tree.root);
+ if(frontier.length>limit)return {overflow:true,frontier,counts};
+ const pairs=new Map();let total=0,occurrences=0;
+ for(const e of snapshot.edges){
+  const a=assignment.get(e.source),b=assignment.get(e.target);
+  if(!a||!b)continue;
+  total++;occurrences+=e.count;
+  if(a===b){a.internal++;continue;}
+  a.outgoing++;b.incoming++;
+  // Numeric pair keys are collision-free within the admitted frontier
+  // (bounded by 20,000 in the viewer), avoiding repeated long URL strings.
+  const key=a.index*frontier.length+b.index;let edge=pairs.get(key);
+  if(!edge){edge={source:a.key,target:b.key,count:0,occurrences:0,order:key};pairs.set(key,edge);}
+  edge.count++;edge.occurrences+=e.count;
+ }
+ const edges=[...pairs.values()].sort((a,b)=>b.count-a.count||a.order-b.order);
+ const result={frontier,counts,groups,assignment,edges,pages:assignment.size,total,occurrences,internal:frontier.reduce((sum,g)=>sum+g.internal,0)};
+ result.redirects=redirectProjection(snapshot,result);return result;
+}
+function hgLayout(tree,projection,expanded,offsets=new Map()){
+ // Aggregate the undirected placement affinity at the lowest common
+ // ancestor of the two visible endpoints. This changes placement only;
+ // the actual graph edges remain directed and exactly counted.
+ const ancestors=new Map(),affinity=new Map(),localParents=new Set();
+ for(const n of tree.index.values()){
+  if(!projection.counts.get(n.key)||projection.groups.has(n.key)||n.page)continue;
+  const count=n.children.reduce((sum,c)=>sum+Number(!!projection.counts.get(c.key)),0);
+  if(count>1&&count<=24)localParents.add(n.key);
+ }
+ for(const group of projection.frontier){
+  const chain=[];for(let n=group.node;n;n=n.parent)chain.push(n.key);
+  ancestors.set(group.key,chain.reverse());
+ }
+ const pair=(a,b)=>JSON.stringify(a<b?[a,b]:[b,a]);
+ for(const edge of projection.edges){
+  const a=ancestors.get(edge.source),b=ancestors.get(edge.target);
+  let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;
+  if(i>=a.length||i>=b.length||!localParents.has(a[i-1]))continue;
+  const key=pair(a[i],b[i]);affinity.set(key,(affinity.get(key)||0)+edge.count);
+ }
+ // Pack bounded sibling circles in deterministic radial islands. A branch
+ // expands in its own enclosing circle, rather than a global force solve.
+ function pack(items){
+  // Wide siblings use bounded-cost concentric rings. Radius decreases
+  // monotonically across rings; chord spacing guarantees no overlap.
+  if(items.length>24){
+   const ordered=items.slice().sort((a,b)=>b.r-a.r||b.node.pages-a.node.pages||a.node.key.localeCompare(b.node.key));
+   const first=ordered[0],placed=[{...first,x:0,y:0}];let outer=first.r,i=1,ring=0;
+   while(i<ordered.length){
+    const r=ordered[i].r,step=2*r+24,d=outer+r+24;
+    const capacity=Math.max(1,Math.floor(Math.PI/Math.asin(Math.min(1,step/(2*d)))));
+    const count=Math.min(capacity,ordered.length-i);
+    for(let j=0;j<count;j++){
+     const a=2*Math.PI*j/count+ring*.618;
+     placed.push({...ordered[i+j],x:d*Math.cos(a),y:d*Math.sin(a)});
+    }
+    i+=count;outer=d+r;ring++;
+   }
+   return placed;
+  }
+  const placed=[];
+  for(const item of items){
+   let x=0,y=0;
+   if(placed.length){
+    let found=false;
+    // Try tangencies around already placed islands; choose the valid
+    // position nearest the origin. A rightmost fallback is always disjoint.
+    let best=Infinity;
+    const related=placed.map(p=>[p,Math.log1p(affinity.get(pair(item.node.key,p.node.key))||0)]).filter(([,w])=>w>0);
+    const totalWeight=related.reduce((sum,[,w])=>sum+w,0);
+    for(const anchor of placed)for(let i=0;i<32;i++){
+     const a=i*2*Math.PI/32+.18,d=anchor.r+item.r+25;
+     const px=anchor.x+d*Math.cos(a),py=anchor.y+d*Math.sin(a);
+     // Keep a compact island while preferring close strongly linked siblings.
+     const score=Math.hypot(px,py)+.7*(totalWeight?related.reduce((sum,[p,w])=>sum+w*Math.hypot(px-p.x,py-p.y),0)/totalWeight:0);
+     if(score<best&&placed.every(p=>Math.hypot(px-p.x,py-p.y)>=p.r+item.r+24)){
+      x=px;y=py;best=score;found=true;
+     }
+    }
+    if(!found){x=Math.max(...placed.map(p=>p.x+p.r))+item.r+25;y=0;}
+   }
+   placed.push({...item,x,y});
+  }
+  return placed;
+ }
+ function subtree(n){
+  if(!projection.counts.get(n.key))return null;
+  if(projection.groups.has(n.key))return {node:n,r:n.page?62:86,children:[]};
+  const children=pack(n.children.map(subtree).filter(Boolean));
+  return {node:n,children,r:Math.max(100,...children.map(c=>Math.hypot(c.x,c.y)+c.r))+38};
+ }
+ const layout=subtree(tree.root),points=new Map(),halos=[];
+ if(!layout)return {points,halos,bounds:[-200,-120,400,240]};
+ function walk(item,x,y){
+  const n=item.node,offset=offsets.get(n.key);
+  x+=offset?.x||0;y+=offset?.y||0;
+  if(projection.groups.has(n.key)){
+   points.set(n.key,{x,y,r:n.page?16:25+Math.min(24,Math.log2(projection.groups.get(n.key).pages+1)*2.5)});
+   return {x,y,r:item.r};
+  }
+  const visible=n!==tree.root&&!(n.parent===tree.root&&tree.root.children.length===1);
+  const halo={node:n,x,y,r:item.r};if(visible)halos.push(halo);
+  for(const c of item.children){
+   const child=walk(c,x+c.x,y+c.y);
+   halo.r=Math.max(halo.r,Math.hypot(child.x-x,child.y-y)+child.r+38);
+  }
+  return halo;
+ }
+ walk(layout,0,0);
+ const box=[...halos,...points.values()].map(p=>({...p,r:Math.max(p.r,86)}));
+ const minX=Math.min(...box.map(p=>p.x-p.r))-32,maxX=Math.max(...box.map(p=>p.x+p.r))+32;
+ const minY=Math.min(...box.map(p=>p.y-p.r))-32,maxY=Math.max(...box.map(p=>p.y+p.r))+32;
+ return {points,halos,bounds:[minX,minY,Math.max(240,maxX-minX),Math.max(200,maxY-minY)]};
+}
+// All visible members of a selected branch; crossing edges are exact,
+// while links between members contribute to its internal count.
+function hgSelection(tree,projection,incident,key){
+ const keys=typeof key==="string"?[key]:key;
+ const members=new Set(),stack=[...keys].map(k=>tree.index.get(k));
+ while(stack.length){const n=stack.pop();if(!n||!projection.counts.get(n.key))continue;
+  if(projection.groups.has(n.key))members.add(n.key);
+  else for(const child of n.children)stack.push(child);
+ }
+ const edges=[],rows=new Map(),seen=new Set();let internal=0,incoming=0,outgoing=0;
+ for(const member of members){
+  internal+=projection.groups.get(member).internal;
+  for(const e of incident.get(member)||[]){
+   if(seen.has(e))continue;seen.add(e);
+   const from=members.has(e.source),to=members.has(e.target);
+   if(from&&to){internal+=e.count;continue;}
+   edges.push(e);const other=from?e.target:e.source;
+   if(from)outgoing+=e.count;else incoming+=e.count;
+   const k=JSON.stringify([from,other]);
+   const row=rows.get(k)||{other,outgoing:from,count:0,occurrences:0};
+   row.count+=e.count;row.occurrences+=e.occurrences;rows.set(k,row);
+  }
+ }
+ return {members,edges,rows:[...rows.values()].sort((a,b)=>b.count-a.count),internal,incoming,outgoing};
+}
+(function(){
+ const panel=text("section",null,"hg-panel");
+ panel.id="analysis-hierarchical-map";panel.hidden=true;
+ document.querySelector(".graph").append(panel);
+ const button=(label,fn)=>{const b=text("button",label);b.type="button";b.addEventListener("click",fn);return b;};
+ const controls=text("div",null,"analysis-controls hg-toolbar"),notice=text("p",null,"notice hg-count-notice");
+ controls.hidden=true;controls.id="hg-toolbar";
+ document.querySelector(".graph-top").append(controls);
+ controls.setAttribute("role","toolbar");controls.setAttribute("aria-label","Controles del mapa de enlaces");
+ notice.setAttribute("role","status");
+ const search=text("input");search.type="search";search.placeholder="Buscar zona por ruta o título";search.setAttribute("aria-label","Buscar zona");
+ const searchWrap=text("div",null,"hg-search"),suggestions=text("div",null,"hg-menu hg-suggestions");
+ suggestions.id="hg-suggestions";suggestions.hidden=true;suggestions.setAttribute("role","listbox");
+ search.setAttribute("role","combobox");search.setAttribute("aria-autocomplete","list");search.setAttribute("aria-controls",suggestions.id);search.setAttribute("aria-expanded","false");
+ searchWrap.append(search,suggestions);
+  const hiddenMenu=text("details",null,"hg-popover"),hiddenSummary=text("summary"),hiddenList=text("div",null,"hg-menu hg-scope-menu");
+ hiddenMenu.append(hiddenSummary,hiddenList);
+ const level=text("select");level.setAttribute("aria-label","Nivel de enlaces");
+ for(const [v,label] of [["1","Todos los pesos"],["2","2 o más enlaces"],["5","5 o más enlaces"],["10","10 o más enlaces"],["25","25 o más enlaces"]]){const o=text("option",label);o.value=v;level.append(o);}
+ const levelLabel=text("label","Peso mínimo");levelLabel.append(level);
+ const viewport=text("div",null,"hg-viewport"),drawing=svg("svg",{role:"group","aria-label":"Grafo jerárquico interactivo",viewBox:"0 0 1000 800"});
+ viewport.append(drawing);
+ const detail=text("details",null,"hg-detail"),detailTitle=text("summary","Detalle"),detailBody=text("div"),connectionList=text("div",null,"hg-connections");
+ detail.append(detailTitle,detailBody,connectionList);
+ const body=text("div",null,"hg-body"),frame=text("div",null,"hg-frame");frame.append(viewport);body.append(frame);
+ const side=text("section",null,"hg-side");side.hidden=true;
+ const right=document.querySelector(".right"),pageTabs=right.querySelector(".tabs");
+ right.append(side);side.append(detail,notice);notice.id="hg-map-summary";detail.open=true;
+ const busy=text("div","Preparando mapa…","hg-busy");busy.hidden=true;frame.append(busy);
+ const icons={
+  hide:"M5 12h14",
+  world:"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M2 12h20M12 2c-5 5-5 15 0 20 5-5 5-15 0-20",
+  level:"M12 3v7m-5-4 5 5 5-5M4 14h6v6H4zM14 14h6v6h-6z",
+  expand:"M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5M12 8v8M8 12h8",
+  collapse:"M4 4l5 5m0-5v5H4m16-5-5 5m0-5v5h5M4 20l5-5m0 5v-5H4m16 5-5-5m0 5v-5h5",
+  focus:"M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M9 9l6 6m0-6-6 6",
+  fit:"M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 8h8v8H8z",
+  reset:"M4 11a8 8 0 1 1 2 6M4 4v7h7",settings:"M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6",
+  select:"M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M8 8h8v8H8z",
+  hidden:"M4 4l16 16M3 12s4-7 9-7 9 7 9 7a15 15 0 0 1-3 4M6 8a15 15 0 0 0-3 4s4 7 9 7c1 0 2-.2 3-.6",
+  help:"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M9 9a3 3 0 1 1 3 3v2m0 3h.01"
+ };
+ function icon(name){
+  const el=svg("svg",{viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":1.8,"stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"});
+  el.append(svg("path",{d:icons[name]}));return el;
+ }
+ function iconButton(name,label,fn){
+  const b=button("",fn);b.classList.add("icon-action","hg-icon");b.title=label;b.setAttribute("aria-label",label);b.append(icon(name));return b;
+ }
+ function menuLabel(el,name,label){
+  el.replaceChildren(icon(name),text("span",label));el.title=label;el.setAttribute("aria-label",label);
+ }
+ let tree=null,source=null,expanded=new Set(),excludes=new Set(),projection=null,layout=null,zoom=1,active=null,searchKey=null;
+ let positions=new Map(),haloViews=new Map(),focusViews=new Map(),edgeGeometry=null,searchMatches=[],suggestionIndex=-1;
+ let selection=new Set(),boxMode=false,marquee=null,dense=false,batchEdges=[],batchFocus=[],batchMaximum=1,batchFrame=0,renderBusy=false,redirectLayer=null,redirectViews=new Map(),redirectFocusLayer=null,redirectFocusViews=new Map();
+ const selectedRoots=keys=>[...keys].filter(key=>{for(let p=tree.index.get(key)?.parent;p;p=p.parent)if(keys.has(p.key))return false;return true;});
+ function visibleKeys(keys){return new Set([...keys].filter(k=>nodeViews.has(k)||haloViews.has(k)));}
+ function updateInspector(){
+  const enabled=isHierarchical()&&!panel.hidden;
+  const n=selection.size===1?tree?.index.get([...selection][0]):null;
+  const page=enabled&&!!n?.page;
+  side.hidden=!enabled;
+  for(const el of [$("selected"),pageTabs,$("inspector")])el.hidden=enabled&&!page;
+  if(enabled){detail.open=true;detailTitle.textContent=selection.size>1?"Selección múltiple":n?.page?"Enlaces en el mapa":n?"Carpeta · "+n.label:"Resumen del mapa";}
+ }
+ function updateSelection(keys){
+  showDetail(new Set(keys));
+ }
+ function selectionFor(key){return selection.has(key)?new Set(selection):new Set([key]);}
+ function expandSelection(keys,recursive=false){
+  if(renderBusy)return;
+  const snapshot=source;
+  const execute=()=>change(()=>{
+   for(const key of selectedRoots(keys)){
+    const n=tree.index.get(key);if(!n||n.page)continue;
+    if(!recursive){expanded.add(key);continue;}
+    const stack=[n];while(stack.length){const x=stack.pop();if(!x.page){expanded.add(x.key);stack.push(...x.children);}}
+   }
+  });
+  // Let the browser paint the busy indicator before a large synchronous
+  // projection. This is not a background worker; gestures are gated meanwhile.
+  if(recursive&&source.nodes.length>1000){
+   renderBusy=true;busy.hidden=false;drawing.setAttribute("aria-busy","true");
+   controls.inert=true;
+   requestAnimationFrame(()=>setTimeout(()=>{try{if(isHierarchical()&&source===snapshot)execute();}finally{renderBusy=false;controls.inert=false;busy.hidden=true;drawing.removeAttribute("aria-busy");}},0));
+  }else execute();
+ }
+ function hideSelection(keys){
+  if(!keys.size)return;
+  change(()=>{for(const key of selectedRoots(keys))excludes.add(key);});
+ }
+ function collapseSelection(keys){
+  change(()=>{
+   const roots=new Set();
+   for(const key of keys){const n=tree.index.get(key);if(!n)continue;const p=haloViews.has(key)?n:n.parent;if(p&&haloViews.has(p.key))roots.add(p.key);}
+   for(const key of selectedRoots(roots)){const stack=[tree.index.get(key)];while(stack.length){const n=stack.pop();expanded.delete(n.key);stack.push(...n.children);}}
+  });
+ }
+ let edgeViews=new Map(),incident=new Map(),focusedEdges=[],edgeLayer=null,focusLayer=null,drawEdge=null,nodeViews=new Map(),moreLimit=30,allowedIds=null,nodeLimit=HG_VISIBLE,edgeLimit=HG_EDGES;
+ const nodeBudget=text("select");nodeBudget.setAttribute("aria-label","Máximo de nodos visibles");
+ for(const n of [600,1500,6000,20000]){const o=text("option",fmt(n)+" nodos");o.value=String(n);nodeBudget.append(o);}nodeBudget.value=String(HG_VISIBLE);
+ const edgeBudget=text("select");edgeBudget.setAttribute("aria-label","Máximo de enlaces dibujados");
+ for(const n of [650,2500,10000,30000]){const o=text("option",fmt(n)+" enlaces");o.value=String(n);edgeBudget.append(o);}edgeBudget.value=String(HG_EDGES);
+ const nodeBudgetLabel=text("label","Nodos");nodeBudgetLabel.append(nodeBudget);
+ const edgeBudgetLabel=text("label","Aristas");edgeBudgetLabel.append(edgeBudget);
+ const hideFiles=text("input"),hideWP=text("input");hideFiles.type=hideWP.type="checkbox";
+ const filesLabel=text("label","Descargas","hg-check graph-check");filesLabel.prepend(hideFiles);
+ const wpLabel=text("label","WP","hg-check graph-check");wpLabel.prepend(hideWP);
+ filesLabel.title="Marcado: oculta archivos descargables (PDF, imágenes, etc.). Desmarcado: los incluye.";
+ wpLabel.title="Marcado: oculta las URL bajo wp-content. Desmarcado: las incluye.";
+ hideFiles.setAttribute("aria-label",filesLabel.title);hideWP.setAttribute("aria-label",wpLabel.title);
+ levelLabel.title="Oculta del fondo conexiones con menos pares dirigidos de URL que el peso elegido.";
+ nodeBudgetLabel.title="Máximo de nodos desplegados a la vez. No elimina páginas del grafo.";
+ edgeBudgetLabel.title="Máximo de conexiones dibujadas en el fondo, ordenadas por peso. Los recuentos no se recortan.";
+ for(const label of [levelLabel,nodeBudgetLabel,edgeBudgetLabel])label.querySelector("select").title=label.title;
+ hideFiles.addEventListener("change",()=>{$("hide-downloads").checked=hideFiles.checked;$("hide-downloads").dispatchEvent(new Event("change"));});
+ hideWP.addEventListener("change",()=>{$("hide-wp-content").checked=hideWP.checked;$("hide-wp-content").dispatchEvent(new Event("change"));});
+ const project=()=>hgProject(source,tree,expanded,new Set(),excludes,allowedIds,nodeLimit);
+ function baseExpanded(){
+  const out=new Set([tree.root.key]);
+  if(tree.root.children.length===1&&!tree.root.children[0].page)out.add(tree.root.children[0].key);
+  return out;
+ }
+ function change(mutator){
+  const previous=[new Set(expanded),new Set(excludes)];
+  mutator();
+  const next=project();
+  if(next.overflow){
+   [expanded,excludes]=previous;
+   notice.textContent="Este despliegue supera "+fmt(nodeLimit)+" nodos visibles. Aumenta el máximo, contrae otra rama o acota el filtro.";
+   return;
+  }
+  projection=next;render();
+ }
+  function restore(n){
+  if(!n)return;
+  change(()=>{const stack=[n];while(stack.length){const x=stack.pop();excludes.delete(x.key);stack.push(...x.children);}for(let p=n.parent;p;p=p.parent)excludes.delete(p.key);});
+ }
+ function hideTarget(){const keys=searchKey?new Set([searchKey]):selection;hideSelection(keys);searchKey=null;search.value="";closeSuggestions();}
+ const settings=text("details",null,"hg-popover hg-icon-menu"),settingsSummary=text("summary"),settingsBody=text("div",null,"hg-menu hg-settings");
+ menuLabel(settingsSummary,"settings","Ajustes de visualización");
+ settingsBody.append(text("strong","Densidad del mapa"),levelLabel,nodeBudgetLabel,edgeBudgetLabel,text("small","Los límites solo afectan a lo que se dibuja; las métricas siguen siendo exactas.","muted"));settings.append(settingsSummary,settingsBody);
+ const help=text("details",null,"hg-popover hg-icon-menu"),helpSummary=text("summary"),helpBody=text("div",null,"hg-menu hg-help");
+ menuLabel(helpSummary,"help","Gestos del mapa");
+ for(const line of ["Clic: fijar foco","Clic derecho: quitar foco","Ctrl + clic / rueda (clic central): desplegar","Ctrl + clic derecho: contraer grupo","Arrastrar: mover nodo o grupo","Mayús + arrastrar fondo: selección rectangular; Mayús + clic: alternar selección","Supr / Delete: ocultar selección","Intro: enfocar; Ctrl + Intro: desplegar; Ctrl + Retroceso: contraer","Ctrl + rueda: zoom; arrastrar fondo: desplazar"])
+  helpBody.append(text("p",line));
+ help.append(helpSummary,helpBody);
+ const zoomSlider=text("input"),zoomValue=text("output","100%");zoomSlider.type="range";zoomSlider.min="0";zoomSlider.max="100";zoomSlider.step="1";zoomSlider.value="0";zoomSlider.setAttribute("aria-label","Zoom del mapa jerárquico");zoomSlider.setAttribute("aria-orientation","vertical");
+ const zoomControl=text("div",null,"hg-zoom-overlay");
+ const fit=iconButton("fit","Ajustar mapa",()=>{if(layout)drawing.setAttribute("viewBox",layout.bounds.join(" "));setZoom(1);});
+ const zoomIn=button("+",()=>setZoom(zoom*1.25)),zoomOut=button("−",()=>setZoom(zoom/1.25));
+ zoomIn.title="Acercar";zoomIn.setAttribute("aria-label","Acercar");zoomOut.title="Alejar";zoomOut.setAttribute("aria-label","Alejar");
+ zoomControl.append(fit,zoomIn,zoomSlider,zoomOut,zoomValue);frame.append(zoomControl);
+ zoomSlider.addEventListener("input",()=>setZoom(32**(Number(zoomSlider.value)/100)));
+ const toolbarGroup=(...children)=>{const g=text("div",null,"hg-toolgroup");g.append(...children);return g;};
+ const selectTool=iconButton("select","Selección rectangular (Mayús + arrastrar fondo)",()=>{
+  boxMode=!boxMode;selectTool.setAttribute("aria-pressed",String(boxMode));drawing.classList.toggle("hg-box-mode",boxMode);
+ });selectTool.setAttribute("aria-pressed","false");
+ controls.append(searchWrap,toolbarGroup(selectTool,iconButton("hide","Ocultar zona",hideTarget),hiddenMenu),
+  toolbarGroup(iconButton("world","Toda la web",()=>{if(tree)change(()=>{excludes.clear();expanded=baseExpanded();});}),
+   iconButton("level","Desplegar nivel",()=>{if(projection){
+    const keys=new Set();
+    for(const key of selection.size?selection:projection.frontier.map(g=>g.key)){
+     if(haloViews.has(key)){for(const g of projection.frontier){for(let p=g.node.parent;p;p=p.parent)if(p.key===key){keys.add(g.key);break;}}}
+     else keys.add(key);
+    }
+    expandSelection(keys);
+   }}),
+   iconButton("expand","Desplegar todo",()=>{if(tree)expandSelection(new Set([tree.root.key]),true);}),
+   iconButton("collapse","Contraer todo",()=>{if(tree)change(()=>{expanded=baseExpanded();});})),
+  toolbarGroup(iconButton("focus","Quitar foco",()=>{if(projection)showDetail(null);}),
+   iconButton("reset","Restablecer posiciones",()=>{positions.clear();if(projection)render();})),
+  toolbarGroup(filesLabel,wpLabel),settings,help);
+ panel.append(body);
+ document.addEventListener("pointerdown",event=>{
+  if(!searchWrap.contains(event.target))closeSuggestions();
+  for(const menu of [hiddenMenu,settings,help])if(!menu.contains(event.target))menu.open=false;
+ });
+ nodeBudget.addEventListener("change",()=>{
+  if(!projection)return;const previous=nodeLimit;nodeLimit=Number(nodeBudget.value);
+  const next=project();if(next.overflow){nodeLimit=previous;nodeBudget.value=String(previous);notice.textContent="Contrae ramas antes de reducir el máximo.";return;}
+  projection=next;render();
+ });
+ edgeBudget.addEventListener("change",()=>{edgeLimit=Number(edgeBudget.value);if(projection)render();});
+ function setZoom(value,anchor=null){
+  const old=zoom,x=anchor?.x??viewport.clientWidth/2,y=anchor?.y??viewport.clientHeight/2;
+  const left=viewport.scrollLeft,top=viewport.scrollTop;
+  zoom=Math.max(1,Math.min(32,value));drawing.style.width=(zoom*100)+"%";drawing.style.height=(zoom*100)+"%";
+  zoomSlider.value=String(Math.round(100*Math.log(zoom)/Math.log(32)));zoomValue.textContent=Math.round(zoom*100)+"%";
+  zoomSlider.setAttribute("aria-valuetext",zoomValue.textContent);
+  drawing.classList.toggle("hg-compact-labels",dense&&zoom<4);
+  viewport.scrollLeft=zoom===1?0:(left+x)*zoom/old-x;
+  viewport.scrollTop=zoom===1?0:(top+y)*zoom/old-y;
+ }
+ viewport.addEventListener("wheel",event=>{
+  if(!event.ctrlKey)return;event.preventDefault();
+  const rect=viewport.getBoundingClientRect();
+  setZoom(zoom*Math.exp(-event.deltaY*.002),{x:event.clientX-rect.left,y:event.clientY-rect.top});
+ },{passive:false});
+ // Drag a node or an entire expanded island. Coordinates are kept in SVG
+ // units, so movement is independent of zoom; saved offsets survive redraws.
+ let drag=null,suppressDragClick=false;
+ const point=event=>{const matrix=drawing.getScreenCTM();return matrix?new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse()):null;};
+ const targetKey=event=>event.target.closest("[data-hg-key]")?.getAttribute("data-hg-key");
+ function moveVisual(d,dx,dy){
+  for(const [,p,x,y,el] of d.items){
+   p.x=x+dx;p.y=y+dy;el.setAttribute("transform","translate("+p.x+" "+p.y+")");
+  }
+  for(const e of d.edges){
+   const path=edgeGeometry(e)||"";
+   edgeViews.get(e)?.setAttribute("d",path);focusViews.get(e)?.setAttribute("d",path);redirectViews.get(e)?.setAttribute("d",path);redirectFocusViews.get(e)?.setAttribute("d",path);
+  }
+  if(dense)scheduleBatches();
+ }
+ drawing.addEventListener("pointerdown",event=>{
+  suppressDragClick=false;
+  if(event.button===1){event.preventDefault();return;}
+  if(event.button!==0||event.ctrlKey||event.metaKey||!projection||renderBusy)return;
+  const key=targetKey(event),p=point(event);
+  if(!p)return;
+  const box=!key&&(event.shiftKey||boxMode);
+  const roots=key?selectedRoots(selectionFor(key)):[];
+  const items=[];
+  if(key){
+   const stack=roots.map(k=>tree.index.get(k));
+   while(stack.length){
+    const n=stack.pop();if(!n)continue;
+    const pos=layout.points.get(n.key),halo=haloViews.get(n.key);
+    if(pos){items.push([n.key,pos,pos.x,pos.y,nodeViews.get(n.key)]);continue;}
+    if(halo){const h=halo.position;items.push([n.key,h,h.x,h.y,halo.element]);}
+    for(const child of n.children)stack.push(child);
+   }
+  }
+  // Only painted edges need geometry updates; a dense hidden adjacency
+  // list must not be scanned again on every pointermove.
+  const movedKeys=new Set(items.map(item=>item[0])),edges=new Set();
+  for(const map of [edgeViews,focusViews,redirectViews,redirectFocusViews])for(const e of map.keys())
+   if(movedKeys.has(e.source)||movedKeys.has(e.target))edges.add(e);
+  drag={id:event.pointerId,key,roots,box,additive:event.shiftKey,items,edges,start:p,x:event.clientX,y:event.clientY,left:viewport.scrollLeft,top:viewport.scrollTop,moved:false,dx:0,dy:0};
+ });
+ drawing.addEventListener("pointermove",event=>{
+  if(!drag||drag.id!==event.pointerId)return;
+  if(!drag.moved&&Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<4)return;
+  if(!drag.moved){drag.moved=true;try{drawing.setPointerCapture(event.pointerId);}catch{}}
+  if(drag.box){
+   const p=point(event);if(!p)return;
+   drag.dx=p.x-drag.start.x;drag.dy=p.y-drag.start.y;
+   if(!marquee){marquee=svg("rect",{class:"hg-marquee"});drawing.append(marquee);}
+   for(const [k,v] of Object.entries({x:Math.min(p.x,drag.start.x),y:Math.min(p.y,drag.start.y),width:Math.abs(drag.dx),height:Math.abs(drag.dy)}))marquee.setAttribute(k,v);
+   return;
+  }
+  if(!drag.key){viewport.scrollLeft=drag.left+drag.x-event.clientX;viewport.scrollTop=drag.top+drag.y-event.clientY;return;}
+  const p=point(event);if(!p)return;drag.dx=p.x-drag.start.x;drag.dy=p.y-drag.start.y;moveVisual(drag,drag.dx,drag.dy);
+ });
+ function finishDrag(event,cancelled=false){
+  if(!drag||drag.id!==event.pointerId)return;
+  const d=drag;drag=null;
+  if(!d.moved)return;
+  suppressDragClick=true;
+  if(d.box){
+   marquee?.remove();marquee=null;
+   if(cancelled)return;
+   const x1=Math.min(d.start.x,d.start.x+d.dx),x2=Math.max(d.start.x,d.start.x+d.dx),y1=Math.min(d.start.y,d.start.y+d.dy),y2=Math.max(d.start.y,d.start.y+d.dy);
+   const keys=d.additive?new Set(selection):new Set();
+   for(const [key,p] of layout.points)if(p.x>=x1&&p.x<=x2&&p.y>=y1&&p.y<=y2)keys.add(key);
+   for(const h of layout.halos)if(h.x-h.r>=x1&&h.x+h.r<=x2&&h.y-h.r>=y1&&h.y+h.r<=y2)keys.add(h.node.key);
+   updateSelection(keys);return;
+  }
+  if(d.key){
+   if(!cancelled)for(const key of d.roots){
+    const old=positions.get(key)||{x:0,y:0};
+    positions.set(key,{x:old.x+d.dx,y:old.y+d.dy});
+   }
+   render(true);
+   (nodeViews.get(active)||haloViews.get(active)?.element)?.focus({preventScroll:true});
+  }
+ }
+ drawing.addEventListener("pointerup",event=>finishDrag(event));
+ drawing.addEventListener("pointercancel",event=>finishDrag(event,true));
+ drawing.addEventListener("lostpointercapture",event=>finishDrag(event,true));
+ drawing.addEventListener("click",event=>{
+  if(suppressDragClick){suppressDragClick=false;event.preventDefault();return;}
+  const key=targetKey(event);if(!key||!projection||renderBusy)return;
+  const n=tree.index.get(key);
+  if(event.ctrlKey||event.metaKey){expandSelection(selectionFor(key));return;}
+  if(event.shiftKey){const keys=new Set(selection);if(keys.has(key))keys.delete(key);else keys.add(key);updateSelection(keys);return;}
+  selectNode(n);
+ });
+ drawing.addEventListener("auxclick",event=>{
+  if(event.button!==1)return;event.preventDefault();
+  const key=targetKey(event),n=tree?.index.get(key);
+  if(n)expandSelection(selectionFor(key));
+ });
+ drawing.addEventListener("contextmenu",event=>{
+  event.preventDefault();if(!projection||renderBusy)return;
+  const n=tree.index.get(targetKey(event));
+  if(event.ctrlKey||event.metaKey){
+   if(!n)return;
+   collapseSelection(selectionFor(n.key));
+  }else showDetail(null);
+ });
+ function selectNode(n){
+  if(!n)return;
+  searchKey=null;search.value="";closeSuggestions();
+  showDetail(n.key);detail.open=true;
+  (nodeViews.get(n.key)||haloViews.get(n.key)?.element)?.focus({preventScroll:true});
+ }
+ document.addEventListener("keydown",event=>{
+  if(event.key!=="Delete"||!isHierarchical()||panel.hidden||!selection.size||renderBusy)return;
+  if(event.target.closest("input,textarea,select,[contenteditable=true]"))return;
+  if(event.target!==document.body&&!panel.contains(event.target)&&!controls.contains(event.target)&&!side.contains(event.target))return;
+  event.preventDefault();hideSelection(selection);
+ });
+ function closeSuggestions(){suggestions.hidden=true;search.setAttribute("aria-expanded","false");search.removeAttribute("aria-activedescendant");}
+ function selectSuggestion(n){
+  if(!n)return;
+  searchKey=n.key;search.value=n.page?.url||n.path||n.label;closeSuggestions();
+  if(projection.counts.get(n.key)){
+   if(!nodeViews.has(n.key)&&!haloViews.has(n.key))change(()=>{for(let p=n.parent;p;p=p.parent)expanded.add(p.key);});
+   if(nodeViews.has(n.key)||haloViews.has(n.key))showDetail(n.key);
+  }
+ }
+ function searchZones(){
+  const q=search.value.trim().toLocaleLowerCase();suggestions.replaceChildren();suggestionIndex=-1;
+  if(!tree){closeSuggestions();return;}
+  const list=[];
+  for(const n of tree.index.values()){
+   if(n===tree.root)continue;
+   if(q&&!(n.path+" "+n.label+" "+(n.page?.title||"")+" "+(n.page?.url||"")).toLocaleLowerCase().includes(q))continue;
+   if(!q&&n.parent!==tree.root&&n.parent?.parent!==tree.root)continue;
+   list.push(n);
+  }
+  list.sort((a,b)=>b.pages-a.pages||a.path.localeCompare(b.path));
+  searchMatches=list.slice(0,16);
+  for(const [i,n] of searchMatches.entries()){
+   const opt=button("",()=>selectSuggestion(n));opt.id="hg-suggestion-"+i;opt.setAttribute("role","option");opt.setAttribute("aria-selected","false");opt.dataset.hgSuggestion=n.key;
+   opt.append(text("strong",n.page?.title||n.label),text("small",(n.page?.url||n.path)+" · "+fmt(n.pages)+" URL"));
+   suggestions.append(opt);
+  }
+  if(!searchMatches.length)suggestions.append(text("small","Sin coincidencias","muted"));
+  else if(list.length>16)suggestions.append(text("small","16 de "+fmt(list.length)+" coincidencias. Especifica la búsqueda.","muted"));
+  suggestions.hidden=false;search.setAttribute("aria-expanded","true");
+ }
+ search.addEventListener("input",()=>{searchKey=null;searchZones();});
+ search.addEventListener("focus",()=>{if(!searchKey)searchZones();});
+ search.addEventListener("keydown",event=>{
+  if(event.key==="Escape"){closeSuggestions();return;}
+  if(event.key==="ArrowDown"||event.key==="ArrowUp"){
+   event.preventDefault();if(suggestions.hidden)searchZones();if(!searchMatches.length)return;
+   suggestionIndex=Math.max(0,Math.min(searchMatches.length-1,suggestionIndex+(event.key==="ArrowDown"?1:-1)));
+   for(const [i,opt] of [...suggestions.querySelectorAll("[role=option]")].entries())opt.setAttribute("aria-selected",String(i===suggestionIndex));
+   search.setAttribute("aria-activedescendant","hg-suggestion-"+suggestionIndex);return;
+  }
+  if(event.key==="Enter"&&!suggestions.hidden){event.preventDefault();selectSuggestion(searchMatches[Math.max(0,suggestionIndex)]);}
+ });
+ level.addEventListener("change",()=>{if(projection)render();});
+ function renderChips(){
+  const name=n=>n.page?.url||n.path||n.label;
+  menuLabel(hiddenSummary,"hidden","Ocultas: "+excludes.size);
+  hiddenList.replaceChildren(text("strong","Zonas y páginas ocultas ("+excludes.size+")"));
+  if(!excludes.size)hiddenList.append(text("small","No hay zonas ocultas."));
+  for(const key of excludes){const n=tree.index.get(key);hiddenList.append(button("Restaurar "+name(n),()=>restore(n)));}
+  if(excludes.size)hiddenList.append(button("Restaurar todas",()=>change(()=>excludes.clear())));
+ }
+ function showDetail(key){
+  const next=key instanceof Set?new Set(key):new Set(key?[key]:[]);
+  for(const k of selection){nodeViews.get(k)?.classList.remove("hg-selected");haloViews.get(k)?.element.classList.remove("hg-selected");}
+  selection=new Set(selectedRoots(visibleKeys(next)));active=selection.size===1?[...selection][0]:null;moreLimit=30;
+  detailBody.replaceChildren();connectionList.replaceChildren();
+  for(const k of selection){nodeViews.get(k)?.classList.add("hg-selected");haloViews.get(k)?.element.classList.add("hg-selected");}
+  edgeLayer?.classList.toggle("hg-muted-layer",selection.size>0);
+  focusLayer?.replaceChildren();focusViews=new Map();
+  const info=selection.size?hgSelection(tree,projection,incident,selection):null,links=info?.edges||[];
+  for(const el of focusedEdges)el.classList.remove("hg-focused-source");
+  focusedEdges=[];batchFocus=[];
+  if(selection.size&&drawEdge){
+   if(dense){batchFocus=links.length>edgeLimit?links.slice().sort((a,b)=>b.count-a.count||a.order-b.order).slice(0,edgeLimit):links;scheduleBatches();}
+   else for(const edge of links){
+    const original=edgeViews.get(edge);
+    if(original){original.classList.add("hg-focused-source");focusedEdges.push(original);}
+    const el=drawEdge(edge,true);
+    if(el){focusLayer.append(el);focusViews.set(edge,el);}
+   }
+  }else if(dense)scheduleBatches();
+  redirectFocusLayer?.replaceChildren();redirectFocusViews=new Map();
+  redirectLayer?.classList.toggle("hg-muted-layer",selection.size>0);
+  const redirectLinks=info?projection.redirects.filter(e=>info.members.has(e.source)!==info.members.has(e.target)):[];
+  for(const e of redirectLinks.slice(0,edgeLimit)){const el=drawEdge(e,true);if(el){redirectFocusLayer.append(el);redirectFocusViews.set(e,el);}}
+  updateInspector();
+  const n=tree.index.get(active);
+  // A marquee reduced to one page must update the native page inspector.
+  if(n?.page&&selected!==n.page.id){selected=n.page.id;previousInspector();for(const b of $("pages").querySelectorAll("button[data-id]"))b.setAttribute("aria-current",String(b.dataset.id===selected));}
+  if(!selection.size){detailBody.append(text("p","Selecciona páginas o carpetas del mapa para ver sus enlaces.","muted"));return;}
+  const pages=[...info.members].reduce((sum,k)=>sum+projection.groups.get(k).pages,0);
+  if(n&&!n.page)detailBody.append(text("strong",n.path),text("p",fmt(pages)+" de "+fmt(n.pages)+" URL de la carpeta"));
+  else if(!n)detailBody.append(text("p",fmt(selection.size)+" nodos o carpetas · "+fmt(pages)+" URL"));
+  if(info)detailBody.append(metricGrid([["Entrantes",fmt(info.incoming)],["Salientes",fmt(info.outgoing)],["Internos",fmt(info.internal)],["Redirecciones visibles",fmt(redirectLinks.reduce((s,e)=>s+e.count,0))]]));
+  if(n?.page){const g=redirectConnectivity(source).byURL.get(n.page.url);if(g)detailBody.append(metricGrid([["Entrantes + redir.",fmt(g.incoming)],["Salientes + redir.",fmt(g.outgoing)],["URL en cadena",fmt(g.urls)]]),text("p",g.isolated?"Aislada en el snapshot (incluidas redirecciones).":g.complete?"Componente de redirecciones observado.":"Cadena no verificable por completo.","muted"));}
+  if(redirectLinks.length){
+   const red=text("div",null,"hg-connections");red.append(text("h4","Redirecciones entre nodos"));
+   for(const e of redirectLinks.slice(0,30)){const k=info.members.has(e.source)?e.target:e.source;red.append(button((info.members.has(e.source)?"→ ":"← ")+tree.index.get(k).path+" · "+fmt(e.count),()=>selectNode(tree.index.get(k))));}
+   if(redirectLinks.length>30)red.append(text("small","Primeras 30 conexiones. Total: "+fmt(redirectLinks.length),"muted"));
+   detailBody.append(red);
+  }
+  if(dense&&links.length>edgeLimit)detailBody.append(text("p",fmt(edgeLimit)+" de "+fmt(links.length)+" conexiones enfocadas dibujadas. El detalle conserva todas.","muted"));
+  const actions=text("div",null,"hg-actions");
+  if(n?.page)actions.append(externalPageLink(n.page.url,"Abrir URL"));
+  if([...selection].some(k=>!tree.index.get(k).page&&!expanded.has(k)))actions.append(button("Desplegar",()=>expandSelection(selection)));
+  if([...selection].some(k=>haloViews.has(k)||haloViews.has(tree.index.get(k)?.parent?.key)))actions.append(button("Contraer grupo",()=>collapseSelection(selection)));
+  actions.append(button("Ocultar selección",()=>hideSelection(selection)));detailBody.append(actions);
+  const rows=info?.rows||[];
+  function appendRows(){
+   connectionList.replaceChildren(text("h4","Conexiones entre nodos ("+fmt(rows.length)+")"));
+   for(const e of rows.slice(0,moreLimit)){
+    const target=tree.index.get(e.other);
+    const row=button((e.outgoing?"→ ":"← ")+(target.page?.url||target.path)+" · "+fmt(e.count),()=>selectNode(target));
+    row.title=fmt(e.count)+" pares de URL dirigidos · "+fmt(e.occurrences)+" apariciones";
+    connectionList.append(row);
+   }
+   if(rows.length>moreLimit)connectionList.append(button("Mostrar más",()=>{moreLimit+=30;appendRows();}));
+  }
+  appendRows();
+ }
+ // In dense mode use at most twelve SVG paths for the background instead
+ // of one DOM element per edge. Each subpath still represents a real edge.
+ function paintBatches(){
+  batchFrame=0;if(!dense||!edgeLayer||!edgeGeometry)return;
+  const buckets=Array.from({length:12},()=>[]);
+  for(const e of batchEdges){
+   const d=edgeGeometry(e);if(!d)continue;
+   const w=Math.min(1,Math.log1p(e.count)/Math.log1p(batchMaximum));buckets[Math.min(11,Math.floor(w*12))].push(d);
+  }
+  const fragment=document.createDocumentFragment();
+  for(const [i,paths] of buckets.entries())if(paths.length){const w=(i+.5)/12;
+   fragment.append(svg("path",{d:paths.join(" "),class:"hg-edge","stroke-width":.65+3*w,"stroke-opacity":.12+.6*w}));
+  }
+  edgeLayer.replaceChildren(fragment);
+  const focused=batchFocus.map(edgeGeometry).filter(Boolean);
+  focusLayer.replaceChildren(...(focused.length?[svg("path",{d:focused.join(" "),class:"hg-edge hg-active","stroke-width":2.8,"marker-end":"url(#hg-arrow)"})]:[]));
+ }
+ function scheduleBatches(){if(!batchFrame)batchFrame=requestAnimationFrame(paintBatches);}
+ function bindNode(el,n){
+  el.setAttribute("data-hg-key",n.key);el.setAttribute("tabindex","0");el.setAttribute("role","button");
+  el.setAttribute("aria-label",(n.page?.url||n.path)+" · "+n.pages+" URL");
+  if(!n.page)el.setAttribute("aria-expanded",String(expanded.has(n.key)));
+ 
+ }
+ drawing.addEventListener("keydown",event=>{
+  const n=tree?.index.get(targetKey(event));if(!n)return;
+  if(event.key==="Enter"||event.key===" "){
+   event.preventDefault();
+   if(event.ctrlKey||event.metaKey)expandSelection(selectionFor(n.key));
+   else if(event.shiftKey){const keys=new Set(selection);if(keys.has(n.key))keys.delete(n.key);else keys.add(n.key);updateSelection(keys);}
+   else selectNode(n);
+  }else if(event.key==="Backspace"&&(event.ctrlKey||event.metaKey)){event.preventDefault();collapseSelection(selectionFor(n.key));}
+ });
+ function render(keepView=false){
+  const hadMapFocus=drawing.contains(document.activeElement);
+  renderChips();layout=hgLayout(tree,projection,expanded,positions);
+  if(!keepView)drawing.setAttribute("viewBox",layout.bounds.join(" "));
+  drawing.replaceChildren();nodeViews=new Map();haloViews=new Map();edgeViews=new Map();incident=new Map();focusedEdges=[];focusViews=new Map();batchFocus=[];
+  if(batchFrame){cancelAnimationFrame(batchFrame);batchFrame=0;}
+  dense=projection.frontier.length>1000||Math.min(projection.edges.length,edgeLimit)>2000;
+  for(const edge of projection.edges){
+   for(const key of [edge.source,edge.target]){if(!incident.has(key))incident.set(key,[]);incident.get(key).push(edge);}
+  }
+  const defs=svg("defs"),marker=svg("marker",{id:"hg-arrow",viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:5,markerHeight:5,orient:"auto-start-reverse"});
+  marker.append(svg("path",{d:"M0 0L10 5L0 10Z",fill:"currentColor",opacity:.5}));defs.append(marker);drawing.append(defs);
+  const yellow=svg("marker",{id:"hg-redirect-arrow",viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:5,markerHeight:5,orient:"auto"});
+  yellow.append(svg("path",{d:"M0 0L10 5L0 10Z",fill:"#d9ad36"}));defs.append(yellow);
+  const halos=svg("g"),nodes=svg("g");edgeLayer=svg("g");focusLayer=svg("g");redirectLayer=svg("g");redirectFocusLayer=svg("g");redirectViews=new Map();redirectFocusViews=new Map();drawing.append(halos,edgeLayer,redirectLayer,focusLayer,redirectFocusLayer,nodes);
+  const eligible=projection.edges.filter(e=>e.count>=Number(level.value));
+  const shown=eligible.slice(0,edgeLimit),maximum=Math.max(1,shown[0]?.count||1);
+  const reciprocal=new Set((dense?shown:projection.edges).map(e=>JSON.stringify([e.source,e.target])));
+  // Use one stable color per top-level URL branch; nested islands retain it.
+  function color(n){
+   let p=n;
+   const singleHost=tree.root.children.length===1&&!tree.root.children[0].page;
+   while(p.parent&&p.parent!==tree.root&&!(singleHost&&p.parent===tree.root.children[0]))p=p.parent;
+   return GROUP_COLORS[Math.floor(hash(p.key)*GROUP_COLORS.length)%GROUP_COLORS.length];
+  }
+  for(const h of layout.halos){
+   const el=svg("g",{class:"hg-halo",transform:"translate("+h.x+" "+h.y+")"});
+   const ring=svg("circle",{cx:0,cy:0,r:h.r});el.style.setProperty("--hg-branch-color",color(h.node));
+   el.append(ring,svg("rect",{x:-78,y:-h.r-10,width:156,height:26,rx:13,class:"hg-halo-label-bg"}));
+   const label=svg("text",{x:0,y:-h.r+8,"text-anchor":"middle",class:"hg-halo-label"});label.textContent=h.node.label.slice(0,15)+" · "+fmt(projection.counts.get(h.node.key));el.append(label);
+   // The label and outline are drag handles; the interior leaves children
+   // and the canvas accessible.
+   const hit=svg("rect",{x:-80,y:-h.r-12,width:160,height:30,rx:14,class:"hg-halo-hit"});
+   const border=svg("circle",{r:h.r,class:"hg-halo-border-hit"});
+   el.append(border,hit);bindNode(el,h.node);halos.append(el);haloViews.set(h.node.key,{position:h,element:el});
+  }
+  edgeGeometry=e=>{
+   const a=layout.points.get(e.source),b=layout.points.get(e.target),dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
+   if(!d)return null;
+   const ux=dx/d,uy=dy/d,bend=e.redirect?Math.min(45,d*.2):reciprocal.has(JSON.stringify([e.target,e.source]))?Math.min(34,d*.15):0;
+   const x1=a.x+ux*(a.r+3),y1=a.y+uy*(a.r+3),x2=b.x-ux*(b.r+6),y2=b.y-uy*(b.r+6);
+   const cx=(x1+x2)/2-uy*bend,cy=(y1+y2)/2+ux*bend;
+   return "M"+x1+" "+y1+" Q"+cx+" "+cy+" "+x2+" "+y2;
+  };
+  drawEdge=(e,focus=false)=>{
+   const d=edgeGeometry(e);if(!d)return null;
+   const w=Math.min(1,Math.log1p(e.count)/Math.log1p(maximum));
+   const el=svg("path",{d,class:e.redirect?"hg-edge hg-redirect"+(focus?" hg-redirect-active":""):focus?"hg-edge hg-active":"hg-edge","stroke-width":e.redirect?1.8: .65+3*w,"stroke-opacity":e.redirect?.85:.12+.6*w});
+   if(e.redirect)el.setAttribute("marker-end","url(#hg-redirect-arrow)");else if(focus)el.setAttribute("marker-end","url(#hg-arrow)");
+   const title=svg("title");title.textContent=tree.index.get(e.source).path+" → "+tree.index.get(e.target).path+" · "+e.count+(e.redirect?" redirecciones":" enlaces");el.append(title);return el;
+  };
+  batchEdges=shown;batchMaximum=maximum;
+  if(!dense)for(const e of shown){const el=drawEdge(e);if(el){edgeLayer.append(el);edgeViews.set(e,el);}}
+  for(const e of projection.redirects.slice(0,edgeLimit)){const el=drawEdge(e);if(el){redirectLayer.append(el);redirectViews.set(e,el);}}
+  const structural=redirectConnectivity(source);
+  for(const g of projection.frontier){
+   const n=g.node,p=layout.points.get(n.key),isolated=!!n.page&&structural.byURL.get(n.page.url)?.isolated;
+   const el=svg("g",{class:"hg-node"+(n.page?" hg-page":" hg-branch")+(isolated?" hg-isolated":""),transform:"translate("+p.x+" "+p.y+")","data-hg-key":n.key});
+   const top=isolated?svg("rect",{x:-p.r,y:-p.r,width:2*p.r,height:2*p.r,rx:2,class:"hg-isolated-shape"}):svg("circle",{r:p.r}),count=svg("text",{y:5,"text-anchor":"middle",class:"hg-count"});
+   el.style.setProperty("--hg-branch-color",color(n));
+   count.textContent=n.page?"1":fmt(g.pages);el.append(top);if(!dense||!n.page)el.append(count);
+   const tag=svg("text",{y:p.r+17,"text-anchor":"middle",class:"hg-label"});
+   const label=n.page?(n.page.url===source.site?"Inicio":n.label):n.label;
+   tag.textContent=(n.page?"": "+ ")+label.slice(0,23)+(label.length>23?"…":"");el.append(tag);
+   const title=svg("title");title.textContent=n.path+" · "+g.pages+" URL · "+g.internal+" enlaces dentro";el.append(title);
+   bindNode(el,n);
+   nodes.append(el);nodeViews.set(n.key,el);
+  }
+  notice.textContent=fmt(projection.pages)+"/"+fmt(source.nodes.length)+" URL representadas · "+fmt(projection.frontier.length)+" nodos agregados · "+fmt(projection.total)+" enlaces de URL ("+fmt(projection.internal)+" dentro de los nodos) · "+fmt(shown.length)+"/"+fmt(projection.edges.length)+" conexiones entre nodos dibujadas"+(shown.length<projection.edges.length?" · Las restantes siguen en el detalle.":"")+" · "+fmt(Math.min(projection.redirects.length,edgeLimit))+"/"+fmt(projection.redirects.length)+" conexiones de redirección (amarillo) · Cuadrado: URL aislada con su cadena.";
+  setZoom(zoom);
+  // Preserve a selected branch through expansion and select its nearest
+  // visible ancestor when it is contracted. Explicit exclusion removes focus.
+  const resolved=new Set();
+  for(const key of selection){
+   let current=tree.index.get(key);
+   if(current&&!projection.counts.get(current.key))current=null;
+   while(current&&!nodeViews.has(current.key)&&!haloViews.has(current.key))current=current.parent;
+   if(current)resolved.add(current.key);
+  }
+  showDetail(resolved);
+  if(dense)scheduleBatches();
+  if(hadMapFocus&&active)(nodeViews.get(active)||haloViews.get(active)?.element)?.focus({preventScroll:true});
+ }
+ function refresh(items){
+  if(!graph)return;
+  const ids=new Set(items.map(n=>n.id)),changed=source!==graph;
+  hideFiles.checked=hideDownloads;hideWP.checked=hideWpContent;
+  if(changed){
+   source=graph;tree=hgTree(graph);excludes=new Set();expanded=baseExpanded();active=null;selection.clear();zoom=1;positions.clear();searchKey=null;search.value="";closeSuggestions();
+  }
+  if(!changed&&projection&&!projection.overflow&&allowedIds?.size===ids.size&&[...ids].every(id=>allowedIds.has(id)))return;
+  allowedIds=ids;projection=project();
+  if(projection.overflow){expanded=new Set([tree.root.key]);projection=project();}
+  if(projection.overflow){notice.textContent="Demasiados hosts; reduce el filtro.";drawing.replaceChildren();return;}
+  render();
+ }
+ // Preserve the portable viewer's detailed page-level graph as an explicit
+ // alternate, while making the hierarchical map the default in both viewers.
+ let classic=false;
+ const standalone=typeof serverCurrent==="undefined";
+ const classicToggle=button("Mapa clásico",()=>{
+  classic=!classic;classicToggle.textContent=classic?"Mapa jerárquico":"Mapa clásico";
+  classicToggle.setAttribute("aria-pressed",String(classic));setViewerMode("map");
+ });
+ classicToggle.id="hg-classic-toggle";classicToggle.classList.add("hg-classic-toggle");
+ classicToggle.title="Alternar el mapa jerárquico y el mapa clásico de páginas";
+ classicToggle.setAttribute("aria-pressed","false");
+ classicToggle.hidden=true;
+ if(standalone)document.querySelector(".graph-top").append(classicToggle);
+ function isHierarchical(){return analystView==="explore"&&viewerMode==="map"&&!classic;}
+ function syncVisibility(){
+  const enabled=isHierarchical()&&!$("workspace").hidden;
+  panel.hidden=!enabled;controls.hidden=!enabled;
+  classicToggle.hidden=!standalone||analystView!=="explore"||viewerMode!=="map"||$("workspace").hidden;
+  $("graph-count-help").hidden=enabled;updateInspector();
+  if(enabled){
+   $("graph-wrap").hidden=true;document.querySelector(".graph-tools").hidden=true;
+   document.querySelector(".graph-bottom").hidden=true;$("analysis-hierarchy").hidden=true;
+  }
+ }
+ const previousMap=renderMap,previousMode=setViewerMode,previousAnalysis=showAnalysis,previousChoose=choose,previousInspector=renderInspector;
+ renderInspector=function(){previousInspector();updateInspector();};
+ renderMap=function(items=filtered()){
+  if(isHierarchical()){syncVisibility();refresh(items);return;}
+  panel.hidden=true;controls.hidden=true;updateInspector();return previousMap(items);
+ };
+ setViewerMode=function(mode){previousMode(mode);syncVisibility();};
+ showAnalysis=function(name){previousAnalysis(name);syncVisibility();};
+ choose=function(id,reveal){
+  const result=previousChoose(id,reveal);
+  if(isHierarchical()&&projection&&!projection.overflow&&byId.has(id)){
+   const current=projection.assignment?.get(id);
+   if(reveal&&!current)notice.textContent="La página seleccionada está fuera del alcance del mapa. Restaura las zonas o filtros para localizarla.";
+   if(current){showDetail(current.key);}
+   if(reveal&&current&&!current.node.page){
+    const leaf=[...tree.index.values()].find(n=>n.page?.id===id);
+    if(leaf){change(()=>{for(let p=leaf.parent;p;p=p.parent)expanded.add(p.key);});
+     const resolved=projection.assignment?.get(id);if(resolved)showDetail(resolved.key);}
+   }
+  }
+  return result;
+ };
+ $("viewer-map").textContent="Mapa de enlaces";
+ syncVisibility();
+})();
 </script>
 </body></html>
