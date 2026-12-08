@@ -7,6 +7,8 @@ de host y ruta del snapshot completo. No se modifica el JSON ni la API.
   URL representa. Las variantes de la portada se agrupan bajo Inicio; cada
   URL exacta sigue siendo accesible. No se crean bloques «Más zonas».
 - Pulsa una rama para desplegarla y su contorno o chip para contraerla.
+  Desplegar nivel abre un nivel de las ramas visibles; Desplegar todo permite
+  llegar a todas las URL exactas, sujeto al presupuesto de nodos.
   Los enlaces se agregan entre los nodos visibles, incluso entre niveles
   diferentes. Los enlaces internos se cuentan en el detalle.
 - Busca rutas o títulos y usa Mostrar solo, Añadir zona u Ocultar zona.
@@ -21,10 +23,11 @@ de host y ruta del snapshot completo. No se modifica el JSON ni la API.
   defecto). No hay muestreo ni bloques alfabéticos: si una expansión excede
   el presupuesto, aumenta el máximo, contrae otras ramas o acota el alcance.
 - Las conexiones se ordenan por su número de pares dirigidos de URL. Se
-  dibujan hasta 2.500 por defecto, configurables hasta 30.000; el umbral mínimo
-  ayuda a despejar el mapa. Las flechas se muestran al enfocar un nodo para
-  no saturar el dibujo. Las conexiones omitidas del lienzo permanecen en
-  el detalle con sus recuentos exactos.
+  dibujan hasta 10.000 por defecto, configurables hasta 30.000; el umbral mínimo
+  ayuda a despejar el mapa. Al enfocar un nodo se dibujan todas sus conexiones
+  incidentes, incluidas las omitidas por el presupuesto de fondo o el umbral.
+  Las flechas se muestran en este foco para no saturar el dibujo. Las
+  conexiones omitidas del fondo permanecen en el detalle con sus recuentos exactos.
 - El inspector original se mantiene. Seleccionar una página desde el listado
   despliega su ruta cuando pertenece al alcance del mapa. El mapa de páginas
   anterior permanece únicamente en Rutas para la selección de extremos y

@@ -212,6 +212,10 @@ try{
  await check("document.querySelectorAll('.hg-node').length===5&&document.querySelectorAll('.hg-halo-hit').length===1","expand blog via SVG");
  await evaluate("document.querySelector('.hg-halo-hit').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
  await check("document.querySelectorAll('.hg-node').length===4&&document.querySelectorAll('.hg-halo-hit').length===0","collapse via keyboard");
+ await evaluate("Array.from($('analysis-hierarchical-map').querySelectorAll('button')).find(b=>b.textContent==='Desplegar todo').click()");
+ await check("document.querySelectorAll('.hg-node.hg-page').length===6","expand all exact pages");
+ await evaluate("Array.from($('analysis-hierarchical-map').querySelectorAll('button')).find(b=>b.textContent==='Contraer todo').click()");
+ await check("document.querySelectorAll('.hg-node').length===4","collapse all real sections");
  await evaluate("globalThis.hgSelectZone=(term,label)=>{const p=$('analysis-hierarchical-map'),input=p.querySelector('input[type=search]');input.value=term;input.dispatchEvent(new Event('input'));Array.from(p.querySelectorAll('.analysis-controls button')).find(b=>b.textContent===label).click();};hgSelectZone('blog','Mostrar solo')");
  await check("document.querySelector('.hg-panel .notice').textContent.includes('2/6 URL representadas')","only blog");
  await evaluate("hgSelectZone('services','Añadir zona')");

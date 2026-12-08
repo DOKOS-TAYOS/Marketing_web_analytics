@@ -77,3 +77,6 @@
 .graph .hg-detail summary{cursor:pointer;font-weight:600}
 .graph .hg-panel .analysis-controls{gap:5px;flex-wrap:wrap}
 .graph .hg-panel .analysis-controls select{max-width:220px}
+.hg-muted-layer{opacity:.13}
+.hg-muted-layer .hg-focused-source{visibility:hidden}
+.hg-viewport .hg-edge.hg-active{pointer-events:none}

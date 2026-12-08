@@ -1,6 +1,6 @@
 /* Progressive quotient graph of the complete validated URL snapshot.
  * This is a separate served view: no mutation of the page graph or route mode. */
-const HG_VISIBLE=6000,HG_EDGES=2500;
+const HG_VISIBLE=6000,HG_EDGES=10000;
 function hgTree(snapshot){
  const index=new Map(),root={key:"root",label:"Web",path:"",children:[],parent:null,pages:0,page:null};
  index.set(root.key,root);
@@ -189,7 +189,7 @@ function hgLayout(tree,projection,expanded){
  const body=text("div",null,"hg-body");body.append(viewport,detail);
  const expandedBar=text("div",null,"hg-chips");
  let tree=null,source=null,expanded=new Set(),includes=new Set(),excludes=new Set(),projection=null,layout=null,zoom=1,active=null;
- let edgeViews=[],nodeViews=new Map(),moreLimit=30,allowedIds=null,nodeLimit=HG_VISIBLE,edgeLimit=HG_EDGES;
+ let edgeViews=new Map(),incident=new Map(),focusedEdges=[],edgeLayer=null,focusLayer=null,drawEdge=null,nodeViews=new Map(),moreLimit=30,allowedIds=null,nodeLimit=HG_VISIBLE,edgeLimit=HG_EDGES;
  const nodeBudget=text("select");nodeBudget.setAttribute("aria-label","Máximo de nodos visibles");
  for(const n of [600,1500,6000,20000]){const o=text("option",fmt(n)+" nodos");o.value=String(n);nodeBudget.append(o);}nodeBudget.value=String(HG_VISIBLE);
  const edgeBudget=text("select");edgeBudget.setAttribute("aria-label","Máximo de enlaces dibujados");
@@ -248,6 +248,8 @@ function hgLayout(tree,projection,expanded){
  const scopeButton=(label,action)=>button(label,()=>scope(tree?.index.get(scopeSelect.value),action));
  controls.append(search,scopeSelect,scopeButton("Mostrar solo","only"),scopeButton("Añadir zona","add"),scopeButton("Ocultar zona","hide"),
   button("Toda la web",()=>change(()=>{includes.clear();excludes.clear();expanded=baseExpanded();})),
+  button("Desplegar nivel",()=>{if(projection)change(()=>{for(const g of projection.frontier)if(!g.node.page)expanded.add(g.key);});}),
+  button("Desplegar todo",()=>{if(tree)change(()=>{for(const n of tree.index.values())if(!n.page)expanded.add(n.key);});}),
   button("Contraer todo",()=>change(()=>{expanded=baseExpanded();})),levelLabel,
   nodeBudgetLabel,edgeBudgetLabel,filesLabel,wpLabel,
   button("Quitar foco",()=>{if(projection)showDetail(null);}),
@@ -316,12 +318,23 @@ function hgLayout(tree,projection,expanded){
  }
  function showDetail(key){
   if(active!==key)moreLimit=30;
+  nodeViews.get(active)?.classList.remove("hg-selected");
   active=key;detailBody.replaceChildren();connectionList.replaceChildren();
-  for(const [k,el] of nodeViews)el.classList.toggle("hg-selected",k===key);
-  for(const [edge,el] of edgeViews){
-   const on=key&&(edge.source===key||edge.target===key);
-   el.classList.toggle("hg-active",!!on);el.classList.toggle("hg-dim",!!key&&!on);
-   if(on)el.setAttribute("marker-end","url(#hg-arrow)");else el.removeAttribute("marker-end");
+  nodeViews.get(key)?.classList.add("hg-selected");
+  // Keep the expensive background layer unchanged on hover. Only repaint
+  // incident connections, including those omitted by the background budget.
+  edgeLayer?.classList.toggle("hg-muted-layer",!!key);
+  focusLayer?.replaceChildren();
+  const links=incident.get(key)||[];
+  for(const el of focusedEdges)el.classList.remove("hg-focused-source");
+  focusedEdges=[];
+  if(key&&drawEdge){
+   for(const edge of links){
+    const original=edgeViews.get(edge);
+    if(original){original.classList.add("hg-focused-source");focusedEdges.push(original);}
+    const el=drawEdge(edge,true);
+    if(el)focusLayer.append(el);
+   }
   }
   const group=projection.groups?.get(key),n=tree.index.get(key);
   detailTitle.textContent=n?(n.batch?n.path+" · "+n.label:(n.page?.url||n.path)):"Detalle";
@@ -337,7 +350,6 @@ function hgLayout(tree,projection,expanded){
   else actions.append(button("Desplegar",()=>change(()=>expanded.add(key))));
   actions.append(button("Mostrar solo",()=>scope(n,"only")),button("Añadir zona",()=>scope(n,"add")),button("Ocultar",()=>scope(n,"hide")));detailBody.append(actions);
   if(!group)return;
-  const links=projection.edges.filter(e=>e.source===key||e.target===key);
   connectionList.append(text("h4","Conexiones entre nodos ("+links.length+")"));
   function appendRows(){
    connectionList.replaceChildren(text("h4","Conexiones entre nodos ("+links.length+")"));
@@ -362,13 +374,16 @@ function hgLayout(tree,projection,expanded){
  }
  function render(){
   renderChips();layout=hgLayout(tree,projection,expanded);
-  drawing.setAttribute("viewBox",layout.bounds.join(" "));drawing.replaceChildren();nodeViews=new Map();edgeViews=[];
+  drawing.setAttribute("viewBox",layout.bounds.join(" "));drawing.replaceChildren();nodeViews=new Map();edgeViews=new Map();incident=new Map();focusedEdges=[];
+  for(const edge of projection.edges){
+   for(const key of [edge.source,edge.target]){if(!incident.has(key))incident.set(key,[]);incident.get(key).push(edge);}
+  }
   const defs=svg("defs"),marker=svg("marker",{id:"hg-arrow",viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:5,markerHeight:5,orient:"auto-start-reverse"});
   marker.append(svg("path",{d:"M0 0L10 5L0 10Z",fill:"currentColor",opacity:.5}));defs.append(marker);drawing.append(defs);
-  const halos=svg("g"),edges=svg("g"),nodes=svg("g");drawing.append(halos,edges,nodes);
+  const halos=svg("g"),nodes=svg("g");edgeLayer=svg("g");focusLayer=svg("g");drawing.append(halos,edgeLayer,focusLayer,nodes);
   const eligible=projection.edges.filter(e=>e.count>=Number(level.value));
   const shown=eligible.slice(0,edgeLimit),maximum=Math.max(1,shown[0]?.count||1);
-  const reciprocal=new Set(shown.map(e=>JSON.stringify([e.source,e.target])));
+  const reciprocal=new Set(projection.edges.map(e=>JSON.stringify([e.source,e.target])));
   // Use one stable color per top-level URL branch; nested islands retain it.
   function color(n){
    let p=n;
@@ -386,16 +401,18 @@ function hgLayout(tree,projection,expanded){
    const hit=svg("rect",{x:h.x-80,y:h.y-h.r-12,width:160,height:30,rx:14,class:"hg-halo-hit"});
    bindNode(hit,h.node,()=>collapse(h.node));el.append(hit);halos.append(el);
   }
-  for(const e of shown){
+  drawEdge=(e,focus=false)=>{
    const a=layout.points.get(e.source),b=layout.points.get(e.target),dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
-   if(!d)continue;
+   if(!d)return null;
    const ux=dx/d,uy=dy/d,bend=reciprocal.has(JSON.stringify([e.target,e.source]))?Math.min(34,d*.15):0;
    const x1=a.x+ux*(a.r+3),y1=a.y+uy*(a.r+3),x2=b.x-ux*(b.r+6),y2=b.y-uy*(b.r+6);
    const cx=(x1+x2)/2-uy*bend,cy=(y1+y2)/2+ux*bend;
-   const w=Math.log1p(e.count)/Math.log1p(maximum);
-   const el=svg("path",{d:"M"+x1+" "+y1+" Q"+cx+" "+cy+" "+x2+" "+y2,class:"hg-edge","stroke-width":.65+3*w,"stroke-opacity":.12+.6*w});
-   const title=svg("title");title.textContent=tree.index.get(e.source).path+" → "+tree.index.get(e.target).path+" · "+e.count+" enlaces";el.append(title);edges.append(el);edgeViews.push([e,el]);
-  }
+   const w=Math.min(1,Math.log1p(e.count)/Math.log1p(maximum));
+   const el=svg("path",{d:"M"+x1+" "+y1+" Q"+cx+" "+cy+" "+x2+" "+y2,class:focus?"hg-edge hg-active":"hg-edge","stroke-width":.65+3*w,"stroke-opacity":.12+.6*w});
+   if(focus)el.setAttribute("marker-end","url(#hg-arrow)");
+   const title=svg("title");title.textContent=tree.index.get(e.source).path+" → "+tree.index.get(e.target).path+" · "+e.count+" enlaces";el.append(title);return el;
+  };
+  for(const e of shown){const el=drawEdge(e);if(el){edgeLayer.append(el);edgeViews.set(e,el);}}
   for(const g of projection.frontier){
    const n=g.node,p=layout.points.get(n.key),el=svg("g",{class:"hg-node"+(n.page?" hg-page":" hg-branch"),transform:"translate("+p.x+" "+p.y+")","data-hg-key":n.key});
    const top=svg("circle",{r:p.r}),count=svg("text",{y:5,"text-anchor":"middle",class:"hg-count"});
@@ -445,6 +462,7 @@ function hgLayout(tree,projection,expanded){
   const result=previousChoose(id,reveal);
   if(isHierarchical()&&projection&&byId.has(id)){
    const current=projection.assignment?.get(id);
+   if(reveal&&!current)notice.textContent="La página seleccionada está fuera del alcance del mapa. Restaura las zonas o filtros para localizarla.";
    if(current){showDetail(current.key);}
    if(reveal&&current&&!current.node.page){
     const leaf=[...tree.index.values()].find(n=>n.page?.id===id);
