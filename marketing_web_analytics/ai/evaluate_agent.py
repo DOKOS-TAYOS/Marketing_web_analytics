@@ -37,6 +37,17 @@ EXTENDED_CASES = (
 )
 
 
+SPECIALIST_CASES = (
+    ("previous_comparison", "Compara en una tabla los clics e impresiones del intervalo seleccionado con el inmediatamente anterior de igual duración."),
+    ("traffic_gains", "En una tabla, indica las páginas que han ganado clics frente al periodo anterior de igual duración."),
+    ("seo_opportunities", "Muestra en una tabla oportunidades SEO por página: muchas impresiones y bajo CTR con los umbrales predeterminados."),
+    ("broken_links", "Muestra en una tabla los enlaces internos rotos del último rastreo."),
+    ("orphan_candidates", "Muestra una tabla de las posibles páginas huérfanas, sin enlaces entrantes de otras páginas en el grafo y excluyendo la raíz."),
+    ("daily_trend", "Muestra una tabla con la tendencia lineal diaria de clics, incluyendo la pendiente por día."),
+    ("moving_average", "Muestra una gráfica de líneas de clics diarios y su media móvil retrospectiva de 2 días."),
+)
+
+
 def _values(result: dict) -> list[dict]:
     return [b["value"] for b in result["blocks"] if b["type"] == "result"]
 
@@ -108,14 +119,41 @@ def _matches(identifier: str, result: dict) -> bool:
     if identifier == "graph_overview":
         return any(t["columns"] == ["statistic", "value"] and dict(t["rows"]) ==
                    {"pages": 6, "links": 4, "error_pages": 1} for t in tables)
+    if identifier == "previous_comparison":
+        return any(t.get("comparable_coverage") and t["columns"] ==
+                   ["metric","previous","current","delta","change_pct"] and
+                   t["rows"][0][:4] == ["clicks",14,15,1] and
+                   t["rows"][1][:4] == ["impressions",260,310,50] for t in tables)
+    if identifier == "traffic_gains":
+        return any(t.get("comparable_coverage") and t["rows"] ==
+                   [["https://example.com/products",1,2,1,100.0]] for t in tables)
+    if identifier == "seo_opportunities":
+        return any(t["columns"] == ["page","clicks","impressions","ctr_pct","position"] and
+                   t["rows"] == [["https://example.com/products",2,200,1.0,7.0]] for t in tables)
+    if identifier == "broken_links":
+        return any(t["columns"] == ["source","target","status"] and t["rows"] ==
+                   [["https://example.com/","https://example.com/gone",404]] for t in tables)
+    if identifier == "orphan_candidates":
+        return any(t["columns"] == ["page","status","observed"] and
+                   {row[0] for row in t["rows"]} ==
+                   {"https://example.com/unlinked","https://example.com/pending"} for t in tables)
+    if identifier == "daily_trend":
+        return any(t.get("analysis_available") and t["columns"] == ["statistic","value"]
+                   and dict(t["rows"]) == {"days":2,"mean":14.5,"slope_per_day":1.0} for t in tables)
+    if identifier == "moving_average":
+        return any(v.get("kind") == "chart" and v.get("chart_type") == "line" and
+                   v["x"] == ["2026-11-01","2026-11-02"] and
+                   {s["label"]:s["values"] for s in v["series"]} ==
+                   {"clicks":[14,15],"moving_average":[None,14.5]} for v in values)
     raise ValueError("Unknown synthetic evaluation case")
 
 
-def evaluate(engine: InferenceEngine, *, extended: bool = False) -> dict:
+def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bool = False) -> dict:
     if engine.provider.kind != "llama_cpp":
         raise ValueError("Advanced evaluation only permits the configured local provider")
     cases = []
-    selected = CASES + EXTENDED_CASES if extended else CASES
+    selected = CASES + (EXTENDED_CASES if extended or specialized else ()) + (
+        SPECIALIST_CASES if specialized else ())
     with TemporaryDirectory() as directory:
         demo = Path(directory) / "demo"
         create_demo(demo)
@@ -128,7 +166,8 @@ def evaluate(engine: InferenceEngine, *, extended: bool = False) -> dict:
             row = {"id": identifier, "passed": False}
             try:
                 request = ChatRequest(provider="llama_cpp", site_id=dataset.id,
-                                      start=date(2026, 11, 1 if identifier == "daily_series" else 2),
+                                      start=date(2026, 11, 1 if identifier in {
+                                          "daily_series", "daily_trend", "moving_average"} else 2),
                                       end=date(2026, 11, 2),
                                       question=question, advanced=True)
                 result = answer_agent(dataset, request, engine)
@@ -146,7 +185,9 @@ def evaluate(engine: InferenceEngine, *, extended: bool = False) -> dict:
             if hashlib.sha256(dataset.database.read_bytes()).digest() != before:
                 break
     managed = engine.provider.managed
-    return {"suite": "advanced-synthetic-v2+presets" if extended else "advanced-synthetic-v2",
+    suite = ("advanced-synthetic-v2+presets+specialists" if specialized else
+             "advanced-synthetic-v2+presets" if extended else "advanced-synthetic-v2")
+    return {"suite": suite,
             "model": engine.model, "revision": engine.revision,
             "prompt_revision": PROMPT_REVISION, "cases": cases,
             "passed": sum(row["passed"] for row in cases), "total": len(selected),
@@ -165,10 +206,13 @@ def main() -> None:
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--extended", action="store_true", help="Include five extra common-operation cases")
+    parser.add_argument("--specialized", action="store_true",
+                        help="Include the extended cases and seven specialist cases")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if not args.execute:
-        cases = CASES + EXTENDED_CASES if args.extended else CASES
+        cases = CASES + (EXTENDED_CASES if args.extended or args.specialized else ()) + (
+            SPECIALIST_CASES if args.specialized else ())
         print(json.dumps({"mode": "dry-run", "cases": [name for name, _ in cases],
                           "network_calls": 0}))
         return
@@ -180,7 +224,7 @@ def main() -> None:
     engine = build_engines(settings.ai).get("llama_cpp")
     if engine is None:
         parser.error("Configure llama_cpp first")
-    result = evaluate(engine, extended=args.extended)
+    result = evaluate(engine, extended=args.extended, specialized=args.specialized)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)
         stream.write("\n")

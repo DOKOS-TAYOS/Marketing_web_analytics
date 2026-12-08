@@ -4,7 +4,7 @@ import math
 import re
 import sqlite3
 from contextlib import AbstractContextManager
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal
 
 from .._sqlite import read_analytics
@@ -93,6 +93,22 @@ def _coverage_counts(coverage: list[tuple[str, str, int]]) -> dict[str, int]:
     return counts
 
 
+def _checked_coverage(connection: sqlite3.Connection, args: list[str]) -> list[tuple[str, str, int]]:
+    """Validate collection counts in the same read transaction as analytics."""
+    coverage = connection.execute(
+        "SELECT day,coverage,row_count FROM collection "
+        "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day", args
+    ).fetchall()
+    counts = _coverage_counts(coverage)
+    actual = dict(connection.execute(
+        "SELECT day,COUNT(*) FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY day",
+        args).fetchall())
+    if any(day not in counts or count != counts[day] for day, count in actual.items()) or any(
+            actual.get(day, 0) != count for day, count in counts.items()):
+        raise ValueError("Inconsistent stored observations")
+    return coverage
+
+
 def viewer_data(dataset: Dataset, start: date, end: date) -> dict:
     """Reuse the existing bounded detailed export contract; never send a database file."""
     _range(start, end)
@@ -146,17 +162,7 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
     order = column if group in {"day", "total"} else _SORT[sort] + ", " + column
     with _read_connection(uri, deadline_seconds=15) as connection:
         connection.execute("BEGIN")
-        coverage = connection.execute(
-            "SELECT day,coverage,row_count FROM collection "
-            "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day", args
-        ).fetchall()
-        counts = _coverage_counts(coverage)
-        actual = dict(connection.execute(
-            "SELECT day,COUNT(*) FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY day",
-            args).fetchall())
-        if any(day not in counts or count != counts[day] for day, count in actual.items()) or any(
-                actual.get(day, 0) != count for day, count in counts.items()):
-            raise ValueError("Inconsistent stored observations")
+        coverage = _checked_coverage(connection, args)
         # The only interpolated identifiers are selected from the fixed mapping above.
         rows = connection.execute(
             f"SELECT {column}, SUM(clicks), SUM(impressions), SUM(position*impressions) "
@@ -174,6 +180,71 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
         "items": [_metric(*row) for row in rows[:limit]],
         "offset": offset, "has_next": len(rows) > limit,
     }
+
+
+def seo_opportunities(dataset: Dataset, start: date, end: date, *,
+                      group: Literal["page", "query"], limit: int) -> dict:
+    """Rank all visible candidates matching fixed CTR/impression thresholds."""
+    days = _range(start, end)
+    if group not in {"page", "query"} or type(limit) is not int or not 1 <= limit <= 50:
+        raise ValueError("Invalid SEO ranking")
+    uri, prop = _analytics_source(dataset)
+    column = _GROUPS[group]
+    args = [prop, start.isoformat(), end.isoformat()]
+    with _read_connection(uri, deadline_seconds=15) as connection:
+        connection.execute("BEGIN")
+        coverage = _checked_coverage(connection, args)
+        rows = connection.execute(
+            f"SELECT {column}, SUM(clicks), SUM(impressions), SUM(position*impressions) "
+            f"FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY {column} "
+            f"HAVING SUM(impressions)>=100 AND 1.0*SUM(clicks)/SUM(impressions)<=0.02 "
+            f"ORDER BY SUM(impressions) DESC, {column} LIMIT ?", (*args, limit + 1)
+        ).fetchall()
+    return {"items": [_metric(*row) for row in rows[:limit]],
+            "coverage": [{"day": d, "status": s, "row_count": n} for d,s,n in coverage],
+            "requested_days": days, "has_next": len(rows) > limit}
+
+
+def traffic_changes(dataset: Dataset, start: date, end: date, *,
+                    direction: Literal["gains", "losses"], limit: int) -> dict:
+    """Compare page clicks over adjacent periods, excluding unobserved groups."""
+    days = _range(start, end)
+    if (days > 183 or start.toordinal() <= days or direction not in {"gains", "losses"}
+            or type(limit) is not int or not 1 <= limit <= 50):
+        raise ValueError("Invalid adjacent-period comparison")
+    previous_start, previous_end = start - timedelta(days=days), start - timedelta(days=1)
+    uri, prop = _analytics_source(dataset)
+    args = [prop, previous_start.isoformat(), end.isoformat()]
+    order = "DESC" if direction == "gains" else "ASC"
+    sign = ">" if direction == "gains" else "<"
+    with _read_connection(uri, deadline_seconds=15) as connection:
+        connection.execute("BEGIN")
+        coverage = _checked_coverage(connection, args)
+        complete = len(coverage) == 2 * days and all(s == "visible_exhausted" for _,s,_ in coverage)
+        rows = []
+        if complete:
+            # One transaction and a fixed GROUP BY over all pages. Require
+            # observed rows in both periods, not zero-filled missing pages.
+            rows = connection.execute(
+                "WITH compared AS (SELECT page, "
+                "SUM(CASE WHEN day<? THEN clicks END) AS previous, "
+                "SUM(CASE WHEN day>=? THEN clicks END) AS current "
+                "FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY page) "
+                "SELECT page,previous,current,current-previous AS delta FROM compared "
+                f"WHERE previous IS NOT NULL AND current IS NOT NULL AND current-previous {sign} 0 "
+                f"ORDER BY delta {order},page LIMIT ?",
+                (start.isoformat(), start.isoformat(), *args, limit + 1)
+            ).fetchall()
+    values = []
+    for page, previous, current, delta in rows[:limit]:
+        if not (type(previous) is int and type(current) is int
+                and 0 <= previous <= 2**53-1 and 0 <= current <= 2**53-1):
+            raise ValueError("Invalid stored clicks")
+        values.append([page, previous, current, delta, 100.0 * delta / previous if previous else None])
+    return {"rows": values, "comparable": complete, "has_next": len(rows) > limit,
+            "coverage": [{"day": d, "status": s, "row_count": n} for d,s,n in coverage],
+            "requested_days": 2 * days, "previous_start": previous_start.isoformat(),
+            "previous_end": previous_end.isoformat()}
 
 
 def viewer_dates(dataset: Dataset) -> dict:

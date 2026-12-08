@@ -58,6 +58,14 @@ los ocho casos originales:
 
     python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --extended --execute --output eval-agent-v7.json
 
+El modo `--specialized` incluye los trece anteriores y siete casos de
+comparación, cambios de tráfico, oportunidades SEO, enlaces rotos,
+huérfanas, tendencia y media móvil:
+
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --specialized --execute --output eval-agent-v8.json
+
+Detén el proceso serve si usas el modelo administrado para evitar conflictos
+en el puerto dedicado. No se necesita un proveedor cloud.
 El informe incluye los aciertos del conjunto original por separado, la vía
 de ejecución, intentos de inferencia, duración y los límites configurados.
 Usa un nombre de salida nuevo. Utiliza datos sintéticos, no los datos de
@@ -71,4 +79,4 @@ aprueban casos de exactitud. La evaluación es deliberadamente estricta
 respecto a nombres de columnas y forma de salida; una respuesta equivalente
 con otro formato puede no aprobar. No certifica la corrección del texto libre
 ni inmunidad a prompt injection. Las pruebas simuladas se ejecutan en
-`tests/test_agent.py`; no equivalen a validar el GGUF real.
+`tests/test_agent.py` y `tests/test_seo_presets.py`; no equivalen a validar el GGUF real.
