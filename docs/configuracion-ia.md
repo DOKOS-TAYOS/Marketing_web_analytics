@@ -1,62 +1,79 @@
 # Configuración de IA
 
-La IA es opcional. Configura uno o ambos perfiles en config.toml o
-config.server.example.toml. El botón de cabecera selecciona Cloud por defecto
-si está configurado, Local si solo hay llama.cpp, o IA apagada si no hay
-perfiles. No realiza ninguna inferencia al cambiar la selección ni autoriza
-transferencias cloud. Cada petición sigue indicando un proveedor y no hay
-fallback automático. Los perfiles externos no descargan modelos; el modo
-administrado WSL puede descargar el GGUF configurado en la primera inferencia
-local. Véase [instalación WSL/CUDA](instalacion-llama-wsl.md).
+**[Instala primero el workspace](puesta-en-marcha.md#c-servidor-local).**
+La [plantilla principal](../config.workspace.example.toml) contiene los
+dos perfiles completos. El asistente acepta --providers both/local/cloud/none
+y --managed-wsl; no instala ni descarga modelos automáticamente.
+Al abrir el panel se selecciona Cloud si existe, Local si solo hay llama.cpp
+y IA apagada si no hay perfiles. Cambiar la selección no ejecuta inferencia.
+No hay fallback entre proveedores.
 
-## Instalación inicial
+## Ajustes recomendados
 
-Instala los extras en un entorno virtual Python 3.11 o posterior:
+| Parámetro | GPT-6 Luna | Qwen 3.5 4B |
+| --- | --- | --- |
+| Modelo | gpt-6-luna | qwen3.5-4b |
+| Razonamiento | low | control del GGUF/llama.cpp |
+| Salida máx. | 8192 | 4096 |
+| Clasificación: términos/lote | 24 | 12 |
+| Clasificación: tokens máx. | 4096 | 2048 |
+| Timeout por llamada | 120 s | 120 s |
 
-    python -m pip install ".[server,ai]"
-
-Crea una carpeta privada para el estado derivado. Por ejemplo, data/ai-state
-junto a server.toml. Restringe sus permisos al usuario que ejecuta la
-aplicación (ACL en Windows; permisos de propietario en Linux). No uses una
-base de datos de Search Console como almacenamiento de IA.
-
-Copia config.server.example.toml a server.toml, ajusta los datasets y
-descomenta la tabla [ai] y los perfiles que vayas a utilizar. Configura
-MWA_OPERATOR_PASSWORD en el entorno del proceso. No guardes claves en TOML,
-Git, el navegador o los registros.
+El agente avanzado tiene 12 llamadas como máximo y plazo cooperativo de
+300 s. La caché está desactivada. Los valores reproducen los ajustes
+documentados del proyecto (PR #51 y #58) y una propuesta de límites
+operativos; no son una medida de calidad del modelo real.
+Cambia revision al cambiar modelo/GGUF, cuantización o configuración.
 
 ## GPT-6 Luna
 
-Configura [ai.openai], su identificador de modelo disponible en tu cuenta y
-OPENAI_API_KEY en el entorno. Usa una clave con permisos mínimos de un
-proyecto dedicado. Verifica las tarifas actuales en la documentación de
-OpenAI y actualiza la configuración antes de activar la API. El adaptador
-usa exclusivamente https://api.openai.com/v1/responses y solicita store=false;
-esto no equivale a garantía de retención cero por parte del proveedor.
+1. Activa [ai.openai] y descomenta OPENAI_API_KEY en .env; introduce
+   la clave de un proyecto dedicado. Si no usas OpenAI, elimina
+   el bloque y deja los tres límites de presupuesto a cero.
+2. Confirma la disponibilidad del modelo y las tarifas de tu cuenta.
+   El ejemplo usa [GPT-6 Luna estándar](https://developers.openai.com/api/docs/models/gpt-6-luna),
+   0,10 USD entrada, 0,01 entrada caché y 0,50 salida por millón de tokens
+   (precios estándar de contexto corto comprobados 2026-12-08).
+   Las tarifas largas, regionales u otros modos pueden diferir.
+3. Revisa el presupuesto y consentimiento de transferencia antes de usar
+   Cloud. El adaptador usa https://api.openai.com/v1/responses y store=false,
+   que no equivale a garantía de retención cero.
 
-Los valores monetarios son enteros en milmillonésimas de USD. Un presupuesto
-mensual de 10 USD se expresa como 10000000000. Una tarifa de 0,10 USD por
-millón de tokens se expresa como 100. Las tarifas del ejemplo son ilustrativas.
-Ambos ejemplos de configuración empiezan con presupuesto cero. Habilitar el
-perfil OpenAI requiere su clave, pero no autoriza gasto hasta configurar
-límites positivos y dar permiso explícito por operación. Una suscripción
-ChatGPT no sustituye la clave ni la facturación de API.
-
-Cada llamada reserva una estimación conservadora basada en bytes de entrada,
-margen de protocolo y máximo de tokens de salida. Se liquida con el uso
-devuelto cuando es válido. Un fallo sin consumo conocido mantiene la reserva;
-el reinicio no la elimina. No es un límite de facturación del proveedor:
-configura también sus controles de gasto y revisa la factura.
+Los valores monetarios son enteros en milmillonésimas de USD:
+monthly_budget_nanos = 5000000000 (5 USD),
+per_call_budget_nanos = 50000000 (0,05 USD),
+agent_budget_nanos = 250000000 (0,25 USD por respuesta avanzada).
+Una tarifa de 0,10 USD/millón = input_rate 100.
+Estos son límites de la aplicación, no de la factura del proveedor.
+Configura también controles de gasto en OpenAI y revisa la factura.
+La reserva de cada llamada se liquida cuando el uso es válido; si el
+consumo es desconocido mantiene la reserva. Reiniciar no la elimina.
+Con los tres límites a cero se impiden llamadas pagadas. El consentimiento
+por operación permanece obligatorio. Una suscripción ChatGPT no sustituye
+la facturación de API.
 
 ## llama.cpp
 
-Inicia llama-server por separado con un GGUF que admita salidas estructuradas.
-Configura el alias del modelo, endpoint, timeout y una revisión que identifique
-el modelo y su configuración. Para una instalación nativa en la misma máquina
-puedes utilizar http://127.0.0.1:8080/v1. Para otro equipo, usa un endpoint HTTPS
-privado aprobado por el administrador y autenticación mediante MWA_LLAMA_API_KEY
-cuando proceda. El runtime local no se instala automáticamente. No expongas
-llama-server directamente a Internet.
+Si ya tienes llama-server, arráncalo en loopback con el GGUF compatible
+con salida estructurada y comprueba el identificador real:
+
+~~~powershell
+(Invoke-RestMethod http://127.0.0.1:8080/v1/models).data
+~~~
+
+Ajusta model, revision y base_url en [ai.llama_cpp]. No expongas
+llama-server directamente a Internet. Para otro equipo utiliza HTTPS
+privado autorizado y MWA_LLAMA_API_KEY si procede.
+
+En Windows con WSL2 y NVIDIA, el modo administrado opcional utiliza
+Qwen3.5-4B-GGUF Q4_K_M, 16384 tokens de contexto, 99 capas GPU, 4 hilos
+y apagado tras 300 s sin uso. Ejecuta una vez
+`.\scripts\install_llama_wsl.ps1` y activa [ai.llama_cpp.launch] del
+ejemplo (o --managed-wsl al preparar un nuevo config). No mantengas un
+llama-server independiente en ese mismo puerto. No necesitas instalar
+otra copia si tu servidor ya funciona. [Guía WSL/CUDA](instalacion-llama-wsl.md).
+Prueba el modo básico antes del avanzado y ajusta contexto y salida a
+tu hardware; no se garantiza que un modelo pequeño resuelva todo.
 
 ## Caché y protección de datos
 

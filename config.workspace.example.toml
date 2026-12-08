@@ -1,4 +1,6 @@
-# Copy once to config.toml. All paths are relative to this file unless absolute.
+# Main template for all native workflows. Copy to private config.toml, or run
+# scripts/setup_workspace.py (see docs/puesta-en-marcha.md).
+# Keep actual URLs, property IDs, credentials and data out of Git.
 [server]
 data_root = "data"
 hosts = ["127.0.0.1", "localhost"]
@@ -9,7 +11,7 @@ port = 8000
 env_file = ".env"
 
 [acquisition]
-# Opt in only on the interactive operator host after authorizing acquisition.
+# Enable only for an operator host authorized to collect/crawl.
 enabled = false
 
 [search_console]
@@ -19,6 +21,7 @@ final_lag_days = 4
 max_requests = 1000
 
 [crawler]
+# Operational ceilings, not acquisition targets. Keep robots and pacing.
 max_pages = 30000
 max_depth = 100
 max_requests = 100000
@@ -35,11 +38,13 @@ download_delay = 1.0
 respect_robots_txt = true
 
 [scope]
+include_paths = []
 exclude_paths = ["/admin", "/login", "/logout", "/account", "/cart", "/checkout", "/wp-admin", "/wp-login.php"]
 exclude_query_parameters = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gclid", "fbclid"]
 
-# Repeat this block for each explicitly authorized site. Paths are relative to data_root
-# (directory) and the site directory (database). A site can omit property/database.
+# Repeat [[sites]] for each explicitly authorized website. Existing graphs
+# must match the configured seed and exact scope. Remove property/database
+# together for graph-only acquisition. Use the actual Search Console property.
 [[sites]]
 id = "example"
 label = "Example site"
@@ -47,7 +52,7 @@ start_url = "https://example.com/"
 property = "sc-domain:example.com"
 directory = "example"
 database = "analytics.sqlite"
-# Optional per-site overrides, including explicitly authorized aliases:
+# Optional per-site overrides:
 # [sites.scope]
 # additional_hosts = ["www.example.com"]
 # [sites.crawler]
@@ -62,40 +67,44 @@ state_directory = "data/telemetry-state"
 
 [ai]
 state_directory = "data/ai-state"
-# Set positive limits after checking the actual model prices and accepting costs.
-monthly_budget_nanos = 0
-per_call_budget_nanos = 0
-# Optional independent limit for a complete advanced answer. Omit to keep the per-call limit.
-# agent_budget_nanos = 0
+# USD nanos = USD * 1e9. This app's monthly ledger is not a provider billing cap.
+# Explicit consent remains required; set all three limits to 0 to prohibit paid calls.
+monthly_budget_nanos = 5000000000
+per_call_budget_nanos = 50000000
+agent_budget_nanos = 250000000
 agent_max_calls = 12
 agent_timeout_seconds = 300
 cache = false
 
 [ai.openai]
 model = "gpt-6-luna"
-revision = "operator-verified-model-v1"
+revision = "gpt-6-luna-standard-v1"
 max_output_tokens = 8192
-# Larger batches reduce repeated prompt overhead; validate quality on your model.
 classification_batch_size = 24
 classification_max_output_tokens = 4096
 reasoning_effort = "low"
 timeout_seconds = 120
-# Illustrative only: replace with verified rates in USD nanos/token.
+# Standard short-context text pricing verified 2026-12-08.
+# https://developers.openai.com/api/docs/models/gpt-6-luna
+# USD per million tokens * 1000 = nanos/token. Recheck before enabling spend.
 input_rate = 100
+cached_input_rate = 10
 output_rate = 500
 
+[ai.llama_cpp]
+# External local server by default. Change model/revision to match the actual GGUF.
+model = "qwen3.5-4b"
+revision = "qwen3.5-4b-q4km-v1"
+base_url = "http://127.0.0.1:8080/v1"
+max_output_tokens = 4096
+classification_batch_size = 12
+classification_max_output_tokens = 2048
+timeout_seconds = 120
 
-# Optional local model. Uncomment both tables to enable managed WSL inference.
-# Cloud remains the initial provider if both profiles are present.
-# [ai.llama_cpp]
-# model = "qwen3.5-4b"
-# revision = "qwen3.5-4b-q4km-v1"
-# base_url = "http://127.0.0.1:8080/v1"
-# max_output_tokens = 4096
-# timeout_seconds = 120
+# Optional managed WSL/CUDA mode on Windows. Use only if not running a
+# separate llama-server on this endpoint. Run scripts/install_llama_wsl.ps1 first.
 # [ai.llama_cpp.launch]
 # backend = "wsl"
-# distribution = "Ubuntu" # omit to use the default distribution
 # executable = "llama-server"
 # hf_repo = "ggml-org/Qwen3.5-4B-GGUF:Q4_K_M"
 # context_size = 16384

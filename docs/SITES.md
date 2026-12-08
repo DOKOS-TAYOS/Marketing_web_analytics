@@ -35,27 +35,27 @@ Usa una configuración exclusivamente sintética como en
 que su interfaz local funciona. No ejecutes un segundo servidor sobre las
 mismas bases de datos.
 
-En otro terminal, proporciona al gateway el mismo
-`MWA_OPERATOR_PASSWORD` que al servidor, mediante tu gestor de secretos
-o entrada privada. Genera **una sola vez** un token independiente con
-`secrets.token_urlsafe(32)` de Python y guárdalo de forma segura como
-`MWA_SITE_API_TOKEN`; se admiten 32–256 caracteres ASCII URL-safe.
-No pegues valores en un prompt, Git, la línea de comandos ni capturas.
-Si usas el archivo privado de secretos de workspace para el servidor,
-el gateway debe recibir explícitamente estas dos variables en su entorno;
-no abre ese archivo ni necesita credenciales de IA.
+Usa [.env.example](../.env.example) como referencia del fichero privado
+.env. El asistente --mode sites genera un token independiente si crea
+.env; si el Site ya tiene token, reutilízalo. Si tienes un .env previo,
+añade MWA_SITE_API_TOKEN sin sobrescribir otros secretos. El gateway
+puede leer exclusivamente la contraseña del operador y el token del Site
+desde el mismo fichero mediante --env-file; no inyecta claves de IA.
 
-Windows (PowerShell, desde la raíz; con las variables de entorno ya definidas):
+Windows (PowerShell, desde la raíz):
 
 ~~~powershell
-.\.venv\Scripts\python.exe -m marketing_web_analytics.server.sites_gateway
+.\.venv\Scripts\python.exe -m marketing_web_analytics.server.sites_gateway --env-file .env
 ~~~
 
 Linux:
 
 ~~~sh
-.venv/bin/python -m marketing_web_analytics.server.sites_gateway
+.venv/bin/python -m marketing_web_analytics.server.sites_gateway --env-file .env
 ~~~
+
+Sin --env-file conserva el contrato anterior de variables de entorno
+explícitas. No compartas valores en prompts, Git, comandos o capturas.
 
 Opciones: `--port 8001`, `--backend-port 8000`,
 `--username operator` (el usuario de tu configuración) y
@@ -69,9 +69,10 @@ trabajos con datos sintéticos, reinicia **solo el gateway** con
 `--allow-actions`. Los presupuestos, consentimiento cloud y validaciones
 originales siguen vigentes. No actives inferencia facturable sin autorización.
 
-Desde el terminal con el token, prueba primero el puerto local:
+Para comprobar el puerto local desde otro terminal, proporciona el token mediante entrada privada (no se imprime):
 
 ~~~powershell
+$env:MWA_SITE_API_TOKEN = [System.Net.NetworkCredential]::new('', (Read-Host 'Token del Site' -AsSecureString)).Password
 Invoke-RestMethod http://127.0.0.1:8001/health -Headers @{
   Authorization = "Bearer $env:MWA_SITE_API_TOKEN"
 }

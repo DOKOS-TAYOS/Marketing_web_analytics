@@ -10,7 +10,7 @@ There is no public hosted service, public release, GUI installer or unattended O
 | Location | Responsibility |
 | --- | --- |
 | pyproject.toml, requirements-gsc.txt | Local installation, CLI entry point, bundled HTML template and optional Google libraries |
-| config.production.example.toml, config.pilot.example.toml, config.example.toml | Operational and pilot configuration profiles and general schema example |
+| config.workspace.example.toml, .env.example, scripts/setup_workspace.py | Main configuration, private secrets reference and non-overwriting setup presets |
 | marketing_web_analytics/cli.py | CLI, validation, safety gate and orchestration |
 | config.py, scope.py, network.py, transport.py, site.py | Configuration, explicit scope, pinned public connections, HTTP worker boundaries and robots-aware session |
 | robots.py, sitemap.py, discovery.py, crawl.py, html.py | Conservative crawling, frontier and resource discovery, static HTML extraction |
@@ -64,7 +64,7 @@ The reusable analyst viewer source is in `web/`, with its deterministic packager
 
 El modo visual de jerarquía se implementa en `web/hierarchy.js` y `web/portable.css`: agrupación exacta por host y segmentos de ruta, expansión bajo demanda (10 hijos por lote, 180 tarjetas visibles como máximo), conectores CSS padre-hijo y métricas de las URL coincidentes del grafo. Cada expansión utiliza la agrupación existente O(V+E); no ejecuta un rastreo ni dibuja aristas cruzadas. Las ayudas contextuales se inicializan en el mismo módulo. Las pruebas de Chromium verifican expansión, contracción, cambio de modo, foco, tamaño y ausencia de desbordamiento de la página. El usuario dispone de [guía de adquisición por propiedades](guia-usuario.md#10-obtener-el-máximo-disponible-de-varias-webs-autorizadas).
 
-For routine internal acquisition, `config.production.example.toml` defines the expanded profile. `cli.py` clamps its upper bounds, then uses the existing acquisition pipeline; see [limits and exit semantics](pilot.md#routine-authorized-acquisition). For large sites retain separate private snapshots and SQLite files. Distribution licensing and independent security acceptance remain separate from internal functional acceptance.
+For routine internal acquisition, `config.workspace.example.toml` defines the expanded profile. The legacy direct-crawler examples are in examples/legacy/. `cli.py` validates operational limits and enforces the pacing floor, then uses the existing acquisition pipeline; see [limits and exit semantics](pilot.md#routine-authorized-acquisition). For large sites retain separate private snapshots and SQLite files. Distribution licensing and independent security acceptance remain separate from internal functional acceptance.
 
 
 ## Targeted performance checks

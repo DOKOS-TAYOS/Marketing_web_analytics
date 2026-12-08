@@ -27,7 +27,7 @@ be tested in clean Windows/Linux installations. Use only a synthetic demo.
     python -m pip install ".[server,ai]"
     python -m marketing_web_analytics demo --output data/demo
 
-Copy config.server.example.toml to a private server.toml outside Git (adjust
+Copy examples/legacy/config.server.example.toml to a private server.toml outside Git (adjust
 data_root relative to its location). Set MWA_OPERATOR_PASSWORD securely in the
 process environment to a high-entropy printable ASCII password of at least
 24 characters. Never put the secret in a repository or command history.

@@ -2,7 +2,7 @@
 
 This increment introduces strict TOML configuration and a low-level public-site connection policy. The connection policy itself does not send HTTP requests or execute a crawl. The internal [HTTP transport](http-transport.md) uses it for bounded GET requests.
 
-Copy config.example.toml to config.toml. The configuration is loaded using Python's standard-library tomllib (Python 3.11 or later). Unknown keys, wrong types, non-finite or out-of-range limits and disabling robots.txt are rejected. Output paths are relative to the configuration file; loading does not create directories.
+Copy examples/legacy/config.example.toml to config.toml. The configuration is loaded using Python's standard-library tomllib (Python 3.11 or later). Unknown keys, wrong types, non-finite or out-of-range limits and disabling robots.txt are rejected. Output paths are relative to the configuration file; loading does not create directories.
 
 The default scope is one exact ASCII DNS hostname. Explicit additional hosts can be configured; there is no automatic subdomain expansion. Both HTTP and HTTPS use default ports only, and an HTTPS seed cannot downgrade to HTTP. SiteSession restricts requests to the seed scheme and checks robots separately per origin. Non-default ports, private sites and literal IP addresses are not supported. See [scope and CLI](scope-cli.md). The HTTP transport consumes the request, response size, redirect, delay and timeout limits; the page frontier consumes page and depth limits.
 
