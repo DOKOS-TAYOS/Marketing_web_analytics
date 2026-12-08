@@ -4,3 +4,4 @@ include web/analyst.js web/office.js web/hierarchy.js web/chat.js web/links.js
 include web/server.js web/server.css web/server-chat.html web/server-chat.js
 include web/server-intelligence.html web/server-intelligence.js
 include web/hierarchical-graph.js
+include web/redirect-audit.js

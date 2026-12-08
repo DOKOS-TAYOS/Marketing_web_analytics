@@ -150,3 +150,11 @@
 .hg-busy[hidden]{display:none}
 .hg-toolbar .hg-check input[type=checkbox]{flex:none;appearance:auto}
 .hg-toolbar .hg-check{min-height:28px;padding:2px 3px}
+/* Redirects are observed HTTP hops, not navigational hyperlinks. */
+.hg-edge.hg-redirect{stroke:#b88a14;stroke-opacity:.9;stroke-width:1.8;stroke-dasharray:6 3}
+:root[data-theme=dark] .hg-edge.hg-redirect{stroke:#e3ba4b}
+.hg-edge.hg-redirect-active{stroke-width:3;stroke-opacity:1}
+.hg-node .hg-isolated-shape{fill:var(--paper);stroke:var(--hg-branch-color,#466e8e);stroke-width:2.5}
+.hg-node.hg-selected .hg-isolated-shape,.hg-node:focus .hg-isolated-shape{stroke:#c08a27;stroke-width:4}
+.activity-table th,.activity-table td{padding:6px 5px;font-size:.75rem}
+.activity-table .sort-header{white-space:normal;line-height:1.2}
