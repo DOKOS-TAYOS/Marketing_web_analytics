@@ -175,7 +175,8 @@ class AgentTests(unittest.TestCase):
 
         def generate(model: str, prompt: object) -> tuple:
             import copy
-            captured.append({**copy.deepcopy(prompt.data), "_schema": prompt.schema.__name__})
+            captured.append({**copy.deepcopy(prompt.data), "_schema": prompt.schema.__name__,
+                             "_definitions": list(prompt.schema.model_json_schema().get("$defs", {}))})
             self.assertIn("Return only the JSON", prompt.instructions)
             step = next(responses)
             if isinstance(step, Exception):
@@ -225,6 +226,57 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(next(t for t in summary["agent_tools"] if t["tool"] == "calculate")["failures"], 1)
         self.assertIsNone(AGENT_ID.get())
         self.assertIsNone(AGENT_STEP.get())
+
+    def test_duplicate_local_action_temporarily_excludes_stalled_tool(self) -> None:
+        calc = {"tool": "calculate", "expression": "2+3"}
+        result, _, captured = self._run_steps([
+            calc, calc,
+            {"tool": "finish", "blocks": [
+                {"type": "markdown", "content": "5"},
+                {"type": "evidence", "ref": "r1"}]},
+        ])
+        self.assertEqual(len(captured), 3)
+        self.assertEqual(captured[1]["results"][0]["arguments"], {"expression": "2+3"})
+        self.assertEqual(captured[2]["_schema"], "AgentRecoveryStep")
+        self.assertNotIn("Calculate", captured[2]["_definitions"])
+        self.assertIn("Finish", captured[2]["_definitions"])
+        self.assertIn("r1", captured[2]["repair"])
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(result["blocks"][1]["value"]["rows"], [["2+3", 5]])
+
+    def test_local_recovery_can_change_tool_then_resume_normal_actions(self) -> None:
+        calc = {"tool": "calculate", "expression": "2+3"}
+        result, _, captured = self._run_steps([
+            calc, calc,
+            {"tool": "schema"},
+            {"tool": "calculate", "expression": "4+5"},
+            {"tool": "finish", "blocks": [{"type": "result", "ref": "r4"}]},
+        ])
+        self.assertEqual([c["_schema"] for c in captured],
+                         ["AgentStep", "AgentStep", "AgentRecoveryStep", "AgentStep", "AgentStep"])
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(result["blocks"][0]["value"]["rows"], [["4+5", 9]])
+
+    def test_two_stalled_local_actions_force_synthesis(self) -> None:
+        calc = {"tool": "calculate", "expression": "2+3"}
+        result, _, captured = self._run_steps([
+            calc, calc, {"tool": "chart", "source": "r999", "kind": "bar",
+                         "x": "expression", "y": ["value"], "title": "Invalid"},
+            {"tool": "finish", "blocks": [{"type": "result", "ref": "r1"}]},
+        ])
+        self.assertEqual(captured[-1]["_schema"], "AgentFinishStep")
+        self.assertIn("unresolved", captured[-1]["repair"])
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(result["blocks"][0]["value"]["rows"], [["2+3", 5]])
+
+    def test_two_stalled_local_actions_without_evidence_stop(self) -> None:
+        result, _, captured = self._run_steps([
+            {"tool": "sql", "sql": "DELETE FROM observations"},
+            {"tool": "calculate", "expression": "1/0"},
+        ])
+        self.assertEqual(len(captured), 2)
+        self.assertEqual(result["termination"], "repair_limit")
+        self.assertFalse(any(b["type"] == "result" for b in result["blocks"]))
 
     def test_text_answer_can_cite_evidence_without_visible_table(self) -> None:
         result, _, captured = self._run_steps([
