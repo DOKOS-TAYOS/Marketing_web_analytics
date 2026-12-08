@@ -26,7 +26,7 @@ function redirectConnectivity(snapshot){
   }
  }
  for(const n of snapshot.nodes){
-  if(!n.observed||n.status==null||n.status>=500||([301,302,303,307,308].includes(n.status)&&!sources.has(n.url)))uncertain.add(n.url);
+  if(!n.observed||n.status==null||n.status>=500||n.error||([301,302,303,307,308].includes(n.status)&&!sources.has(n.url)))uncertain.add(n.url);
  }
  const groups=new Map(),byURL=new Map();
  for(const url of parents.keys()){
@@ -111,7 +111,7 @@ function currentActivity(){
   const keys=(isRank?["url","http","depth","incoming","outgoing","clicks","impressions","ctr","position"]:["term","length","pages","clicks","impressions","ctr","position"]).concat(extra.map(x=>x[0]));
   const labels=[...headers,...extra.map(x=>x[1])],root=$(target),t=text("table",null,"data-table activity-table"),cols=text("colgroup"),head=text("thead"),tr=text("tr"),body=text("tbody");
   const widths=keys.map(k=>k==="url"?300:k==="term"?250:/^last/.test(k)?100:/Redirect$/.test(k)?78:k==="http"||k==="depth"?47:67),total=widths.reduce((a,b)=>a+b,0);
-  t.style.minWidth=total+"px";for(const w of widths){const col=text("col");col.style.width=100*w/total+"%";cols.append(col);}t.append(cols);
+  t.style.width="100%";t.style.minWidth=total+"px";for(const w of widths){const col=text("col");col.style.width=100*w/total+"%";cols.append(col);}t.append(cols);
   for(const [i,key] of keys.entries()){
    const select=$(isRank?"rank-sort":"term-sort"),direction=isRank?rankDirection:termDirection,active=select.value===key,asc=direction??defaultAscending(key);
    const th=text("th"),button=text("button",labels[i]+(active?(asc?" ↑":" ↓"):""),"sort-header");

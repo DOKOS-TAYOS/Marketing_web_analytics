@@ -34,6 +34,13 @@ async function run(width,height){
    if(await evaluate("document.getElementById('status').dataset.error==='true'"))throw Error(await evaluate("document.getElementById('status').textContent"));
   }
   await upload("graph-file",join(root,"history-graph.json"));
+  await check("!$('analysis-hierarchical-map').hidden&&$('graph-wrap').hidden&&$('hg-map-summary').textContent.includes('6/6 URL representadas')","portable hierarchical map is default");
+  await check("document.querySelectorAll('.hg-isolated-shape').length===3&&document.querySelectorAll('.hg-redirect').length===1","portable isolated squares and redirect arrows");
+  await evaluate("document.querySelector('[data-view=audit]').click();$('audit-kind').value='isolated';$('audit-kind').dispatchEvent(new Event('change'))");
+  await check("$('audit-table').querySelectorAll('tbody tr').length===3","portable isolated audit");
+  await evaluate("$('audit-kind').value='all';document.querySelector('[data-view=explore]').click();$('viewer-map').click()");
+  await evaluate("$('hg-classic-toggle').click()");
+  await check("$('analysis-hierarchical-map').hidden&&!$('graph-wrap').hidden","explicit classic map alternate");
   await evaluate("$('state').value='redirect';$('state').dispatchEvent(new Event('change'))");
   await check("filtered().length===1&&filtered()[0].url.endsWith('/old')","map redirect filter");
   await evaluate("$('state').value='collected';$('state').dispatchEvent(new Event('change'))");
@@ -191,9 +198,10 @@ async function run(width,height){
   await check("pageRows().length>0&&pageRows().every(r=>analystData.records.some(row=>row[1]===r.url&&row[2].includes('example product')))","page query filter");
   await input("rank-query-search","");
   await check("!$('analysis-pages').hidden&&$('workspace').hidden","page ranking view");
+  await check("$('rank-table').textContent.includes('Último clic')&&$('rank-table').textContent.includes('Ent. + redir.')&&tableExportData('pages').headers.includes('last_impression_in_interval')","portable activity and redirect columns");
   await check("$('rank-table').querySelector('a.external-page').target==='_blank'&&$('rank-table').querySelector('a.external-page').rel.includes('noopener')&&externalPageLink('javascript:alert(1)').tagName==='SPAN'","safe external page links");
   await evaluate("redirectIndex=buildRedirectIndex({crawl:{acquisitions:[{redirects:[{source:'https://example.com/products',target:'https://example.com/guide',status:301},{source:'https://example.com/guide',target:'javascript:alert(1)',status:302}]}]}});renderPages()");
-  await check("$('rank-table').textContent.includes('301 →')&&$('rank-table').querySelector('.redirect-line a').href==='https://example.com/guide'&&redirectTargets('https://example.com/guide').length===0&&tableExportData('pages').rows.some(r=>r.at(-1)==='https://example.com/guide')","observed redirect targets and export");
+  await check("$('rank-table').textContent.includes('301 →')&&$('rank-table').querySelector('.redirect-line a').href==='https://example.com/guide'&&redirectTargets('https://example.com/guide').length===0&&(()=>{const d=tableExportData('pages');return d.rows.some(r=>r[d.headers.indexOf('observed_redirect_targets')]==='https://example.com/guide')})()","observed redirect targets and export");
   await evaluate("redirectIndex=buildRedirectIndex(graph);renderPages()");
   await check("$('rank-table').querySelector('tbody tr').textContent.includes('/guide')","ranked by clicks");
   await evaluate("$('rank-table').querySelector('.history-page-icon').click()");
@@ -217,7 +225,7 @@ async function run(width,height){
   await change("rank-state","all");await input("rank-search","nonsense");
   await check("$('rank-table').querySelectorAll('tbody tr').length===0","empty ranking");
   await input("rank-search","");await change("rank-sort","clicks");
-  await show("terms");await check("$('term-table').querySelectorAll('tbody tr').length===3","query ranking");
+  await show("terms");await check("$('term-table').querySelectorAll('tbody tr').length===3&&$('term-table').textContent.includes('Último registro')","query ranking and last recorded date");
   const termWidths=await evaluate("Array.from($('term-table').querySelectorAll('th'),n=>n.getBoundingClientRect().width)");
   await check("queryWordCount('')===0&&queryWordCount('  visión   artificial  ')===2&&queryWordCount('C++')===1","word count semantics");
   await check("Array.from($('term-table').querySelectorAll('tbody tr')).every(tr=>Number(tr.cells[1].textContent)===queryWordCount(tr.cells[0].textContent))","query length column");
@@ -328,7 +336,7 @@ async function run(width,height){
   await evaluate("$('chat-question').value='Consultas por clics';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
   await check("chatTurns.length===1&&$('chat-results').textContent.includes('example guide')","offline deterministic chat");
   await evaluate("$('chat-clear').click()");await check("!$('chat-empty').hidden&&chatTurns.length===0","offline new conversation");
-  await show("reports");await check("reportData().analytics.totals.impressions===570&&$('report-content').textContent.includes('Indicios')","report totals");
+  await show("reports");await check("reportData().analytics.totals.impressions===570&&$('report-content').textContent.includes('Indicios')&&reportData().redirect_audit&&buildPrintReport().textContent.includes('Redirecciones, aislamiento y última actividad')","report totals and expanded audit");
   await check("csvText(['x'],[['=1+1']]).includes(\"'=1+1\")","formula text safe");
   if(width===1440){
    await evaluate("buildPrintReport()");

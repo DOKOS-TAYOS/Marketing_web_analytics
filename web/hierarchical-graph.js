@@ -1,5 +1,5 @@
 /* Progressive quotient graph of the complete validated URL snapshot.
- * This is a separate served view: no mutation of the page graph or route mode. */
+ * Shared by served and portable viewers: no mutation of the page graph or route mode. */
 const HG_VISIBLE=6000,HG_EDGES=10000;
 function hgTree(snapshot){
  const index=new Map(),root={key:"root",label:"Web",path:"",children:[],parent:null,pages:0,page:null};
@@ -761,10 +761,24 @@ function hgSelection(tree,projection,incident,key){
   if(projection.overflow){notice.textContent="Demasiados hosts; reduce el filtro.";drawing.replaceChildren();return;}
   render();
  }
- function isHierarchical(){return analystView==="explore"&&viewerMode==="map";}
+ // Preserve the portable viewer's detailed page-level graph as an explicit
+ // alternate, while making the hierarchical map the default in both viewers.
+ let classic=false;
+ const standalone=typeof serverCurrent==="undefined";
+ const classicToggle=button("Mapa clásico",()=>{
+  classic=!classic;classicToggle.textContent=classic?"Mapa jerárquico":"Mapa clásico";
+  classicToggle.setAttribute("aria-pressed",String(classic));setViewerMode("map");
+ });
+ classicToggle.id="hg-classic-toggle";classicToggle.classList.add("hg-classic-toggle");
+ classicToggle.title="Alternar el mapa jerárquico y el mapa clásico de páginas";
+ classicToggle.setAttribute("aria-pressed","false");
+ classicToggle.hidden=true;
+ if(standalone)document.querySelector(".graph-top").append(classicToggle);
+ function isHierarchical(){return analystView==="explore"&&viewerMode==="map"&&!classic;}
  function syncVisibility(){
   const enabled=isHierarchical()&&!$("workspace").hidden;
   panel.hidden=!enabled;controls.hidden=!enabled;
+  classicToggle.hidden=!standalone||analystView!=="explore"||viewerMode!=="map"||$("workspace").hidden;
   $("graph-count-help").hidden=enabled;updateInspector();
   if(enabled){
    $("graph-wrap").hidden=true;document.querySelector(".graph-tools").hidden=true;
