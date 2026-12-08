@@ -7,6 +7,7 @@ Un único workspace para la adquisición, el visor, el servidor y los modelos.
 | --- | --- |
 | Instalación inicial y comandos diarios | [Puesta en marcha](puesta-en-marcha.md) |
 | Usar el HTML sin servidor | [Visor portátil](portable-viewer.md) |
+| Explorar enlaces por niveles de la web | [Grafo jerárquico del servidor](hierarchical-graph.md) |
 | Adquisición periódica, recuperar un crawl | [Workspace](workspace.md) |
 | Google OAuth e histórico | [Guía de adquisición y autorización](guia-usuario.md) · [Search Console](search-console.md) |
 | Collect/Crawl desde la interfaz | [Adquisición web](acquisition-ui.md) |
