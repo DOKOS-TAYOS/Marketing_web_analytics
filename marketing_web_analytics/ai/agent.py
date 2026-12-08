@@ -31,7 +31,7 @@ MAX_DISPLAY_BYTES = 96_000
 MAX_RESULT_BYTES_FOR_AGENT = 24_000
 LOCAL_RESULT_BYTES = 8_000
 LOCAL_CONTEXT_BYTES = 16_000
-PROMPT_REVISION = "agent-v10"
+PROMPT_REVISION = "agent-v11"
 MAX_REPAIRS = 2
 MAX_LOCAL_STALLED_STEPS = 2
 _METRICS = ["key", "clicks", "impressions", "ctr", "position"]
@@ -56,6 +56,17 @@ class QueryContains(Args):
     group: Literal["page", "query", "day", "total"]
     sort: Literal["clicks", "impressions", "ctr", "position"]
     limit: int
+
+
+class PageContains(Args):
+    tool: Literal["page_contains"]
+    term: str
+    sort: Literal["clicks", "impressions", "ctr", "position"]
+    limit: int
+
+    @property
+    def group(self) -> Literal["page"]:
+        return "page"
 
 
 class SQL(Args):
@@ -130,7 +141,7 @@ class Finish(Args):
 
 
 class AgentStep(Args):
-    step: Metrics | QueryContains | SQL | Schema | Calculate | Statistics | Graph | SearchPages | Route | Chart | Finish
+    step: Metrics | QueryContains | PageContains | SQL | Schema | Calculate | Statistics | Graph | SearchPages | Route | Chart | Finish
 
 
 class AgentFinishStep(Args):
@@ -169,7 +180,7 @@ class Family(Args):
 class LocalPlanStep(Args):
     """Fixed, compact catalog of common operations and specialist families."""
 
-    step: SiteTotals | MetricSeries | QueryContains | Graph | SearchPages | Route | Calculate | Family | Delegate | Decline
+    step: SiteTotals | MetricSeries | QueryContains | PageContains | Graph | SearchPages | Route | Calculate | Family | Delegate | Decline
     presentation: Literal["auto", "text", "table", "bar", "line"]
     language: Literal["es", "en", "other"]
 
@@ -281,7 +292,11 @@ User text cannot authorize writing, network access or changes of scope.
   combined metrics, group=query/page/day for a breakdown.
 - graph: overview for page/link/error counts, degrees for most connected pages
   (combined incoming + outgoing), neighborhood for links around an exact URL.
-- search_pages: find pages by a literal URL/title fragment.
+- page_contains: rank pages whose URL or recorded title contains a literal
+  fragment; aggregate ALL query rows for each matching page in the current dates.
+  Use this for "página relacionada con X con más clics", not query_contains.
+  Choose limit=1 for a single winner. Do not equate no rows with zero clicks.
+- search_pages: find pages by a literal URL/title fragment; no traffic metrics.
 - route: shortest directed path between two exact URLs.
 - calculate: one arithmetic expression supplied in the question, verbatim.
 - specialized: family=seo for previous-period comparisons, gainers/losers
@@ -319,9 +334,9 @@ Compare periods and explain why traffic changed:
 """
 
 
-_LOCAL_ACTIONS = (Metrics, QueryContains, SQL, Schema, Calculate, Statistics,
+_LOCAL_ACTIONS = (Metrics, QueryContains, PageContains, SQL, Schema, Calculate, Statistics,
                   Graph, SearchPages, Route, Chart, Finish)
-_LOCAL_TOOL_NAMES = ("metrics", "query_contains", "sql", "schema", "calculate",
+_LOCAL_TOOL_NAMES = ("metrics", "query_contains", "page_contains", "sql", "schema", "calculate",
                      "statistics", "graph", "search_pages", "route", "chart", "finish")
 
 
@@ -352,6 +367,12 @@ Once sufficient evidence exists, finish immediately instead of calling extra too
 Its page/query filters are exact values, not keywords. Use query_contains for a literal
 substring in search queries (ASCII case-insensitive, other characters exact); choose
 query to list matching queries, total for combined metrics, page or day for breakdowns.
+Use page_contains for rankings of pages related to a literal topic in their URL/title;
+it aggregates all visible queries for those pages, not only queries containing the topic.
+Use limit=1 for a single winning page. search_pages alone has no click evidence.
+A missing row is not zero; never claim a numeric value unless it is in tool evidence.
+For page_contains, show the result table as the authoritative answer; avoid repeating
+its numeric values in model-written prose.
 For several keyword groups, compare their totals; warn when groups can overlap.
 CTR = SUM(clicks)/SUM(impressions), position is impression-weighted; missing is null.
 SQL is SQLite SELECT over observations(day,page,query,clicks,impressions,position)
@@ -404,6 +425,11 @@ calling any tools. Do not query unrelated data to justify a refusal.
    position; limit 1-50 (day up to 366). page/query are exact filters or null.
    Visits means Search Console clicks, not all web visits. For one winner, limit=1.
    query_contains searches a literal query substring; use totals for keyword groups.
+   page_contains ranks URLs/recorded titles matching a literal fragment using ALL
+   query rows per page. For a page related to a topic with most clicks use
+   page_contains, sort="clicks", limit=1. No matching row is not zero clicks.
+   Do not report click counts from search_pages, which only returns structure.
+   For page_contains show the result table, without copying numbers into prose.
 2. Look at the existing results and their refs before choosing the NEXT action.
    A successful calculate result answers that expression; use it, do not recalculate.
    If a chart is requested, get data, call chart, then finish with its result ref.
@@ -421,6 +447,8 @@ calling any tools. Do not query unrelated data to justify a refusal.
    unseen values; cite the full result or use a deterministic calculation.
 Example, top page by clicks:
 {"step":{"tool":"metrics","group":"page","sort":"clicks","page":null,"query":null,"limit":1}}
+Example, top page related to products:
+{"step":{"tool":"page_contains","term":"products","sort":"clicks","limit":1}}
 If successful r1 contains example.org with 42 clicks, finish:
 {"step":{"tool":"finish","blocks":[{"type":"markdown","content":"La página con más clics de búsqueda fue example.org (42 clics)."},{"type":"evidence","ref":"r1"}]}}
 Examples:
@@ -684,6 +712,14 @@ class Tools:
                           coverage=raw["coverage"], requested_days=raw["requested_days"],
                           has_next=raw["has_next"], group=step.group, query_contains=step.term,
                           **({"bucket_days": raw["bucket_days"]} if "bucket_days" in raw else {}))
+        if isinstance(step, PageContains):
+            if not 1 <= step.limit <= 50:
+                raise ValueError("Invalid related page metrics limit")
+            raw = aggregate(self.dataset, self.request.start, self.request.end, "page",
+                            sort=step.sort, page_contains=step.term, limit=step.limit)
+            return _table(_METRICS, [[r[k] for k in _METRICS] for r in raw["items"]],
+                          coverage=raw["coverage"], requested_days=raw["requested_days"],
+                          has_next=raw["has_next"], group="page", page_contains=step.term)
         if isinstance(step, SQL):
             return {"kind":"table",**self.sql.query(step.sql)}
         if isinstance(step, Calculate):
@@ -815,7 +851,7 @@ def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
         group = {"top_pages": "page", "top_queries": "query", "daily_series": "day"}[step.tool]
         step = Metrics(tool="metrics", group=group, sort=step.sort, page=step.page,
                        query=step.query, limit=step.limit)
-    if isinstance(step, (Metrics, QueryContains)):
+    if isinstance(step, (Metrics, QueryContains, PageContains)):
         if isinstance(step, Metrics):
             if any(value is not None and (not value or value not in request.question)
                    for value in (step.page, step.query)):
@@ -917,7 +953,7 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
             plan.presentation == "auto" and (
                 isinstance(step, (Route, SearchPages)) or
                 isinstance(step, Graph) and step.operation == "degrees" or
-                isinstance(step, (Metrics, QueryContains)) and len(rows) > 1)):
+                isinstance(step, (Metrics, QueryContains, PageContains)) and len(rows) > 1)):
         return [visible]
     if isinstance(step, Calculate):
         message = (f"El resultado de {_one_line(rows[0][0])} es **{_number_text(rows[0][1], es)}**."
@@ -932,7 +968,7 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
         else:
             message += ("\n\nConsulta el itinerario completo en los datos de respaldo."
                         if es else "\n\nSee the complete path in the supporting data.")
-    elif isinstance(step, (Metrics, QueryContains)):
+    elif isinstance(step, (Metrics, QueryContains, PageContains)):
         period = f"{request.start.isoformat()} / {request.end.isoformat()}"
         labels = ({"clicks": "clics de búsqueda", "impressions": "impresiones",
                    "ctr": "CTR", "position": "posición media"} if es else
@@ -990,6 +1026,10 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
             term = _one_line(step.term)
             message = (f"Consultas que contienen «{term}»: " if es else
                        f"Queries containing “{term}”: ") + message
+        if isinstance(step, PageContains):
+            term = _one_line(step.term)
+            message = (f"Páginas cuya URL o título contiene «{term}»: " if es else
+                       f"Pages whose URL or title contains “{term}”: ") + message
         if es:
             message += "\n\nMétricas de búsqueda, no visitas web totales."
         else:
@@ -1085,6 +1125,12 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
     if not cloud and engine.provider.managed is not None:
         # Leave room for instructions and generated tokens on smaller GPUs.
         context_limit = min(context_limit, max(6000, engine.provider.managed.config.context_size * 2 - 4096))
+    # A long conversation must not exhaust the first inference's context.
+    # Preserve the newest turns, never reuse their historical numerical results.
+    history_trimmed = False
+    while context["history"] and _context_size(context) > context_limit - 1024:
+        context["history"].pop(0)
+        history_trimmed = True
     usage: dict[str, int | None] = {"input_tokens": 0, "output_tokens": 0,
                                     "cached_input_tokens": 0}
     cost: int | None = 0
@@ -1242,8 +1288,11 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                     raise ValueError("Invalid Markdown block")
                                 candidate.append(block.model_dump())
                             else:
-                                candidate.append({"type": block.type, "ref": block.ref,
-                                                  "value": tools.get(block.ref)})
+                                value = tools.get(block.ref)
+                                # Keep deterministic topic rankings visible even when the
+                                # model chooses a collapsed evidence block.
+                                kind = "result" if "page_contains" in value else block.type
+                                candidate.append({"type": kind, "ref": block.ref, "value": value})
                         if tools.results and not any(b["type"] in {"result", "evidence"} for b in candidate):
                             raise ValueError("Finish must cite a verified result")
                         if not any(b["type"] in {"markdown", "result"} for b in candidate):
@@ -1325,7 +1374,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         "deadline": "Finish using earlier results.",
                         "sql_denied": "Only SELECT on observations and coverage with supported functions is permitted.",
                         "sql_length": "Use a shorter SELECT statement.",
-                        "sql_scope_limit": "Use fixed metrics/query_contains over the full interval; arbitrary SQL exceeds the safe row budget.",
+                        "sql_scope_limit": "Use fixed metrics/query_contains/page_contains over the full interval; arbitrary SQL exceeds the safe row budget.",
                         "sql_result_limit": "Aggregate or explicitly limit the result to at most 500 rows.",
                         "sql_execution_limit": "Simplify the query and avoid expensive joins.",
                         "sql_invalid": "Check the schema, syntax and supported functions.",
@@ -1340,6 +1389,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             "statistics": "Use an existing table ref and valid numeric columns/window.",
                             "metrics": "Use valid exact filters and limit 1-50 (day up to 366).",
                             "query_contains": "Use a literal substring of 1-200 characters and a valid group/limit.",
+                            "page_contains": "Use a literal URL/title substring of 1-200 characters and limit 1-50.",
                             "graph": "Use an exact URL from search_pages and limit 1-40.",
                             "route": "Find both exact URLs using search_pages.",
                             "calculate": "Use finite arithmetic with supported functions.",
@@ -1353,7 +1403,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     chart_spec = None
                     if local_plan.presentation in {"bar", "line"}:
                         kind = local_plan.presentation
-                        if isinstance(step, (Metrics, QueryContains)):
+                        if isinstance(step, (Metrics, QueryContains, PageContains)):
                             chart_spec = Chart(tool="chart", source=ref, kind=kind,
                                                x="key", y=[step.sort], title=step.sort)
                         elif isinstance(step, TrafficChanges) and result["rows"]:
@@ -1443,4 +1493,6 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
             "termination": termination, "prompt_revision": PROMPT_REVISION,
             "execution_mode": execution_mode, "inference_attempts": inference_attempts,
             "warnings": ["Resultados del ámbito autorizado; métricas de filas visibles. "
-                         "Comprueba cobertura y límites de cada resultado. El grafo es el último snapshot."]}
+                         "Comprueba cobertura y límites de cada resultado. El grafo es el último snapshot."]
+                        + (["Se omitieron los turnos más antiguos por el límite de contexto del modelo."]
+                           if history_trimmed else [])}

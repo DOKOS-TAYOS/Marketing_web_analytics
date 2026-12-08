@@ -91,6 +91,35 @@ class ServerDataTests(unittest.TestCase):
             self.assertEqual(sum(r["clicks"] for r in wide["items"]), 1506)
             self.assertEqual(len(wide["coverage"]), 502)
 
+    def test_topic_ranking_uses_all_page_queries_and_selected_dates(self):
+        from unittest.mock import patch
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "analytics.sqlite"
+            prop = "sc-domain:example.com"
+            first, last = date(2026, 1, 1), date(2026, 1, 2)
+            page = "https://example.com/products"
+            title_only = "https://example.com/other"
+            for day, clicks in ((first, 3), (last, 40)):
+                store_day(db, SearchDay(prop, day, (
+                    SearchRow(page, "unrelated search", clicks, 100, 4),
+                    SearchRow("https://example.com/guide", "products", 50, 100, 2),
+                    SearchRow(title_only, "another search", 1, 10, 5),
+                ), 1, "visible_exhausted"))
+            ds = Dataset("demo", "Demo", root / "graph.json", db, prop)
+            snapshot = {"nodes": [{"url": title_only, "title": "Próducts guide"}]}
+            with patch("marketing_web_analytics.server.data.graph_data", return_value=snapshot):
+                result = aggregate(ds, first, last, "page", page_contains="PRODUCTS", sort="clicks")
+                self.assertEqual([(x["key"], x["clicks"]) for x in result["items"]],
+                                 [(page, 43), (title_only, 2)])
+                self.assertEqual(aggregate(ds, first, first, "page", page_contains="products",
+                                           sort="clicks")["items"][0]["clicks"], 3)
+                self.assertEqual(aggregate(ds, first, last, "page", page=page)["items"][0],
+                                 result["items"][0])
+                self.assertEqual(aggregate(ds, first, last, "page", page_contains="absent")["items"], [])
+                with self.assertRaises(ValueError):
+                    aggregate(ds, first, last, "query", page_contains="products")
+
     def test_inconsistent_coverage_rejected(self):
         import sqlite3
         from contextlib import closing

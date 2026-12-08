@@ -36,7 +36,7 @@ function chooseAiProvider(provider){
 function getServerProfiles(){
  if(!serverProviderPromise)serverProviderPromise=serverJSON("/api/v1/ai/providers").then(profiles=>{
   serverProfiles=profiles;chooseAiProvider(profiles.find(p=>p.provider==="openai")?.provider||profiles[0]?.provider||"");return profiles;
- });
+ }).catch(error=>{serverProviderPromise=null;throw error;});
  return serverProviderPromise;
 }
 $("ai-provider-toggle").addEventListener("click",()=>{
@@ -48,13 +48,13 @@ const serverError=e=>e instanceof Error?e.message:"Error de conexión";
 async function serverJSON(path,options={}){
  const response=await fetch(path,{credentials:"same-origin",cache:"no-store",redirect:"error",...options});
  if(!response.ok){
-  const messages={400:"Petición o intervalo no admitido. Comprueba las fechas y los datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:"El proveedor no ha respondido correctamente.",503:"Datos temporalmente no disponibles o límite de ejecución SQL alcanzado."};
+  const messages={400:"Petición o intervalo no admitido. Comprueba las fechas y los datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:path==="/api/v1/chat"?"No se pudo completar la petición de chat (IA, servidor o túnel).":"El servidor o el túnel no ha entregado los datos.",503:"Datos temporalmente no disponibles o límite de ejecución SQL alcanzado."};
   let message=messages[response.status]||"Error HTTP "+response.status;
   if(response.status===502&&path==="/api/v1/chat"){
    const reasons={transport:"No se pudo conectar o iniciar el proveedor de IA.",timeout:"El proveedor agotó el tiempo de inferencia.",http_status:"El proveedor rechazó la petición de inferencia.",invalid_response:"El proveedor devolvió un resultado no válido.",incomplete:"El proveedor no completó la respuesta.",response_limit:"La respuesta del proveedor superó el límite.",incomplete_or_refused:"El proveedor no completó o rechazó la respuesta.",refusal_or_format:"El proveedor rechazó la respuesta estructurada."};
    try{const body=await response.json(),code=body?.detail?.code;if(typeof code==="string"&&Object.hasOwn(reasons,code))message=reasons[code];}catch{}
   }
-  const id=response.headers.get("X-MWA-Request-ID");throw Error(message+(id?" · ID "+id:""));
+  const id=response.headers.get("X-MWA-Request-ID");const error=Error(message+(id?" · ID "+id:""));error.httpStatus=response.status;throw error;
  }
  return response.json();
 }
@@ -75,12 +75,64 @@ function ingestServerRecords(payload){
   observation:"Observación inválida.",coverage:"Cobertura inconsistente."
  });
 }
+// Keep read responses below tunnel/gateway limits. A split is safe only for
+// read-only requests; never retry chat or acquisition actions here.
+const SERVER_RECORD_WINDOW=31;
+function serverDateAdd(day,offset){
+ return new Date(Date.parse(day+"T00:00:00Z")+offset*86400000).toISOString().slice(0,10);
+}
+async function loadServerRecords(site,start,end,read=serverJSON){
+ const coverage=[],records=[];
+ const days=(Date.parse(end)-Date.parse(start))/86400000+1;
+ async function append(first,last){
+  let payload;
+  try{
+   payload=await read(serverPath(site,"viewer-records")+"?"+new URLSearchParams({start:first,end:last}));
+  }catch(error){
+   if(first===last||![413,502,503,504].includes(error.httpStatus))throw error;
+   const middle=serverDateAdd(first,Math.floor((Date.parse(last)-Date.parse(first))/86400000/2));
+   await append(first,middle);await append(serverDateAdd(middle,1),last);return;
+  }
+  const expected=(Date.parse(last)-Date.parse(first))/86400000+1;
+  if(payload.property!==site.property||payload.start!==first||payload.end!==last||
+     payload.days!==expected||!Array.isArray(payload.coverage)||!Array.isArray(payload.records)||
+     payload.coverage.some(row=>!Array.isArray(row)||row[0]<first||row[0]>last)||
+     payload.records.some(row=>!Array.isArray(row)||row[0]<first||row[0]>last))
+   throw Error("Ámbito de datos inconsistente.");
+  for(const row of payload.coverage)coverage.push(row);
+  for(const row of payload.records)records.push(row);
+ }
+ for(let offset=0;offset<days;offset+=SERVER_RECORD_WINDOW){
+  await append(serverDateAdd(start,offset),serverDateAdd(start,Math.min(days-1,offset+SERVER_RECORD_WINDOW-1)));
+ }
+ return {property:site.property,start,end,days,coverage,records};
+}
+const serverPeriodNotice=text("p",null,"muted");
+serverPeriodNotice.hidden=true;
+serverPeriodNotice.id="server-period-notice";
+serverPeriodNotice.setAttribute("role","status");
+$("status").after(serverPeriodNotice);
+function showAppliedPeriod(){
+ const period=serverChatPeriod();
+ const applied=analytics?analytics.start+" / "+analytics.end:"sin datos aplicados";
+ const stale=!!serverCurrent?.has_analytics&&(!period||!analytics||analytics.start!==period.start||analytics.end!==period.end);
+ serverPeriodNotice.hidden=!serverCurrent?.has_analytics;
+ serverPeriodNotice.textContent=(stale?"Visor pendiente de actualizar · ":"Visor · ")+applied;
+}
+const originalServerSyncChat=syncChat;
+syncChat=function(){originalServerSyncChat();showAppliedPeriod();};
+for(const id of ["start","end"])for(const event of ["input","change"])$(id).addEventListener(event,showAppliedPeriod);
+$("date-start").addEventListener("click",showAppliedPeriod);
+const originalChatPlanOK=chatPlanOK;
+chatPlanOK=function(p){return p?.operation==="page_contains"?p.group==="page"&&p.page===null&&typeof p.query==="string"&&p.query.trim().length>0&&p.query.length<=200&&originalChatPlanOK({...p,operation:"metrics"}):originalChatPlanOK(p);};
 async function applyServerDates(){
  if(!serverCurrent?.has_analytics)return;
  if(!dateOK($("start").value)||!dateOK($("end").value)||$("start").value>$("end").value)throw Error("Fechas inválidas.");
  const start=$("start").value,end=$("end").value;
- const payload=await serverJSON(serverPath(serverCurrent,"viewer-records")+"?"+new URLSearchParams({start,end}));
- if(payload.property!==serverCurrent.property||payload.start!==start||payload.end!==end)throw Error("Ámbito de datos inconsistente.");
+ const site=serverCurrent;
+ const payload=await loadServerRecords(site,start,end);
+ if(serverCurrent!==site||$("start").value!==start||$("end").value!==end)throw Error("El intervalo cambió durante la carga; vuelve a aplicarlo.");
+ // Commit the entire interval atomically, never expose a partial window.
  ({metrics,queries,analystData,analytics}=ingestServerRecords(payload));
  refresh();renderAnalysis();info();invalidateChat();
 }
@@ -130,6 +182,13 @@ $("apply").addEventListener("click",async()=>{
  try{await applyServerDates();}catch(e){status(serverError(e)+" El chat conserva el intervalo seleccionado; el visor conserva sus últimos datos aplicados.",true);}
  finally{setServerBusy(false);}
 });
+const originalServerShowAnalysis=showAnalysis;
+showAnalysis=function(name){
+ const previous=analystView;
+ originalServerShowAnalysis(name);
+ const period=serverChatPeriod();
+ if(previous==="chat"&&["pages","terms","history","reports","explore"].includes(name)&&!serverBusy&&serverCurrent?.has_analytics&&period&&(!analytics||analytics.start!==period.start||analytics.end!==period.end))$("apply").click();
+};
 async function updateChatBudget(){
  try{
   const result=await serverJSON("/api/v1/ai/usage");
@@ -153,15 +212,127 @@ chatAdapter={
  after:async()=>{await updateChatBudget();}
 };
 $("chat-mode-note").textContent="IA interpreta la pregunta; las métricas se calculan sobre los datos.";
+// Server/Sites graph presentation. The crawl snapshot is already validated
+// against allowed_hosts by validateGraph; off-site hyperlinks never become
+// graph nodes. Keep the offline viewer and its committed build unchanged.
+let serverExplicitMapFocus=null;
+const originalInstallGraph=installGraph;
+installGraph=function(g,name){serverExplicitMapFocus=null;return originalInstallGraph(g,name);};
+const originalChoose=choose;
+choose=function(id,reveal){if(byId.has(id))serverExplicitMapFocus=id;return originalChoose(id,reveal);};
+function serverMapDegree(id){return (incoming.get(id)?.length||0)+(outgoing.get(id)?.length||0);}
+sectionKey=function(n){
+ if(sectionGraph!==graph){
+  sectionGraph=graph;sectionKeys=new Map();
+  const entries=[],parents=new Map(),children=new Map();
+  for(const node of graph?.nodes||[]){
+   const u=new URL(node.url),parts=u.pathname.split("/").filter(Boolean);
+   const depth=/^[a-z]{2}(?:-[a-z]{2})?$/i.test(parts[0]||"")&&parts.length>1?2:1;
+   const parent=u.host+"/"+parts.slice(0,depth).join("/");
+   const child=parts.length>depth?u.host+"/"+parts.slice(0,depth+1).join("/"):parent;
+   entries.push({id:node.id,host:u.host,parent,child,parts});
+   parents.set(parent,(parents.get(parent)||0)+1);
+   children.set(child,(children.get(child)||0)+1);
+  }
+  const totals=new Map();
+  for(const {id,host,parent,child,parts} of entries){
+   // Split sizeable sections only where actual URL subtrees exist.
+   const key=!parts.length?host+"/":parents.get(parent)===1?host+"/(otras)":
+    parents.get(parent)>=12&&child!==parent&&children.get(child)>=3?child:parent;
+   sectionKeys.set(id,key);totals.set(key,(totals.get(key)||0)+1);
+  }
+  sectionPalette=new Map([...totals].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([key],i)=>[key,GROUP_COLORS[i%GROUP_COLORS.length]]));
+ }
+ return sectionKeys.get(n.id)||new URL(n.url).host+"/";
+};
+clusterSeeds=function(nodes){
+ const groups=new Map(),seeds=new Map(),placed=[];
+ for(const n of nodes){const key=sectionKey(n);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(n);}
+ const ordered=[...groups].sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0]));
+ // Place non-overlapping circular islands on concentric candidate rings,
+ // rather than the shelf/grid packing used by the shared viewer.
+ for(const [g,members] of ordered){
+  const r=48+45*Math.sqrt(Math.max(0,members.length-1)),gap=75;
+  let x=0,y=0;
+  if(placed.length){
+   let found=false;
+   for(let ring=1;!found;ring++){
+    const distance=ring*48,slots=Math.max(8,Math.ceil(2*Math.PI*distance/48));
+    for(let i=0;i<slots;i++){
+     const a=2*Math.PI*i/slots+ring*.618;
+     const px=distance*Math.cos(a),py=distance*Math.sin(a);
+     if(placed.every(p=>Math.hypot(px-p.x,py-p.y)>=r+p.r+gap)){x=px;y=py;found=true;break;}
+    }
+   }
+  }
+  placed.push({x,y,r,g});
+  members.sort((a,b)=>serverMapDegree(b.id)-serverMapDegree(a.id)||a.url.localeCompare(b.url));
+  members.forEach((n,i)=>{
+   const a=i*2.39996323,d=45*Math.sqrt(i),px=x+Math.cos(a)*d,py=y+Math.sin(a)*d;
+   seeds.set(n.id,{x:px,y:py,cx:x,cy:y,g});
+  });
+ }
+ return {seeds,count:groups.size,placed};
+};
+let serverEdgeMaximum=1;
+function serverEdgeWeight(e){
+ const a=serverMapDegree(e.source),b=serverMapDegree(e.target);
+ return .7*Math.log1p(Math.min(a,b))+.3*Math.log1p(Math.max(a,b));
+}
+const originalRenderMap=renderMap;
+renderMap=function(items=filtered()){
+ // Only the configured scope participates, including focus neighbors.
+ const hosts=new Set(graph.allowed_hosts??[new URL(graph.site).hostname]);
+ const scoped=items.filter(n=>hosts.has(new URL(n.url).hostname));
+ const result=originalRenderMap(scoped);
+ if(!routeMap){
+  // If the shared edge budget is reached, retain the most informative
+  // connections instead of the first links in node iteration order.
+  if(mapCountTotal>MAP_EDGES){
+   const ranked=[];
+   for(const n of visible)for(const e of outgoing.get(n.id))if(coords.has(e.target))ranked.push(e);
+   ranked.sort((a,b)=>serverEdgeWeight(b)-serverEdgeWeight(a)||a.source.localeCompare(b.source)||a.target.localeCompare(b.target));
+   $("edges").replaceChildren();edgeElements=[];
+   for(const e of ranked.slice(0,MAP_EDGES)){
+    const el=svg("path",{d:edgeGeometry(e),class:"edge","marker-end":"none"});
+    $("edges").append(el);edgeElements.push([el,e]);
+   }
+  }
+  serverEdgeMaximum=Math.max(1,...edgeElements.map(([,e])=>serverEdgeWeight(e)));
+  highlight(selected);
+ }
+ return result;
+};
+const originalHighlight=highlight;
+highlight=function(id){
+ // An implicit initial inspector selection is not a request to draw a hub's
+ // entire neighborhood. Explicit selection, keyboard focus and hover are.
+ const focused=document.activeElement?.dataset?.id===id||hovering;
+ const actual=!routeMap&&serverExplicitMapFocus!==id&&id===selected&&!focused?null:id;
+ originalHighlight(actual);
+ if(routeMap)return;
+ for(const [el,e] of edgeElements){
+  if(el.classList.contains("active")){el.style.removeProperty("opacity");el.style.removeProperty("stroke-width");continue;}
+  const weight=Math.min(1,serverEdgeWeight(e)/serverEdgeMaximum);
+  const cross=$("layout-mode").value==="clusters"&&sectionKey(byId.get(e.source))!==sectionKey(byId.get(e.target));
+  const strength=(.025+.32*weight**1.5)*(cross?.35:1)*(actual?.45:1);
+  el.style.opacity=String(Math.min(.65,strength));
+  el.style.strokeWidth=String(.5+1.1*weight);
+  el.setAttribute("marker-end","none");
+ }
+};
 async function initializeServer(){
  try{
   serverCatalog=await serverJSON("/api/v1/sites");
   $("server-site").replaceChildren(...serverCatalog.map(item=>{const o=text("option",item.label);o.value=item.id;return o;}));
   $("server-site").disabled=$("server-reload").disabled=!serverCatalog.length;
-  const profiles=await getServerProfiles();
-  syncChat();
-  if(profiles.length)await updateChatBudget();else $("chat-budget").textContent="IA desactivada";
+  // Provider discovery cannot prevent the viewer from opening its data.
+  const profilesReady=getServerProfiles().then(async profiles=>{
+   syncChat();
+   if(profiles.length)await updateChatBudget();else $("chat-budget").textContent="IA desactivada";
+  }).catch(()=>{$("chat-budget").textContent="Configuración de IA no disponible";syncChat();});
   if(serverCatalog.length)await selectServerSite();
+  await profilesReady;
  }catch(e){status(serverError(e),true);}
 }
 initializeServer();
