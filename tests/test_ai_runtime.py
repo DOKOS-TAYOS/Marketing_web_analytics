@@ -140,6 +140,23 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(client.get("/api/v1/ai/usage", auth=self.auth).json()["openai"],
                                  usage)
 
+    def test_basic_topic_ranking_uses_current_dates(self) -> None:
+        from fastapi.testclient import TestClient
+        from marketing_web_analytics.ai.providers import Usage
+        from marketing_web_analytics.server.app import create_app
+
+        plan = self.plan("page_contains", "page", "/a")
+        body = {**self.body, "question": "Rank pages matching /a"}
+        with patch("marketing_web_analytics.server.data.graph_data", return_value={"nodes": []}), \
+             patch("marketing_web_analytics.ai.providers.StructuredProvider.generate",
+                   return_value=(plan, Usage(10, 5, 0))):
+            with TestClient(create_app(self.settings)) as client:
+                for start, clicks in (("2026-11-02", 6), ("2026-11-01", 8)):
+                    response = client.post("/api/v1/chat", json={**body, "start": start},
+                                           auth=self.auth, headers=self.headers)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertEqual(response.json()["data"]["items"][0]["clicks"], clicks)
+
     def test_conversation_context_and_privacy(self) -> None:
         from fastapi.testclient import TestClient
         from marketing_web_analytics.ai.providers import Usage
