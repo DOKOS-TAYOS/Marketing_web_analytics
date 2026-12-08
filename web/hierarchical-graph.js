@@ -99,6 +99,21 @@ function hgProject(snapshot,tree,expanded,includes,excludes){
  return {frontier,counts,groups,edges,pages:assignment.size,total,occurrences,internal:frontier.reduce((sum,g)=>sum+g.internal,0)};
 }
 function hgLayout(tree,projection,expanded){
+ // Aggregate the undirected placement affinity at the lowest common
+ // ancestor of the two visible endpoints. This changes placement only;
+ // the actual graph edges remain directed and exactly counted.
+ const ancestors=new Map(),affinity=new Map();
+ for(const group of projection.frontier){
+  const chain=[];for(let n=group.node;n;n=n.parent)chain.push(n.key);
+  ancestors.set(group.key,chain.reverse());
+ }
+ const pair=(a,b)=>JSON.stringify(a<b?[a,b]:[b,a]);
+ for(const edge of projection.edges){
+  const a=ancestors.get(edge.source),b=ancestors.get(edge.target);
+  let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;
+  if(i>=a.length||i>=b.length)continue;
+  const key=pair(a[i],b[i]);affinity.set(key,(affinity.get(key)||0)+edge.count);
+ }
  // Pack bounded sibling circles in deterministic radial islands. A branch
  // expands in its own enclosing circle, rather than a global force solve.
  function pack(items){
@@ -110,11 +125,15 @@ function hgLayout(tree,projection,expanded){
     // Try tangencies around already placed islands; choose the valid
     // position nearest the origin. A rightmost fallback is always disjoint.
     let best=Infinity;
+    const related=placed.map(p=>[p,Math.log1p(affinity.get(pair(item.node.key,p.node.key))||0)]).filter(([,w])=>w>0);
+    const totalWeight=related.reduce((sum,[,w])=>sum+w,0);
     for(const anchor of placed)for(let i=0;i<32;i++){
      const a=i*2*Math.PI/32+.18,d=anchor.r+item.r+25;
-     const px=anchor.x+d*Math.cos(a),py=anchor.y+d*Math.sin(a),distance=Math.hypot(px,py);
-     if(distance<best&&placed.every(p=>Math.hypot(px-p.x,py-p.y)>=p.r+item.r+24)){
-      x=px;y=py;best=distance;found=true;
+     const px=anchor.x+d*Math.cos(a),py=anchor.y+d*Math.sin(a);
+     // Keep a compact island while preferring close strongly linked siblings.
+     const score=Math.hypot(px,py)+.7*(totalWeight?related.reduce((sum,[p,w])=>sum+w*Math.hypot(px-p.x,py-p.y),0)/totalWeight:0);
+     if(score<best&&placed.every(p=>Math.hypot(px-p.x,py-p.y)>=p.r+item.r+24)){
+      x=px;y=py;best=score;found=true;
      }
     }
     if(!found){x=Math.max(...placed.map(p=>p.x+p.r))+item.r+25;y=0;}
@@ -196,7 +215,17 @@ function hgLayout(tree,projection,expanded){
   if(!n)return;
   change(()=>{
    if(action==="only"){includes.clear();excludes.clear();expanded=baseExpanded();includes.add(n.key);}
-   else if(action==="add"){includes.add(n.key);excludes.delete(n.key);for(let p=n.parent;p;p=p.parent)excludes.delete(p.key);}
+   else if(action==="add"){
+    // With no inclusion filter, all zones are already included; adding
+    // restores exclusions rather than unexpectedly restricting the view.
+    if(includes.size){
+     let covered=false;for(let p=n;p;p=p.parent)if(includes.has(p.key))covered=true;
+     if(!covered)includes.add(n.key);
+    }
+    const todo=[n];while(todo.length){const x=todo.pop();excludes.delete(x.key);
+     if(x!==n)includes.delete(x.key);for(const child of x.children)todo.push(child);}
+    for(let p=n.parent;p;p=p.parent)excludes.delete(p.key);
+   }
    else{excludes.add(n.key);includes.delete(n.key);}
    if(action!=="hide")scopeAncestors();
   });
@@ -205,12 +234,33 @@ function hgLayout(tree,projection,expanded){
  controls.append(search,scopeSelect,scopeButton("Mostrar solo","only"),scopeButton("Añadir zona","add"),scopeButton("Ocultar zona","hide"),
   button("Toda la web",()=>change(()=>{includes.clear();excludes.clear();expanded=baseExpanded();})),
   button("Contraer todo",()=>change(()=>{expanded=baseExpanded();})),levelLabel,
+  button("Quitar foco",()=>{if(projection)showDetail(null);}),
   button("−",()=>setZoom(zoom/1.25)),button("+",()=>setZoom(zoom*1.25)),button("Ajustar",()=>setZoom(1)));
  panel.append(controls,scopeChips,expandedBar,notice,body);
- function setZoom(value){
+ function setZoom(value,anchor=null){
+  const old=zoom,x=anchor?.x??viewport.clientWidth/2,y=anchor?.y??viewport.clientHeight/2;
+  const left=viewport.scrollLeft,top=viewport.scrollTop;
   zoom=Math.max(1,Math.min(8,value));drawing.style.width=(zoom*100)+"%";drawing.style.height=(zoom*100)+"%";
-  if(zoom===1){viewport.scrollLeft=0;viewport.scrollTop=0;}
+  viewport.scrollLeft=zoom===1?0:(left+x)*zoom/old-x;
+  viewport.scrollTop=zoom===1?0:(top+y)*zoom/old-y;
  }
+ viewport.addEventListener("wheel",event=>{
+  if(!event.ctrlKey)return;event.preventDefault();
+  const rect=viewport.getBoundingClientRect();
+  setZoom(zoom*Math.exp(-event.deltaY*.002),{x:event.clientX-rect.left,y:event.clientY-rect.top});
+ },{passive:false});
+ drawing.addEventListener("click",event=>{if(event.target===drawing&&projection)showDetail(null);});
+ let drag=null;
+ drawing.addEventListener("pointerdown",event=>{
+  if(event.button!==0||event.target.closest("[role=button]")&&event.target!==drawing)return;
+  drag={id:event.pointerId,x:event.clientX,y:event.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};
+  drawing.setPointerCapture(event.pointerId);
+ });
+ drawing.addEventListener("pointermove",event=>{
+  if(!drag||drag.id!==event.pointerId)return;
+  viewport.scrollLeft=drag.left+drag.x-event.clientX;viewport.scrollTop=drag.top+drag.y-event.clientY;
+ });
+ for(const event of ["pointerup","pointercancel","lostpointercapture"])drawing.addEventListener(event,()=>{drag=null;});
  function searchZones(){
   const q=search.value.trim().toLocaleLowerCase(),old=scopeSelect.value;
   scopeSelect.replaceChildren();
@@ -219,12 +269,12 @@ function hgLayout(tree,projection,expanded){
   const list=[];
   for(const n of tree.index.values()){
    if(n===tree.root||n.batch)continue;
-   if(q&&!(n.path+" "+n.label).toLocaleLowerCase().includes(q))continue;
+   if(q&&!(n.path+" "+n.label+" "+(n.page?.title||"")+" "+(n.page?.url||"")).toLocaleLowerCase().includes(q))continue;
    if(!q&&n.parent!==tree.root&&n.parent?.parent!==tree.root)continue;
    list.push(n);
   }
   list.sort((a,b)=>b.pages-a.pages||a.path.localeCompare(b.path));
-  for(const n of list.slice(0,60)){const o=text("option",n.path+" · "+n.pages+" URL");o.value=n.key;scopeSelect.append(o);}
+  for(const n of list.slice(0,60)){const o=text("option",(n.page?.url||n.path)+" · "+n.pages+" URL");o.value=n.key;scopeSelect.append(o);}
   if([...scopeSelect.options].some(o=>o.value===old))scopeSelect.value=old;
   if(!scopeSelect.options.length){const o=text("option","Sin coincidencias");o.value="";scopeSelect.append(o);}
  }
@@ -233,8 +283,9 @@ function hgLayout(tree,projection,expanded){
  function chip(label,fn){const b=button(label+" ×",fn);b.classList.add("hg-chip");return b;}
  function renderChips(){
   scopeChips.replaceChildren(text("strong",includes.size?"Zonas incluidas:":"Alcance: toda la web (salvo zonas ocultas)"));
-  for(const key of includes){const n=tree.index.get(key);scopeChips.append(chip(n.path||n.label,()=>change(()=>includes.delete(key))));}
-  for(const key of excludes){const n=tree.index.get(key);scopeChips.append(chip("Oculta: "+(n.path||n.label),()=>change(()=>excludes.delete(key))));}
+  const name=n=>n.batch?n.path+" · "+n.label:(n.page?.url||n.path||n.label);
+  for(const key of includes){const n=tree.index.get(key);scopeChips.append(chip(name(n),()=>change(()=>includes.delete(key))));}
+  for(const key of excludes){const n=tree.index.get(key);scopeChips.append(chip("Oculta: "+name(n),()=>change(()=>excludes.delete(key))));}
   expandedBar.replaceChildren(text("strong","Ramas desplegadas:"));
   for(const key of expanded){const n=tree.index.get(key);if(!n||n===tree.root||!projection.counts.get(key)||n.parent===tree.root&&tree.root.children.length===1)continue;
    expandedBar.append(chip(n.batch?n.label:n.path,()=>collapse(n)));}
@@ -248,7 +299,7 @@ function hgLayout(tree,projection,expanded){
    el.classList.toggle("hg-active",!!on);el.classList.toggle("hg-dim",!!key&&!on);
   }
   const group=projection.groups.get(key),n=tree.index.get(key);
-  detailTitle.textContent=n?(n.batch?n.label:n.path):"Detalle";
+  detailTitle.textContent=n?(n.batch?n.path+" · "+n.label:(n.page?.url||n.path)):"Detalle";
   if(!n){detailBody.append(text("p","Selecciona o enfoca un nodo para ver sus enlaces agregados.","muted"));return;}
   detailBody.append(text("p",fmt(projection.counts.get(key)||0)+" de "+fmt(n.pages)+" URL de la rama"));
   if(group){
@@ -291,9 +342,17 @@ function hgLayout(tree,projection,expanded){
   const eligible=projection.edges.filter(e=>e.count>=Number(level.value));
   const shown=eligible.slice(0,HG_EDGES),maximum=Math.max(1,shown[0]?.count||1);
   const reciprocal=new Set(shown.map(e=>JSON.stringify([e.source,e.target])));
+  // Use one stable color per top-level URL branch; nested islands retain it.
+  function color(n){
+   let p=n;
+   const singleHost=tree.root.children.length===1&&!tree.root.children[0].page;
+   while(p.parent&&p.parent!==tree.root&&!(singleHost&&p.parent===tree.root.children[0]))p=p.parent;
+   return GROUP_COLORS[Math.floor(hash(p.key)*GROUP_COLORS.length)%GROUP_COLORS.length];
+  }
   for(const h of layout.halos){
    const el=svg("g",{class:"hg-halo"});
-   el.append(svg("circle",{cx:h.x,cy:h.y,r:h.r}),svg("rect",{x:h.x-78,y:h.y-h.r-10,width:156,height:26,rx:13,class:"hg-halo-label-bg"}));
+   const ring=svg("circle",{cx:h.x,cy:h.y,r:h.r});ring.style.stroke=color(h.node);
+   el.append(ring,svg("rect",{x:h.x-78,y:h.y-h.r-10,width:156,height:26,rx:13,class:"hg-halo-label-bg"}));
    const label=svg("text",{x:h.x,y:h.y-h.r+8,"text-anchor":"middle",class:"hg-halo-label"});label.textContent="− "+h.node.label.slice(0,20);el.append(label);
    // Only the label is interactive; the filled enclosure must not intercept
    // clicks on edges or sibling nodes.
@@ -313,6 +372,7 @@ function hgLayout(tree,projection,expanded){
   for(const g of projection.frontier){
    const n=g.node,p=layout.points.get(n.key),el=svg("g",{class:"hg-node"+(n.page?" hg-page":" hg-branch"),transform:"translate("+p.x+" "+p.y+")","data-hg-key":n.key});
    const top=svg("circle",{r:p.r}),count=svg("text",{y:5,"text-anchor":"middle",class:"hg-count"});
+   el.style.setProperty("--hg-branch-color",color(n));
    count.textContent=n.page?"1":fmt(g.pages);el.append(top,count);
    const tag=svg("text",{y:p.r+17,"text-anchor":"middle",class:"hg-label"});
    tag.textContent=(n.page?"": "+ ")+n.label.slice(0,23)+(n.label.length>23?"…":"");el.append(tag);
@@ -321,12 +381,12 @@ function hgLayout(tree,projection,expanded){
    nodes.append(el);nodeViews.set(n.key,el);
   }
   notice.textContent=fmt(projection.pages)+"/"+fmt(source.nodes.length)+" URL representadas · "+fmt(projection.frontier.length)+" nodos agregados · "+fmt(projection.total)+" enlaces de URL ("+fmt(projection.internal)+" dentro de los nodos) · "+fmt(shown.length)+"/"+fmt(projection.edges.length)+" conexiones entre nodos dibujadas"+(shown.length<projection.edges.length?" · Las restantes siguen en el detalle.":"");
-  setZoom(1);showDetail(active&&tree.index.has(active)?active:null);
+  setZoom(zoom);showDetail(active&&tree.index.has(active)?active:null);
  }
  function refresh(){
   if(!graph)return;
   if(source!==graph){
-   source=graph;tree=hgTree(graph);includes=new Set();excludes=new Set();expanded=baseExpanded();active=null;search.value="";searchZones();
+   source=graph;tree=hgTree(graph);includes=new Set();excludes=new Set();expanded=baseExpanded();active=null;zoom=1;search.value="";searchZones();
   }
   projection=hgProject(source,tree,expanded,includes,excludes);render();
  }
