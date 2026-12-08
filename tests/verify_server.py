@@ -59,10 +59,15 @@ def main() -> None:
                                        {"type":"result","ref":"r3"},{"type":"result","ref":"r2"}]},
         ])
         basic_context = []
+        history_context = []
 
         def generate_step(model, request):
             if request.name == "chat_agent":
                 if request.schema is LocalPlanStep:
+                    if request.data["question"].startswith("Total "):
+                        history_context.append(request.data)
+                        return LocalPlanStep.model_validate({"step":{"tool":"site_totals","page":None,"query":None},
+                            "presentation":"table","language":"en"}), Usage(10,5)
                     return LocalPlanStep.model_validate({"step":{"tool":"advanced"},
                         "presentation":"auto","language":"en"}), Usage(10,5)
                 return request.schema.model_validate({"step":next(agent_steps)}), Usage(10,5)
@@ -96,8 +101,12 @@ def main() -> None:
                     subprocess.run(["node", str(Path(__file__).with_name("verify_server.mjs")),
                                     browser, f"http://127.0.0.1:{port}/", str(root)],
                                    timeout=60, check=True)
-                    if generate.call_count != 7:
-                        raise RuntimeError("Expected three basic, one planner and three advanced inferences")
+                    if generate.call_count != 10:
+                        raise RuntimeError("Expected prior seven inferences plus three full-history planner calls")
+                    if (len(history_context) != 3 or history_context[1]["start"] != "2024-01-01"
+                            or history_context[1]["history"][0]["start"] != history_context[0]["start"]
+                            or history_context[2]["history"] or history_context[2]["start"] != "2024-01-01"):
+                        raise RuntimeError("Local planner must receive new full-history dates and separate histories")
                     history_turn = basic_context[1].get("history", [])
                     if (len(history_turn) != 1 or history_turn[0].get("start") != "2026-11-02"
                             or basic_context[1]["start"] != "2026-11-01"):

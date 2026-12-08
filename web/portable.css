@@ -239,3 +239,10 @@ header #diagnostics-panel{max-height:min(65dvh,700px);overflow:auto;overscroll-b
 :root[data-theme=dark] .url-evidence-active{background:#153a2a;color:#a6e4be;border-color:#3c7455}
 #backlinks-status,#url-history-status{overflow-wrap:anywhere}
 #backlinks-table small,#url-history-table small{display:block;margin-top:3px;overflow-wrap:anywhere}
+
+/* Focused real links are independent of the background sampling budget. */
+#map .edge.focus-overlayed{opacity:0}
+#focus-edges,#focus-nodes{pointer-events:none}
+#focus-edges .focus-link{fill:none;stroke:var(--accent);stroke-width:1.9;opacity:.92;vector-effect:non-scaling-stroke}
+#focus-edges .focus-external{stroke-dasharray:4 3;opacity:.7}
+#focus-nodes .focus-ghost{fill:var(--map-bg);stroke:var(--accent);stroke-width:1.2;stroke-dasharray:2 1;vector-effect:non-scaling-stroke}

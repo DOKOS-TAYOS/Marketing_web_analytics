@@ -59,6 +59,38 @@ class ServerDataTests(unittest.TestCase):
             self.assertEqual(aggregate(ds, day, day, "total", query="absent")["items"], [])
 
 
+    def test_full_history_aggregates_and_series_cover_both_ends(self) -> None:
+        from history_fixture import create_history
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "history.sqlite"
+            start, end = create_history(db, rows_per_day=3)
+            ds = Dataset("history", "History", root / "graph.json", db, "sc-domain:example.com")
+            result = aggregate(ds, start, end, "total")
+            self.assertEqual(result["requested_days"], 502)
+            self.assertEqual(len(result["coverage"]), 502)
+            self.assertEqual(result["items"][0]["clicks"], 1506)
+            self.assertEqual(result["items"][0]["impressions"], 3012)
+            self.assertEqual(result["items"][0]["position"], 3.0)
+            ranking = aggregate(ds, start, end, "query", limit=1)
+            self.assertEqual(ranking["items"][0]["clicks"], 502)
+            self.assertTrue(ranking["has_next"])
+            series = aggregate(ds, start, end, "day", limit=366, whole_series=True)
+            self.assertEqual(series["bucket_days"], 2)
+            self.assertEqual(len(series["items"]), 251)
+            self.assertFalse(series["has_next"])
+            self.assertEqual(series["items"][0]["key"], start.isoformat())
+            self.assertEqual(sum(r["clicks"] for r in series["items"]), 1506)
+            self.assertEqual(sum(r["impressions"] for r in series["items"]), 3012)
+            daily = aggregate(ds, start, end, "day", limit=None)
+            self.assertEqual(len(daily["items"]), 502)
+            self.assertEqual(daily["items"][-1]["key"], end.isoformat())
+            # A request extending beyond observed data must not fabricate rows.
+            wide = aggregate(ds, date(2000,1,1), date(2030,1,1), "day", limit=50, whole_series=True)
+            self.assertLessEqual(len(wide["items"]), 50)
+            self.assertEqual(sum(r["clicks"] for r in wide["items"]), 1506)
+            self.assertEqual(len(wide["coverage"]), 502)
+
     def test_inconsistent_coverage_rejected(self):
         import sqlite3
         from contextlib import closing

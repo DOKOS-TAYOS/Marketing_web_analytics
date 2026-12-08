@@ -136,6 +136,12 @@ def main() -> None:
         pages.append(Page(seed+"sin-enlaces", 200, title="Página sin enlaces"))
         edges.append((seed, seed+"pendiente"))
         write_snapshot(root/"dense.json", build_graph(seed, "dense-preview", pages, edges))
+        # More internal edges than the background renderer permits; every
+        # incident edge must still be visible on focus.
+        budget_urls = [seed] + [seed + f"section-{i%4}/p-{i}" for i in range(1,64)]
+        budget_pages = [Page(url,200,title=f"Budget {i}") for i,url in enumerate(budget_urls)]
+        budget_edges = [(a,b) for a in budget_urls for b in budget_urls if a != b]
+        write_snapshot(root/"over-budget.json",build_graph(seed,"over-budget",budget_pages,budget_edges))
         # Representative large-site graph; no real network or corporate data.
         count = 15_000
         urls = [seed] + [seed + f"section-{i % 20}/page-{i}" for i in range(1, count)]

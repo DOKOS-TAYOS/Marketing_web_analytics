@@ -47,7 +47,15 @@ const serverError=e=>e instanceof Error?e.message:"Error de conexión";
 
 async function serverJSON(path,options={}){
  const response=await fetch(path,{credentials:"same-origin",cache:"no-store",redirect:"error",...options});
- if(!response.ok){const messages={400:"Petición o intervalo no admitido. Comprueba las fechas y los datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:"El proveedor no ha respondido correctamente.",503:"Datos temporalmente no disponibles."};const id=response.headers.get("X-MWA-Request-ID");throw Error((messages[response.status]||"Error HTTP "+response.status)+(id?" · ID "+id:""));}
+ if(!response.ok){
+  const messages={400:"Petición o intervalo no admitido. Comprueba las fechas y los datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:"El proveedor no ha respondido correctamente.",503:"Datos temporalmente no disponibles o límite de ejecución SQL alcanzado."};
+  let message=messages[response.status]||"Error HTTP "+response.status;
+  if(response.status===502&&path==="/api/v1/chat"){
+   const reasons={transport:"No se pudo conectar o iniciar el proveedor de IA.",timeout:"El proveedor agotó el tiempo de inferencia.",http_status:"El proveedor rechazó la petición de inferencia.",invalid_response:"El proveedor devolvió un resultado no válido.",incomplete:"El proveedor no completó la respuesta.",response_limit:"La respuesta del proveedor superó el límite.",incomplete_or_refused:"El proveedor no completó o rechazó la respuesta.",refusal_or_format:"El proveedor rechazó la respuesta estructurada."};
+   try{const body=await response.json(),code=body?.detail?.code;if(typeof code==="string"&&Object.hasOwn(reasons,code))message=reasons[code];}catch{}
+  }
+  const id=response.headers.get("X-MWA-Request-ID");throw Error(message+(id?" · ID "+id:""));
+ }
  return response.json();
 }
 function serverPath(site,part){return "/api/v1/sites/"+encodeURIComponent(site.id)+"/"+part;}
@@ -107,9 +115,19 @@ async function selectServerSite(){
 }
 $("server-site").addEventListener("change",selectServerSite);
 $("server-reload").addEventListener("click",selectServerSite);
+// Chat reads fixed SQL aggregates directly. Selecting the entire history
+// here must not first download every raw observation into browser memory.
+$("date-all").addEventListener("click",event=>{
+ if(analystView!=="chat"||serverBusy||!serverCurrent?.has_analytics)return;
+ const option=$("property").selectedOptions[0];
+ if(!option?.dataset.start||!option.dataset.end)return;
+ event.stopImmediatePropagation();
+ $("start").value=option.dataset.start;$("end").value=option.dataset.end;
+ syncChat();chatNotice("Todo el histórico seleccionado para el chat. Aplica las fechas al visor solo si necesitas actualizar sus otras vistas.");
+},true);
 $("apply").addEventListener("click",async()=>{
  if(serverBusy)return;setServerBusy(true);
- try{await applyServerDates();}catch(e){if(analytics){$("start").value=analytics.start;$("end").value=analytics.end;}status(serverError(e),true);}
+ try{await applyServerDates();}catch(e){status(serverError(e)+" El chat conserva el intervalo seleccionado; el visor conserva sus últimos datos aplicados.",true);}
  finally{setServerBusy(false);}
 });
 async function updateChatBudget(){
@@ -125,7 +143,7 @@ chatAdapter={
  ready:()=>!serverBusy&&!!serverCurrent&&!!graph&&!!serverChatPeriod(),
  request:async(question,history,provider,allowCloud)=>{
   const period=serverChatPeriod();
-  if(!period)throw Error("Selecciona un intervalo válido de hasta 366 días.");
+  if(!period)throw Error("Selecciona un intervalo de fechas válido.");
   const advanced=$("chat-advanced").checked;
   const body={provider,site_id:serverCurrent.id,...period,question,allow_cloud:allowCloud,history,advanced,allow_cloud_results:advanced&&allowCloud};
   while(history.length&&chatBytes(body)>16000){history.shift();pruneChatPlans(history);}

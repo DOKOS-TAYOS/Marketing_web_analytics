@@ -14,7 +14,7 @@ from .providers import StructuredRequest
 
 MAX_QUESTION = 1500
 MAX_CHAT_BODY = 16 * 1024
-PROMPT_VERSION = "chat-plan-v5"
+PROMPT_VERSION = "chat-plan-v6"
 MAX_HISTORY_TURNS = 4
 
 
@@ -73,7 +73,7 @@ class ChatHistoryTurn(BaseModel):
             raise ValueError("Invalid history question")
         if (self.start is None) != (self.end is None) or (
                 self.start is not None and self.end is not None
-                and not 0 <= (self.end - self.start).days < 366):
+                and self.start > self.end):
             raise ValueError("Invalid historical date metadata")
         return self
 
@@ -95,7 +95,7 @@ class ChatRequest(BaseModel):
         if (not _valid_question(self.question)
                 or len(self.history) > MAX_HISTORY_TURNS
                 or not 1 <= len(self.site_id) <= 64
-                or not 0 <= (self.end - self.start).days < 366):
+                or self.start > self.end):
             raise ValueError("Invalid chat question, history, site or dates")
         evidence: list[str] = []
         for turn in self.history:
@@ -172,14 +172,14 @@ def _period(rows: list[dict], coverage: list[dict], start: date, end: date) -> d
 
 def _compare(dataset: Dataset, request: ChatRequest, plan: ChatPlan) -> dict:
     days = (request.end - request.start).days + 1
-    if days > 183 or request.start.toordinal() <= days:
-        raise ValueError("Comparison requires at most 183 days and a valid previous interval")
+    if request.start.toordinal() <= days:
+        raise ValueError("Comparison requires a valid preceding calendar interval")
     previous_start = request.start - timedelta(days=days)
     previous_end = request.start - timedelta(days=1)
     # Read both adjacent periods in the same SQLite transaction. No missing day
     # is filled with zero; a period with no visible rows has unknown totals.
     result = aggregate(dataset, previous_start, request.end, "day",
-                       page=plan.page, query=plan.query, limit=366)
+                       page=plan.page, query=plan.query, limit=None)
     previous = _period(result["items"], result["coverage"], previous_start, previous_end)
     current = _period(result["items"], result["coverage"], request.start, request.end)
     complete = all(p["coverage"]["collected_days"] == p["coverage"]["requested_days"]
@@ -268,11 +268,19 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
                 "data": comparison, "warnings": warnings}
     metrics = aggregate(dataset, request.start, request.end, plan.group, page=plan.page,
                         query=plan.query, limit=366 if plan.group == "day" else plan.limit,
-                        sort=plan.sort)
+                        sort=plan.sort, whole_series=plan.group == "day")
     warnings = [warning]
+    if metrics.get("bucket_days", 1) > 1:
+        warnings.append(f"Serie agrupada en bloques de {metrics['bucket_days']} días para representar "
+                        "todo el intervalo; las etiquetas indican el inicio de cada bloque.")
     coverage = _coverage(metrics)
     if coverage["collected_days"] != coverage["requested_days"] or coverage["capped_days"]:
         warnings.append("El intervalo contiene días no recogidos o limitados.")
+    # Keep detailed coverage for ordinary intervals; send exact counts for
+    # very long histories instead of making every chat response grow by day.
+    if len(metrics["coverage"]) > 366:
+        metrics["coverage_summary"] = coverage
+        metrics.pop("coverage")
     return {**result, "answer": ("Resultados de la consulta solicitada." if metrics["items"]
                                  else "No hay filas visibles para esta consulta."),
             "data": metrics, "warnings": warnings}

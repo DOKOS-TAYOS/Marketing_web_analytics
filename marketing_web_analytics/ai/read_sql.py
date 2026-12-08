@@ -110,7 +110,7 @@ class ScopedSQL:
                     "WHERE property=? AND day BETWEEN ? AND ? ORDER BY day", args).fetchall()
                 counts = _coverage_counts(coverage)
                 if sum(counts.values()) > MAX_ROWS:
-                    raise ValueError("SQL scope exceeds 100000 rows; narrow dates or use metrics")
+                    raise SQLRejected("sql_scope_limit")
                 actual: dict[str, int] = {}
                 size = 0
                 for total, (day, page, query, clicks, impressions, position) in enumerate(db.execute(

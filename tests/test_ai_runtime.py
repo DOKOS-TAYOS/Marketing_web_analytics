@@ -178,6 +178,27 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(generate.call_args.args[1].data["history"], dated)
                 self.assertEqual(response.json()["data"]["items"][0]["clicks"], 6)
 
+    def test_basic_local_chat_accepts_complete_history_and_historical_dates(self) -> None:
+        from fastapi.testclient import TestClient
+        from marketing_web_analytics.ai.providers import Usage
+        from marketing_web_analytics.server.app import create_app
+        plan = self.plan("metrics","total")
+        body = {**self.body,"provider":"llama_cpp","allow_cloud":False,
+                "start":"2024-01-01","end":"2026-11-02","question":"Total del histórico",
+                "history":[{"question":"Total anterior","plan":None,
+                            "start":"2023-01-01","end":"2024-12-31"}]}
+        with patch("marketing_web_analytics.ai.providers.StructuredProvider.generate",
+                   return_value=(plan,Usage(10,5))) as generate:
+            with TestClient(create_app(self.settings)) as client:
+                response = client.post("/api/v1/chat",json=body,auth=self.auth,headers=self.headers)
+                self.assertEqual(response.status_code,200,response.text)
+                data = response.json()["data"]
+                self.assertGreater(data["requested_days"],366)
+                self.assertEqual(data["items"][0]["clicks"],8)
+                self.assertEqual(data["items"][0]["impressions"],40)
+                self.assertEqual(generate.call_args.args[1].data["start"],"2024-01-01")
+                self.assertEqual(generate.call_args.args[1].data["history"][0]["start"],"2023-01-01")
+
     def test_budget_denial_failure_and_invented_filter(self):
         from dataclasses import replace
         from fastapi.testclient import TestClient
@@ -195,6 +216,7 @@ class RuntimeTests(unittest.TestCase):
                 failed = client.post("/api/v1/chat", json=self.body, auth=self.auth,
                                      headers=self.headers)
                 self.assertEqual(failed.status_code, 502)
+                self.assertEqual(failed.json()["detail"],{"message":"Provider failed","code":"provider"})
                 self.assertGreater(client.get("/api/v1/ai/usage", auth=self.auth).json()
                                    ["openai"]["held_nanos"], 0)
                 generate.side_effect = None
