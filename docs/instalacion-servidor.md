@@ -6,75 +6,31 @@ sin servidor, Docker ni IA. Esta guía describe el modo web opcional.
 
 ## 1. Elegir instalación
 
-- **Escritorio:** Python 3.11 o posterior, entorno virtual, acceso local
-  mediante navegador. Adecuado si llama.cpp se ejecuta en el mismo equipo.
-- **Servidor:** Docker Compose o Python nativo, acceso restringido por
-  túnel SSH desde equipos autorizados. No publicar el puerto a Internet.
-- **Solo visor offline:** utiliza dist/viewer.html y los ficheros locales.
-  Consulta [el manual existente](portable-viewer.md).
+**[Puesta en marcha por escenario](puesta-en-marcha.md)** es el punto de
+entrada para todas las instalaciones nativas, incluyendo servidor local,
+IA, adquisición sin servidor y prueba privada con Sites.
 
-El modelo generativo es independiente de la aplicación. Puedes utilizar
-solo OpenAI o solo llama.cpp. El modelo y sus recursos de CPU/GPU no están
-incluidos en la imagen. Consulta [configuración de IA](configuracion-ia.md).
-
-Consulta primero la [lista de preparación y credenciales](puesta-en-marcha.md).
-Para una prueba remota opcional con ChatGPT Sites y datos sintéticos, consulta
-[el gateway separado](SITES.md). Nunca expongas directamente el servidor original.
+Esta página conserva los procedimientos especializados de Docker y SSH.
+El visor offline no necesita servidor. El servidor nativo es la opción
+recomendada para los botones Collect/Crawl y un llama.cpp en el equipo.
 
 ## 2. Instalación nativa
 
-Obtén la revisión aprobada del repositorio (consulta main y el SHA indicado
-por el responsable de integración). No utilices una rama de desarrollo
-arbitraria ni supongas que la integración autoriza un despliegue real. En Linux:
+Sigue [Servidor local](puesta-en-marcha.md#c-servidor-local).
+Usa config.workspace.example.toml como único modelo de configuración.
+El asistente scripts/setup_workspace.py prepara los perfiles, el catálogo,
+config.toml y .env sin sobrescribir tus archivos. Ejecuta check-config,
+init, serve --check-config y serve en ese orden. Consulta
+[configuración de IA](configuracion-ia.md) y [workspace](workspace.md).
 
-~~~sh
-python3 -m venv .venv
-.venv/bin/python -m pip install ".[server,ai,intelligence]"
-.venv/bin/python -m pip check
-.venv/bin/python -m marketing_web_analytics demo --output data/demo
-mkdir -p data/ai-state data/analysis-state
-cp config.server.example.toml server.toml
-chmod 700 data/ai-state data/analysis-state
-~~~
-
-En Windows, desde PowerShell:
-
-~~~powershell
-py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install ".[server,ai,intelligence]"
-.\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe -m marketing_web_analytics demo --output data/demo
-New-Item -ItemType Directory -Force data/ai-state, data/analysis-state
-Copy-Item config.server.example.toml server.toml
-~~~
-
-Restringe las carpetas mediante ACL al operador en Windows. Los extras ai e
-intelligence son opcionales: sin ellos no se ofrece inferencia ni agrupación
-léxica respectivamente. No es necesario activar la configuración [ai].
-Descomenta [intelligence] para habilitar informes deterministas.
-
-Define MWA_OPERATOR_PASSWORD en el entorno de ejecución con una contraseña
-aleatoria de al menos 24 caracteres ASCII imprimibles. Puedes generar una
-con Python mediante secrets.token_urlsafe(32). No la guardes en el historial
-del terminal ni en Git; utiliza un gestor de secretos o entrada segura.
-Configura las claves de IA solo si activas el perfil correspondiente.
-
-Valida primero (en Linux):
-
-~~~sh
-.venv/bin/python -m marketing_web_analytics.server.app --config server.toml --check-config
-.venv/bin/python -m marketing_web_analytics.server.app --config server.toml
-~~~
-
-En Windows, sustituye .venv/bin/python por .\.venv\Scripts\python.exe.
-Los lanzadores bash scripts/serve.sh y scripts/serve.ps1 utilizan el mismo
-entorno virtual y aceptan los mismos argumentos. El comando instalado
-marketing-web-analytics-serve también está disponible.
-
-Abre http://127.0.0.1:8000, autentícate como operator y elige Demo.
-El primer chequeo valida recursos y estructura, no llama a modelos ni
-comprueba credenciales remotas. La carpeta de datos sintéticos es nueva;
-el comando demo no sobrescribe otra existente.
+El formato anterior server.toml (solo [[datasets]]) sigue disponible en
+[examples/legacy/config.server.example.toml](../examples/legacy/config.server.example.toml)
+para catálogos de solo visualización, demo o grafos importados sin alcance
+de crawler. Los comandos de ese formato son
+`python -m marketing_web_analytics.server.app --config server.toml --check-config`
+y `python -m marketing_web_analytics.server.app --config server.toml`;
+requieren MWA_OPERATOR_PASSWORD en el entorno. No sustituyas un workspace
+funcional por este formato si quieres adquisición desde el panel.
 
 ## 3. Docker Compose
 
@@ -83,8 +39,15 @@ máquina con memoria suficiente. El ejemplo reserva límites de 2 CPU y
 2 GiB para la aplicación, ajustables según volumen y mediciones. No son
 requisitos de llama.cpp. Para una primera prueba utiliza solo datos demo.
 
-Desde Linux en la raíz del checkout (crea los datos demo mediante el
-entorno virtual anterior si no existen):
+Desde Linux en la raíz del checkout, prepara la demo si no existe (requiere Python 3.11+):
+
+~~~sh
+python3 -m venv .venv
+.venv/bin/python -m pip install .
+.venv/bin/python -m marketing_web_analytics demo --output data/demo
+~~~
+
+Para el contenedor (no sobrescribas configuraciones privadas existentes):
 
 ~~~sh
 mkdir -p deployment/config state/ai state/analysis
@@ -152,14 +115,14 @@ permisivo ni deshabilites la protección de mismo origen.
 ## 5. Registrar webs y actualizar datos
 
 Consulta [guía de adquisición](guia-usuario.md) y
-[Search Console](search-console.md). La aplicación web no altera
-la adquisición: produce primero los grafos y bases SQLite mediante
+[Search Console](search-console.md). El workspace permite iniciar la adquisición desde el panel autorizado.
+Para el servidor legado y Docker, produce primero los grafos y bases SQLite mediante
 el crawler nativo, CrawlSEO y el colector nativo de Search Console.
 El registro no presupone que los datos pertenezcan a la web:
 el administrador debe confirmar que cada propiedad y grafo corresponden
 al ámbito autorizado.
 
-En server.toml define una tabla [[datasets]] por web con id único,
+En el modo Docker o servidor legado, server.toml define una tabla [[datasets]] por web con id único,
 label, graph y, cuando corresponda, database y property. Las rutas
 son relativas a data_root. Para Docker, coloca archivos dentro de
 ./data y configura rutas relativas a /data. No se admiten rutas

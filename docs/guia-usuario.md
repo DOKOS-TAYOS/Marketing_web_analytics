@@ -1,6 +1,6 @@
-# Guía rápida: versión nativa de Marketing Web Analytics
+# Guía de adquisición y autorización Google (referencia manual)
 
-**Configuración única:** para varias webs, adquisición diaria y servidor con IA, utiliza la nueva [guía de trabajo recurrente](workspace.md). Los comandos manuales de esta guía siguen disponibles.
+**Empieza por [puesta en marcha](puesta-en-marcha.md).** Esta referencia conserva el flujo manual anterior y los pasos detallados para Google OAuth, piloto y exportación. Para uso diario, utiliza el workspace único y sus comandos cortos.
 
 **Nuevo flujo recomendado para compartir datos:** [visor portátil reutilizable](portable-viewer.md). Descarga el HTML una vez; usa `crawl` con el perfil ampliado o `pilot-crawl --data-only` para una comprobación inicial, y abre el JSON y el SQLite directamente en el navegador. Los pasos de instalación, adquisición y autorización Google de esta guía siguen siendo válidos. El informe combinado de la sección 5 corresponde a la exportación anterior, que permanece disponible.
 
@@ -64,16 +64,16 @@ Abre data/demo/viewer.html haciendo doble clic o con Chrome/Edge. La demo contie
 
 ## 2. Analizar tu web (sin Google todavía)
 
-Si aún no tienes un `config.toml`, copia `config.pilot.example.toml` a `config.toml`. Si ya existe, edítalo en lugar de sobrescribirlo. Puedes hacerlo con el explorador de archivos o desde la terminal:
+Si aún no tienes un `config.toml`, copia `examples/legacy/config.pilot.example.toml` a `config.toml`. Si ya existe, edítalo en lugar de sobrescribirlo. Puedes hacerlo con el explorador de archivos o desde la terminal:
 
 ~~~powershell
 # Windows
-Copy-Item config.pilot.example.toml config.toml
+Copy-Item examples/legacy/config.pilot.example.toml config.toml
 ~~~
 
 ~~~sh
 # Linux
-cp config.pilot.example.toml config.toml
+cp examples/legacy/config.pilot.example.toml config.toml
 ~~~
 
 Abre config.toml con un editor de texto. Cambia la URL del apartado [site] por la dirección HTTPS de la web que tienes autorización para analizar. No cambies las comillas ni el nombre start_url. Revisa las exclusiones de [scope] y conserva los límites de ejemplo (15 páginas y 50 peticiones) para la primera prueba.
@@ -236,10 +236,10 @@ Para estructura, prepara un TOML por host exacto autorizado, con salida privada 
 
 ## 11. Uso ordinario interno: rastreo ampliado
 
-Tras la aceptación funcional comunicada por el operador el 3 de diciembre de 2026, se habilita el perfil ampliado, sin retirar las protecciones de red. Desde el checkout actualizado, copia `config.production.example.toml` a `config.production.toml` solo si no existe (si existe, edítalo). Sustituye `start_url` por el host HTTPS autorizado y revisa las exclusiones y la salida privada. Para incluir un subdominio o alias, decláralo expresamente en `additional_hosts` solo si también está autorizado. No hay descubrimiento automático de dominios corporativos.
+Tras la aceptación funcional comunicada por el operador el 3 de diciembre de 2026, se habilita el perfil ampliado, sin retirar las protecciones de red. Desde el checkout actualizado, copia `examples/legacy/config.production.example.toml` a `config.production.toml` solo si no existe (si existe, edítalo). Sustituye `start_url` por el host HTTPS autorizado y revisa las exclusiones y la salida privada. Para incluir un subdominio o alias, decláralo expresamente en `additional_hosts` solo si también está autorizado. No hay descubrimiento automático de dominios corporativos.
 
 ~~~powershell
-if (-not (Test-Path config.production.toml)) { Copy-Item config.production.example.toml config.production.toml }
+if (-not (Test-Path config.production.toml)) { Copy-Item examples/legacy/config.production.example.toml config.production.toml }
 $py = '.\.venv\Scripts\python.exe'
 & $py -m marketing_web_analytics check-config --config config.production.toml
 & $py -m marketing_web_analytics crawl --config config.production.toml --confirm-authorized

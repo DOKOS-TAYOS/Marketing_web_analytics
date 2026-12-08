@@ -100,15 +100,16 @@ configura su ruta Linux absoluta en executable.
 
 ## 3. Configurar el modelo una vez
 
-En tu config.toml conserva el bloque [ai] y, si procede, [ai.openai].
-Añade este perfil (incluido comentado en config.workspace.example.toml):
+La plantilla principal ya contiene [ai.llama_cpp]. En una instalación nueva puedes usar --managed-wsl con scripts/setup_workspace.py; si ya tienes config.toml, conserva [ai] y [ai.openai] y activa únicamente el bloque [ai.llama_cpp.launch]. El perfil completo queda así:
 
 ~~~toml
 [ai.llama_cpp]
 model = "qwen3.5-4b"
 revision = "qwen3.5-4b-q4km-v1"
 base_url = "http://127.0.0.1:8080/v1"
-max_output_tokens = 2048
+max_output_tokens = 4096
+classification_batch_size = 12
+classification_max_output_tokens = 2048
 timeout_seconds = 120
 
 [ai.llama_cpp.launch]

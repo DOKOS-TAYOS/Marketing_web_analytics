@@ -16,7 +16,8 @@ from .gsc import validate_property
 
 _LOG = logging.getLogger(__name__)
 MAX_CONFIG = 256 * 1024
-_SECRETS = frozenset({"OPENAI_API_KEY", "MWA_OPERATOR_PASSWORD", "MWA_LLAMA_API_KEY"})
+_SERVER_SECRETS = frozenset({"OPENAI_API_KEY", "MWA_OPERATOR_PASSWORD", "MWA_LLAMA_API_KEY"})
+_SECRETS = _SERVER_SECRETS | {"MWA_SITE_API_TOKEN"}
 
 
 def read_config(path: Path) -> dict:
@@ -246,8 +247,10 @@ def load_workspace(path: Path, raw: dict | None = None) -> Workspace:
 
 
 @contextmanager
-def load_secrets(path: Path | None) -> Iterator[None]:
+def load_secrets(path: Path | None, *, keys: frozenset[str] = _SERVER_SECRETS) -> Iterator[None]:
     """Temporarily load only named application secrets; existing environment wins."""
+    if not keys <= _SECRETS:
+        raise ValueError("Invalid selected secret keys")
     if path is None:
         yield
         return
@@ -267,7 +270,7 @@ def load_secrets(path: Path | None) -> Iterator[None]:
     injected = []
     try:
         for key, value in values.items():
-            if key not in os.environ:
+            if key in keys and key not in os.environ:
                 if value.startswith("REPLACE_WITH_"):
                     raise ValueError("Replace placeholder credentials")
                 os.environ[key] = value

@@ -6,57 +6,33 @@ comandos anteriores con TOML del crawler y server.toml siguen disponibles.
 
 ## Preparación única (Windows PowerShell)
 
-Desde la raíz del repositorio, con Python 3.11+ y las credenciales OAuth
-Desktop de Google descargadas según la [guía](guia-usuario.md):
+Sigue la [puesta en marcha por escenario](puesta-en-marcha.md). La plantilla
+principal es [config.workspace.example.toml](../config.workspace.example.toml)
+y las credenciales se guardan en [.env.example](../.env.example) copiado a
+.env. El asistente crea ambos archivos sin sobrescribir los existentes.
 
 ~~~powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install ".[server,ai,intelligence]" -r requirements-gsc.txt
-Copy-Item config.workspace.example.toml config.toml
-Copy-Item deployment/workspace.env.example .env
+$py = (Resolve-Path .\.venv\Scripts\python.exe).Path
+& $py scripts/setup_workspace.py --mode local --site-id example --url https://example.com/ --property sc-domain:example.com
+& $py -m marketing_web_analytics check-config
+& $py -m marketing_web_analytics init
 ~~~
 
-No sobrescribas un config.toml o .env existentes sin conservar una copia.
-Edita config.toml una vez: ajusta data_root, client_secrets y los bloques
-[[sites]] (ID estable, etiqueta, URL HTTPS, propiedad exacta, directorio y
-nombre de SQLite). Las rutas globales pueden ser absolutas o relativas al
-TOML; directorio y base de cada sitio son relativos a sus raíces respectivas.
-Puedes apuntar a un SQLite anterior dentro del directorio del sitio para
-conservar los datos. Mantén credenciales y configuración fuera de los
-directorios de resultados; los directorios de los sitios no se solapan.
-No configures propiedades o hosts no autorizados. Si añades o quitas un
-sitio del catálogo, añade o quita su bloque; las páginas internas nuevas
-o desaparecidas no requieren editar la configuración. No se borran
-automáticamente archivos de un sitio retirado.
+Si ya tienes graph.json y analytics.sqlite en data/example/, puedes omitir
+URL y propiedad para recuperar el alcance explícito del grafo y una única
+propiedad de SQLite. Revisa y autoriza cada host. Para varias webs, repite
+[[sites]] en config.toml con ID, label, start_url, directory, property y
+database; las rutas globales son relativas al TOML, el directorio relativo
+a data_root y SQLite relativo al directorio del sitio. Conserva IDs y
+archivos existentes. Elimina property/database juntos para solo estructura.
 
-Edita .env con MWA_OPERATOR_PASSWORD (24 caracteres ASCII imprimibles como
-mínimo) y OPENAI_API_KEY. Usa líneas KEY=VALUE literales sin comillas,
-exportaciones o expansiones. Las variables de entorno ya existentes tienen
-prioridad; los secretos se cargan solo durante la configuración del servicio.
-No se imprimen ni se incluyen en el TOML. Protege ambos ficheros privados.
-
-En [ai.openai], confirma el identificador de modelo de tu proyecto de API
-y sus tarifas. El ejemplo gpt-6-luna y las tarifas son ilustrativos,
-no una verificación de acceso o facturación. Los presupuestos iniciales
-son cero para evitar llamadas pagadas involuntarias. USD nanos = USD * 1e9;
-tarifa USD/millón de tokens * 1000 = nanos/token. Configura límites positivos
-solo después de aprobar el gasto. El chatbot mantiene el consentimiento
-explícito por operación. La taxonomía de ejemplo funciona sin editarla.
-Para habilitar también llama.cpp en Windows con GPU NVIDIA, ejecuta una
-vez `.\scripts\install_llama_wsl.ps1` y descomenta [ai.llama_cpp] y
-[ai.llama_cpp.launch] del ejemplo; consulta la
-[guía WSL/CUDA](instalacion-llama-wsl.md). No sobrescribas el TOML privado.
-Cloud es el modo inicial si están configurados ambos; la primera consulta
-local inicia el servidor automáticamente. Si no usas OpenAI, elimina
-[ai.openai] y no necesitas OPENAI_API_KEY.
-
-~~~powershell
-.\.venv\Scripts\python.exe -m marketing_web_analytics check-config
-.\.venv\Scripts\python.exe -m marketing_web_analytics init
-~~~
-
-check-config valida la adquisición sin red ni escrituras; init crea los
-directorios de datos y estado sin contactar con Google o OpenAI.
+Los perfiles GPT-6 Luna y Qwen 3.5 4B están definidos en la plantilla
+principal, con presupuesto mensual de 5 USD para OpenAI. El asistente
+permite --mode offline y --providers none/local/cloud/both, y
+--managed-wsl para el arranque automático opcional. Consulta
+[IA](configuracion-ia.md). Completa las claves privadas, no las pongas
+en el TOML. check-config no realiza red ni escrituras; init crea
+directorios de datos/estado, no contacta Google ni OpenAI.
 
 ## Operaciones
 

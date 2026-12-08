@@ -13,6 +13,7 @@ config.*.toml
 !config.example.toml
 .env
 .env.*
+!.env.example
 data/
 credentials*.json
 token*.json

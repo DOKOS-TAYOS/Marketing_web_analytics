@@ -14,10 +14,10 @@ class ConfigTests(unittest.TestCase):
             return load_config(path)
 
     def test_example(self) -> None:
-        config = load_config(Path("config.example.toml"))
+        config = load_config(Path("examples/legacy/config.example.toml"))
         self.assertEqual(config.allowed_host, "example.com")
         self.assertEqual(config.limits.max_pages, 1000)
-        self.assertEqual(config.output_directory, Path("data/output"))
+        self.assertEqual(config.output_directory, Path("examples/legacy/data/output"))
 
     def test_defaults_and_paths(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

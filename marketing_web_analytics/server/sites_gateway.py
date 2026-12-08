@@ -225,11 +225,14 @@ def create_gateway(config: GatewayConfig) -> FastAPI:
 def main(argv: list[str] | None = None) -> None:
     """Start an opt-in gateway, with the original backend already running."""
     import uvicorn
+    from pathlib import Path
+    from ..workspace import load_secrets
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8001)
     parser.add_argument("--backend-port", type=int, default=8000)
     parser.add_argument("--username", default="operator")
+    parser.add_argument("--env-file", type=Path, help="Read only operator password and Site token from a private workspace secrets file")
     parser.add_argument("--allow-actions", action="store_true",
                         help="Enable chat and analysis mutations on an authorized synthetic pilot")
     parser.add_argument("--allow-acquisition", action="store_true",
@@ -240,10 +243,13 @@ def main(argv: list[str] | None = None) -> None:
     if not 1 <= args.port <= 65535 or args.port == args.backend_port:
         parser.error("Use a separate valid gateway port")
     try:
-        config = GatewayConfig(args.backend_port, args.username,
-                               os.environ.get("MWA_OPERATOR_PASSWORD", ""),
-                               os.environ.get("MWA_SITE_API_TOKEN", ""),
-                               args.allow_actions, args.timeout, args.allow_acquisition)
+        with load_secrets(args.env_file, keys=frozenset({"MWA_OPERATOR_PASSWORD", "MWA_SITE_API_TOKEN"})):
+            config = GatewayConfig(args.backend_port, args.username,
+                                   os.environ.get("MWA_OPERATOR_PASSWORD", ""),
+                                   os.environ.get("MWA_SITE_API_TOKEN", ""),
+                                   args.allow_actions, args.timeout, args.allow_acquisition)
+    except OSError:
+        parser.error("Unable to read private secrets file")
     except ValueError as exc:
         parser.error(str(exc))
     uvicorn.run(create_gateway(config), host="127.0.0.1", port=args.port,
