@@ -25,6 +25,22 @@ try{
  await send("Page.navigate",{url});
  await wait("typeof serverCurrent!=='undefined'&&serverCurrent!==null&&!serverBusy&&analytics!==null","server data not loaded");
  await check("$('nodes').querySelectorAll('circle').length===6","graph");
+ await check("$('focus-edges').children.length===0","initial selection does not flood the graph");
+ await check(`(()=>{
+  const group=clusterSeeds(graph.nodes),again=clusterSeeds(graph.nodes);
+  return group.placed.every((a,i)=>group.placed.slice(i+1).every(b=>Math.hypot(a.x-b.x,a.y-b.y)>=a.r+b.r))&&JSON.stringify(group.placed)===JSON.stringify(again.placed);
+ })()`,"deterministic separate islands");
+ await check(`(async()=>{
+  const site={id:"synthetic",property:"sc-domain:example.com"},calls=[];
+  const data=await loadServerRecords(site,"2026-01-01","2026-01-03",async path=>{
+   const p=new URL(path,location.origin).searchParams,start=p.get("start"),end=p.get("end");
+   calls.push([start,end]);
+   if(start!==end){const error=Error("synthetic tunnel limit");error.httpStatus=502;throw error;}
+   return {property:site.property,start,end,days:1,coverage:[[start,"visible_exhausted",1]],records:[[start,"https://example.com/products","term",1,10,2]]};
+  });
+  return data.days===3&&data.records.length===3&&data.coverage.length===3&&calls.length===5&&data.records.map(r=>r[0]).join(",")==="2026-01-01,2026-01-02,2026-01-03";
+ })()`,"retry read-only date windows without truncating the interval");
+ await wait("activeAiProvider==='openai'","independent provider discovery");
  await check(`(()=>{
   const payload={...analytics,records:analystData.records};
   let freed=0;
@@ -90,8 +106,11 @@ try{
  await evaluate("$('chat-question').value='Now by impressions';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
  await wait("!chatBusy&&chatTurns.length===2","follow-up");
  await check("chatTurns[0].result._chat_dates.start==='2026-11-02'&&chatTurns[1].result._chat_dates.start==='2026-11-01'&&chatTurns[1].result.data.start==='2026-11-01'&&$('chat-results').querySelectorAll('.chat-turn-period').length===2","historical and current date scopes");
- await evaluate("$('apply').click()");
- await wait("!serverBusy&&analytics.start==='2026-11-01'","apply the new viewer interval");
+ await check("$('server-period-notice').textContent.includes('pendiente')","stale viewer interval is explicit");
+ await evaluate("document.querySelector('[data-view=pages]').click()");
+ await wait("!serverBusy&&analytics.start==='2026-11-01'","apply the new viewer interval when leaving chat");
+ await check("!$('server-period-notice').textContent.includes('pendiente')","applied interval is visible");
+ await evaluate("document.querySelector('[data-view=chat]').click()");
  await check("chatScopeKey===firstConversationKey&&chatTurns.length===2","applying dates does not replace the chat");
  await evaluate("$('chat-results').replaceChildren();chatScopeKey=null;syncChat()");
  await check("chatTurns.length===2&&$('chat-results').querySelectorAll('.chat-turn').length===2","restore conversation");
