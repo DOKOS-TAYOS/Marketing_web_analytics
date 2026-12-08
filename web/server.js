@@ -36,7 +36,7 @@ function chooseAiProvider(provider){
 function getServerProfiles(){
  if(!serverProviderPromise)serverProviderPromise=serverJSON("/api/v1/ai/providers").then(profiles=>{
   serverProfiles=profiles;chooseAiProvider(profiles.find(p=>p.provider==="openai")?.provider||profiles[0]?.provider||"");return profiles;
- });
+ }).catch(error=>{serverProviderPromise=null;throw error;});
  return serverProviderPromise;
 }
 $("ai-provider-toggle").addEventListener("click",()=>{
@@ -48,7 +48,7 @@ const serverError=e=>e instanceof Error?e.message:"Error de conexión";
 async function serverJSON(path,options={}){
  const response=await fetch(path,{credentials:"same-origin",cache:"no-store",redirect:"error",...options});
  if(!response.ok){
-  const messages={400:"Petición o intervalo no admitido. Comprueba las fechas y los datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:path==="/api/v1/chat"?"El proveedor de IA no ha respondido correctamente.":"El servidor o el túnel no ha entregado los datos.",503:"Datos temporalmente no disponibles o límite de ejecución SQL alcanzado."};
+  const messages={400:"Petición o intervalo no admitido. Comprueba las fechas y los datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:path==="/api/v1/chat"?"No se pudo completar la petición de chat (IA, servidor o túnel).":"El servidor o el túnel no ha entregado los datos.",503:"Datos temporalmente no disponibles o límite de ejecución SQL alcanzado."};
   let message=messages[response.status]||"Error HTTP "+response.status;
   if(response.status===502&&path==="/api/v1/chat"){
    const reasons={transport:"No se pudo conectar o iniciar el proveedor de IA.",timeout:"El proveedor agotó el tiempo de inferencia.",http_status:"El proveedor rechazó la petición de inferencia.",invalid_response:"El proveedor devolvió un resultado no válido.",incomplete:"El proveedor no completó la respuesta.",response_limit:"La respuesta del proveedor superó el límite.",incomplete_or_refused:"El proveedor no completó o rechazó la respuesta.",refusal_or_format:"El proveedor rechazó la respuesta estructurada."};
@@ -77,7 +77,7 @@ function ingestServerRecords(payload){
 }
 // Keep read responses below tunnel/gateway limits. A split is safe only for
 // read-only requests; never retry chat or acquisition actions here.
-const SERVER_RECORD_WINDOW=14;
+const SERVER_RECORD_WINDOW=31;
 function serverDateAdd(day,offset){
  return new Date(Date.parse(day+"T00:00:00Z")+offset*86400000).toISOString().slice(0,10);
 }
@@ -107,10 +107,11 @@ async function loadServerRecords(site,start,end,read=serverJSON){
  }
  return {property:site.property,start,end,days,coverage,records};
 }
-const serverPeriodNotice=text("span",null,"muted");
+const serverPeriodNotice=text("p",null,"muted");
+serverPeriodNotice.hidden=true;
 serverPeriodNotice.id="server-period-notice";
 serverPeriodNotice.setAttribute("role","status");
-$("date-controls").after(serverPeriodNotice);
+$("status").after(serverPeriodNotice);
 function showAppliedPeriod(){
  const period=serverChatPeriod();
  const applied=analytics?analytics.start+" / "+analytics.end:"sin datos aplicados";
@@ -120,6 +121,10 @@ function showAppliedPeriod(){
 }
 const originalServerSyncChat=syncChat;
 syncChat=function(){originalServerSyncChat();showAppliedPeriod();};
+for(const id of ["start","end"])for(const event of ["input","change"])$(id).addEventListener(event,showAppliedPeriod);
+$("date-start").addEventListener("click",showAppliedPeriod);
+const originalChatPlanOK=chatPlanOK;
+chatPlanOK=function(p){return p?.operation==="page_contains"?p.group==="page"&&p.page===null&&typeof p.query==="string"&&p.query.trim().length>0&&p.query.length<=200&&originalChatPlanOK({...p,operation:"metrics"}):originalChatPlanOK(p);};
 async function applyServerDates(){
  if(!serverCurrent?.has_analytics)return;
  if(!dateOK($("start").value)||!dateOK($("end").value)||$("start").value>$("end").value)throw Error("Fechas inválidas.");
@@ -177,6 +182,13 @@ $("apply").addEventListener("click",async()=>{
  try{await applyServerDates();}catch(e){status(serverError(e)+" El chat conserva el intervalo seleccionado; el visor conserva sus últimos datos aplicados.",true);}
  finally{setServerBusy(false);}
 });
+const originalServerShowAnalysis=showAnalysis;
+showAnalysis=function(name){
+ const previous=analystView;
+ originalServerShowAnalysis(name);
+ const period=serverChatPeriod();
+ if(previous==="chat"&&["pages","terms","history","reports","explore"].includes(name)&&!serverBusy&&serverCurrent?.has_analytics&&period&&(!analytics||analytics.start!==period.start||analytics.end!==period.end))$("apply").click();
+};
 async function updateChatBudget(){
  try{
   const result=await serverJSON("/api/v1/ai/usage");
@@ -203,11 +215,11 @@ $("chat-mode-note").textContent="IA interpreta la pregunta; las métricas se cal
 // Server/Sites graph presentation. The crawl snapshot is already validated
 // against allowed_hosts by validateGraph; off-site hyperlinks never become
 // graph nodes. Keep the offline viewer and its committed build unchanged.
-let serverExplicitMapFocus=false;
+let serverExplicitMapFocus=null;
 const originalInstallGraph=installGraph;
-installGraph=function(g,name){serverExplicitMapFocus=false;return originalInstallGraph(g,name);};
+installGraph=function(g,name){serverExplicitMapFocus=null;return originalInstallGraph(g,name);};
 const originalChoose=choose;
-choose=function(id,reveal){if(byId.has(id))serverExplicitMapFocus=true;return originalChoose(id,reveal);};
+choose=function(id,reveal){if(byId.has(id))serverExplicitMapFocus=id;return originalChoose(id,reveal);};
 function serverMapDegree(id){return (incoming.get(id)?.length||0)+(outgoing.get(id)?.length||0);}
 sectionKey=function(n){
  if(sectionGraph!==graph){
@@ -296,12 +308,12 @@ highlight=function(id){
  // An implicit initial inspector selection is not a request to draw a hub's
  // entire neighborhood. Explicit selection, keyboard focus and hover are.
  const focused=document.activeElement?.dataset?.id===id||hovering;
- const actual=!routeMap&&!serverExplicitMapFocus&&id===selected&&!focused?null:id;
+ const actual=!routeMap&&serverExplicitMapFocus!==id&&id===selected&&!focused?null:id;
  originalHighlight(actual);
  if(routeMap)return;
  for(const [el,e] of edgeElements){
   if(el.classList.contains("active")){el.style.removeProperty("opacity");el.style.removeProperty("stroke-width");continue;}
-  const weight=serverEdgeWeight(e)/serverEdgeMaximum;
+  const weight=Math.min(1,serverEdgeWeight(e)/serverEdgeMaximum);
   const cross=$("layout-mode").value==="clusters"&&sectionKey(byId.get(e.source))!==sectionKey(byId.get(e.target));
   const strength=(.025+.32*weight**1.5)*(cross?.35:1)*(actual?.45:1);
   el.style.opacity=String(Math.min(.65,strength));
@@ -314,10 +326,13 @@ async function initializeServer(){
   serverCatalog=await serverJSON("/api/v1/sites");
   $("server-site").replaceChildren(...serverCatalog.map(item=>{const o=text("option",item.label);o.value=item.id;return o;}));
   $("server-site").disabled=$("server-reload").disabled=!serverCatalog.length;
-  const profiles=await getServerProfiles();
-  syncChat();
-  if(profiles.length)await updateChatBudget();else $("chat-budget").textContent="IA desactivada";
+  // Provider discovery cannot prevent the viewer from opening its data.
+  const profilesReady=getServerProfiles().then(async profiles=>{
+   syncChat();
+   if(profiles.length)await updateChatBudget();else $("chat-budget").textContent="IA desactivada";
+  }).catch(()=>{$("chat-budget").textContent="Configuración de IA no disponible";syncChat();});
   if(serverCatalog.length)await selectServerSite();
+  await profilesReady;
  }catch(e){status(serverError(e),true);}
 }
 initializeServer();
