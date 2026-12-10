@@ -99,8 +99,8 @@ token (200) y con uno incorrecto (401). No incluyas el token en la URL.
 
 Quick Tunnels son temporales, no tienen garantía de disponibilidad, no
 admiten SSE y pueden tener límites de tamaño y duración adicionales.
-La interfaz actual usa respuestas JSON ordinarias y polling de trabajos;
-una llamada de chat larga puede exceder límites externos. No repitas
+La interfaz usa respuestas JSON ordinarias y polling de trabajos y progreso
+opcional del chat; una llamada de chat larga puede exceder límites externos. No repitas
 automáticamente una operación que pueda haber consumido presupuesto.
 La URL cambia al crear otro túnel: actualiza solo MWA_BACKEND_URL en el
 Site y guarda/publica según su runtime. El token puede permanecer igual
@@ -174,6 +174,7 @@ explícita de acceso remoto:
 | GET | /api/v1/acquisition |
 | POST | /api/v1/acquisition (X-MWA-Request: acquisition; requires --allow-acquisition) |
 | POST | /api/v1/chat (X-MWA-Request: chat) |
+| GET | /api/v1/chat/progress (solo con acciones habilitadas y actor verificado) |
 | POST | /api/v1/jobs, /api/v1/jobs/{id}/cancel, /api/v1/analysis/review (X-MWA-Request: analysis) |
 
 Identificadores de dataset: 1–64 caracteres minúsculos [a-z0-9_-];
@@ -187,6 +188,18 @@ Límites adicionales del gateway: cuatro llamadas simultáneas al backend,
 32 KiB por cuerpo POST, 64 KiB de query y 64 MiB por respuesta, con
 timeout de socket configurable. El backend conserva sus límites más
 estrictos. No hay SSE ni streaming; el Site puede imponer límites menores.
+
+Para el progreso del chat, el proxy del Site debe reenviar exclusivamente
+la cabecera opcional `X-MWA-Chat-Progress` (32 hexadecimales minúsculos)
+del POST /api/v1/chat y exigirla para GET /api/v1/chat/progress. En ambos
+casos deriva `X-MWA-Site-Actor` del usuario autenticado, nunca de una
+cabecera de navegador. La lectura GET exige también `--allow-actions`,
+sin query ni cuerpo. El gateway vincula el identificador y el actor al
+reenviar las dos rutas; no debe reenviarse `X-MWA-Progress-Actor` desde
+el navegador. El estado es efímero, no-store, de solo lectura y no contiene
+datos analíticos. Mantén las mismas garantías de autorización, origen,
+límites y no reintento del POST. Un proxy anterior que no admita el progreso
+debe permitir que el chat siga usando su respuesta JSON original.
 
 401 indica token ausente/incorrecto; 403, acceso o acción denegada; 404,
 ruta no admitida; 429, gateway ocupado o límite del backend; 502, backend
