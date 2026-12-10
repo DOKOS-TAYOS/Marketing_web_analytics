@@ -96,6 +96,9 @@ def main() -> None:
         history_context = []
 
         def generate_step(model, request):
+            if request.data.get("question") == "Top queries by clicks":
+                # Give the real browser time to observe the optional progress read.
+                time.sleep(2.5)
             if request.name == "chat_agent":
                 if request.schema is LocalPlanStep:
                     if request.data["question"].startswith("Total "):
