@@ -5,6 +5,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from ..chat_progress import report_progress
 from ..intelligence.documents import DocumentStore
 from ..server.data import aggregate, graph_data
 from ..server.settings import Dataset
@@ -228,6 +229,7 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
                for value in (plan.page, plan.query)):
             raise ValueError("The proposed exact filter is not present in user questions")
 
+    report_progress("planning")
     inference = engine.run(prompt, scope=f"{PROMPT_VERSION}:{dataset.id}",
                            cloud_allowed=request.allow_cloud, validate=validate, run_budget=run_budget)
     plan = ChatPlan.model_validate(inference.value.model_dump(), strict=True)
@@ -243,6 +245,7 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
         return {**result, "answer": "No puedo resolver esa pregunta con las operaciones disponibles.",
                 "data": None, "warnings": []}
     if plan.operation == "graph_overview":
+        report_progress("graph_overview")
         graph = graph_data(dataset)
         return {**result, "answer": "Resumen del último grafo registrado.",
                 "data": {"site": graph["site"], "crawl_id": graph["crawl_id"],
@@ -255,6 +258,7 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
         if documents is None:
             return {**result, "answer": "No hay almacenamiento documental disponible.",
                     "data": None, "warnings": []}
+        report_progress("search_content")
         graph = graph_data(dataset)
         registered = {node["url"] for node in graph["nodes"]}
         assert plan.query is not None
@@ -269,6 +273,7 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
         return {**result, "answer": "Esta web no dispone de datos de Search Console.",
                 "data": None, "warnings": []}
     if plan.operation == "compare_previous":
+        report_progress("compare_previous")
         comparison = _compare(dataset, request, plan)
         warnings = [warning]
         if not comparison["comparable_coverage"]:
@@ -276,6 +281,7 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
         return {**result, "answer": "Comparación con el intervalo inmediatamente anterior.",
                 "data": comparison, "warnings": warnings}
     related = plan.operation == "page_contains"
+    report_progress("page_contains" if related else "metrics")
     metrics = aggregate(dataset, request.start, request.end, plan.group, page=plan.page,
                         query=None if related else plan.query,
                         page_contains=plan.query if related else None,
