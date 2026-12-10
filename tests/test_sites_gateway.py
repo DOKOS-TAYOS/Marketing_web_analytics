@@ -181,6 +181,7 @@ class SitesGatewayTests(unittest.TestCase):
         """Poll live metadata through both transports without changing inference."""
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event
+        from uuid import uuid4
 
         import httpx
         from marketing_web_analytics.ai.agent import LocalPlanStep
@@ -209,6 +210,7 @@ class SitesGatewayTests(unittest.TestCase):
                             page=None, query=None, limit=10)
             captured: list[tuple[str, bytes]] = []
             entered, release = Event(), Event()
+            entered_next, release_next = Event(), Event()
             delay = False
             fail = False
 
@@ -220,6 +222,10 @@ class SitesGatewayTests(unittest.TestCase):
                     entered.set()
                     if not release.wait(10):
                         raise RuntimeError("Progress test did not release inference")
+                if delay and len(captured) == 2:
+                    entered_next.set()
+                    if not release_next.wait(10):
+                        raise RuntimeError("Progress test did not release second inference")
                 if fail:
                     raise ProviderError("Synthetic failure", code="transport")
                 if request.name == "chat_plan":
@@ -283,8 +289,10 @@ class SitesGatewayTests(unittest.TestCase):
                                 captured.clear()
                                 entered.clear()
                                 release.clear()
+                                entered_next.clear()
+                                release_next.clear()
                                 delay = True
-                                ident = __import__("uuid").uuid4().hex
+                                ident = uuid4().hex
                                 client = remote if via_site else local
                                 post_headers = CHAT if via_site else local_headers
                                 poll_headers = read_headers if via_site else {}
@@ -305,8 +313,17 @@ class SitesGatewayTests(unittest.TestCase):
                                         self.assertEqual(other.json(), {"stages": []})
                                         self.assertEqual(local.get(progress_path,
                                             headers={header: ident}).json(), {"stages": []})
+                                    self.assertEqual(len(captured), 1)
+                                    release.set()
+                                    if cloud and advanced:
+                                        self.assertTrue(entered_next.wait(10), "Second inference did not start")
+                                        next_progress = client.get(progress_path,
+                                            headers={**poll_headers, header: ident}).json()
+                                        self.assertEqual(next_progress, {"stages": [
+                                            "preparing", "planning", "metrics", "reasoning"]})
                                 finally:
                                     release.set()
+                                    release_next.set()
                                 result = future.result(timeout=15)
                                 self.assertEqual(result.status_code, 200, result.text)
                                 self.assertEqual(stable(result.json()), stable(baseline.json()))
