@@ -104,13 +104,17 @@ class Gateway:
         ).decode("ascii")
 
     def forward(self, method: str, path: str, query: str, body: bytes,
-                operation: Operation, actor: str | None,
+                operation: Operation, actor: str | None, *,
                 progress_id: str | None = None) -> Response:
         """One fixed loopback request. Never follow redirects or retry actions."""
         if not self._slots.acquire(blocking=False):
             return _error(429, "Gateway busy", {"Retry-After": "2"})
         try:
-            response = self._forward(method, path, query, body, operation, actor, progress_id)
+            if progress_id is None:
+                response = self._forward(method, path, query, body, operation)
+            else:
+                response = self._forward(method, path, query, body, operation,
+                                         actor=actor, progress_id=progress_id)
             if operation != "read":
                 # Only a pseudonymous ID from the trusted Site server, never
                 # browser headers, question text, query strings or secrets.
@@ -242,9 +246,12 @@ def create_gateway(config: GatewayConfig) -> FastAPI:
                 body.extend(chunk)
             if cancel and body:
                 return _error(400, "Unexpected cancellation body")
+        if progress_id is not None:
+            return await run_in_threadpool(gateway.forward, request.method, target,
+                                           raw_query.decode("ascii"), bytes(body), operation,
+                                           actor, progress_id=progress_id)
         return await run_in_threadpool(gateway.forward, request.method, target,
-                                       raw_query.decode("ascii"), bytes(body), operation, actor,
-                                       progress_id)
+                                       raw_query.decode("ascii"), bytes(body), operation, actor)
 
     return app
 
