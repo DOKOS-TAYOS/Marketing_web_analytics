@@ -22,7 +22,7 @@ _sink: ContextVar[Callable[[str], None] | None] = ContextVar(
 def report_progress(stage: str) -> None:
     """Best-effort observation, independent of inference and telemetry."""
     sink = _sink.get()
-    if sink is not None and stage in STAGES:
+    if sink is not None and isinstance(stage, str) and stage in STAGES:
         try:
             sink(stage)
         except Exception:
