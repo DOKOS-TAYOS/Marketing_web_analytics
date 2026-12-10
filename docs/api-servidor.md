@@ -29,12 +29,28 @@ claves arbitrarios desde el cliente.
 | GET /api/v1/ai/providers | Perfiles habilitados, lista vacía si no hay IA |
 | GET /api/v1/ai/usage | Presupuesto y consumo de OpenAI o null |
 | POST /api/v1/chat | X-MWA-Request: chat; cuerpo máximo 16 KiB, history opcional de hasta cuatro turnos; advanced y allow_cloud_results opcionales; ver [manual](manual-chatbot.md) |
+| GET /api/v1/chat/progress | Estado temporal opcional del turno; cabecera X-MWA-Chat-Progress |
 | GET /api/v1/analysis/config | Estado y revisión de taxonomía, categorías |
 | GET /api/v1/jobs | 30 trabajos recientes sin resultados completos |
 | GET /api/v1/jobs/{identifier} | Estado, progreso y resultado |
 | POST /api/v1/jobs | X-MWA-Request: analysis; crea trabajo, HTTP 202 |
 | POST /api/v1/jobs/{identifier}/cancel | X-MWA-Request: analysis; cancelación cooperativa |
 | POST /api/v1/analysis/review | X-MWA-Request: analysis; revisión manual |
+
+El progreso del chat es optativo: el cliente puede enviar una cabecera
+`X-MWA-Chat-Progress` con 32 caracteres hexadecimales minúsculos aleatorios
+(128 bits) en el POST de chat y repetirla en GET /api/v1/chat/progress.
+No altera el cuerpo JSON ni el resultado final del POST. La lectura
+autenticada devuelve `{"stages":["preparing","planning",...]}` con hasta
+32 códigos de etapa predefinidos, o `{"stages":[]}` si no hay turno activo
+para esa clave. No contiene preguntas, argumentos, SQL, datos, resultados
+ni razonamiento; no se guarda en disco. La clave no es el ID de diagnóstico
+del servidor. No debe guardarse en historial, URL ni logs. El gateway
+vincula la clave al actor autenticado de Sites; no se debe aceptar un actor
+de progreso suministrado por el navegador. Véase [Sites](SITES.md).
+Se recomienda un intervalo de aproximadamente un segundo, una lectura
+activa como máximo y detener el sondeo cuando termina el POST. Si falla la
+lectura auxiliar, no reintentar el POST.
 
 Las rutas de chat y trabajos solo están disponibles si sus módulos están
 configurados; las rutas de descubrimiento siguen indicando el estado.
