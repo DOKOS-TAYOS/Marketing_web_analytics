@@ -24,11 +24,14 @@ MAX_QUERY = 64 * 1024
 MAX_RESPONSE = 64 * 1024 * 1024
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{32,256}")
 _ACTOR = re.compile(r"[0-9a-f]{32,64}")
+_PROGRESS_ID = re.compile(r"[0-9a-f]{32}")
+_PROGRESS_PATH = "/api/v1/chat/progress"
 _READ = frozenset({
     "/", "/health", "/ready", "/assets/portable.css", "/assets/server.css",
     "/assets/viewer.js", "/api/v1/status", "/api/v1/diagnostics",
     "/api/v1/diagnostics/events", "/api/v1/sites", "/api/v1/ai/providers",
     "/api/v1/ai/usage", "/api/v1/analysis/config", "/api/v1/jobs", "/api/v1/acquisition",
+    _PROGRESS_PATH,
 })
 _DATASET = re.compile(
     r"/api/v1/sites/[a-z0-9_-]{1,64}/"
@@ -101,12 +104,13 @@ class Gateway:
         ).decode("ascii")
 
     def forward(self, method: str, path: str, query: str, body: bytes,
-                operation: Operation, actor: str | None) -> Response:
+                operation: Operation, actor: str | None,
+                progress_id: str | None = None) -> Response:
         """One fixed loopback request. Never follow redirects or retry actions."""
         if not self._slots.acquire(blocking=False):
             return _error(429, "Gateway busy", {"Retry-After": "2"})
         try:
-            response = self._forward(method, path, query, body, operation)
+            response = self._forward(method, path, query, body, operation, actor, progress_id)
             if operation != "read":
                 # Only a pseudonymous ID from the trusted Site server, never
                 # browser headers, question text, query strings or secrets.
@@ -120,11 +124,16 @@ class Gateway:
             self._slots.release()
 
     def _forward(self, method: str, path: str, query: str, body: bytes,
-                 operation: Operation) -> Response:
+                 operation: Operation, actor: str | None = None,
+                 progress_id: str | None = None) -> Response:
         headers = {"Authorization": self._basic, "Accept-Encoding": "identity",
                    "Connection": "close"}
         if path == "/api/v1/acquisition":
             headers["X-MWA-Remote"] = "sites"
+        if (path in {"/api/v1/chat", _PROGRESS_PATH} and actor is not None
+                and progress_id is not None):
+            headers["X-MWA-Chat-Progress"] = progress_id
+            headers["X-MWA-Progress-Actor"] = actor
         if operation != "read":
             headers["X-MWA-Request"] = operation
             if not path.endswith("/cancel"):
@@ -192,9 +201,20 @@ def create_gateway(config: GatewayConfig) -> FastAPI:
         if (len(raw_query) > MAX_QUERY or any(
                 c <= 32 or c >= 127 or c == 35 for c in raw_query)):
             return _error(400, "Invalid gateway query")
-        if operation != "read" and raw_query:
+        if (operation != "read" or target == _PROGRESS_PATH) and raw_query:
             return _error(400, "Unexpected action query")
         actor = None
+        progress_id = None
+        if target == _PROGRESS_PATH:
+            if not config.allow_actions:
+                return _error(403, "Remote actions disabled")
+            actors = request.headers.getlist("x-mwa-site-actor")
+            ids = request.headers.getlist("x-mwa-chat-progress")
+            if len(actors) != 1 or not _ACTOR.fullmatch(actors[0]):
+                return _error(403, "Verified Site actor required")
+            if len(ids) != 1 or not _PROGRESS_ID.fullmatch(ids[0]):
+                return _error(400, "Invalid progress identifier")
+            actor, progress_id = actors[0], ids[0]
         body = bytearray()
         if operation != "read":
             if operation == "acquisition" and not config.allow_acquisition:
@@ -205,6 +225,10 @@ def create_gateway(config: GatewayConfig) -> FastAPI:
             if len(actors) != 1 or not _ACTOR.fullmatch(actors[0]):
                 return _error(403, "Verified Site actor required")
             actor = actors[0]
+            if operation == "chat":
+                ids = request.headers.getlist("x-mwa-chat-progress")
+                if len(ids) == 1 and _PROGRESS_ID.fullmatch(ids[0]):
+                    progress_id = ids[0]
             if request.headers.getlist("x-mwa-request") != [operation]:
                 return _error(403, "Invalid action header")
             cancel = target.endswith("/cancel")
@@ -219,7 +243,8 @@ def create_gateway(config: GatewayConfig) -> FastAPI:
             if cancel and body:
                 return _error(400, "Unexpected cancellation body")
         return await run_in_threadpool(gateway.forward, request.method, target,
-                                       raw_query.decode("ascii"), bytes(body), operation, actor)
+                                       raw_query.decode("ascii"), bytes(body), operation, actor,
+                                       progress_id)
 
     return app
 
