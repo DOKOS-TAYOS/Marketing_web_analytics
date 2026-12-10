@@ -675,7 +675,7 @@ class Tools:
         return self.results[ref]
 
     def run(self, step: BaseModel) -> dict:
-        report_progress(step.tool)
+        report_progress(getattr(step, "tool", ""))
         if isinstance(step, _SPECIALIST_STEPS):
             if self.request.provider != "llama_cpp":
                 raise ValueError("Specialist presets are local only")
