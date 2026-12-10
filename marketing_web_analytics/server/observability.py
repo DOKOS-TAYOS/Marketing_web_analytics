@@ -106,7 +106,8 @@ class Observability:
                           len(_BUCKETS_MS))
             row["latency_buckets"][bucket] += 1
         quiet = {"/health", "/ready", "/api/v1/status", "/api/v1/diagnostics",
-                 "/api/v1/diagnostics/events", "/api/v1/jobs", "/api/v1/jobs/{identifier}"}
+                 "/api/v1/diagnostics/events", "/api/v1/jobs", "/api/v1/jobs/{identifier}",
+                 "/api/v1/chat/progress"}
         if self.telemetry is not None and (status >= 400 or route not in quiet or method != "GET"):
             self.telemetry.emit("http", method=method, route=route, status=status,
                                 elapsed_ms=round(ms, 2))
