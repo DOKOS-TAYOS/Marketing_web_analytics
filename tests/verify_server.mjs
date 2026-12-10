@@ -136,7 +136,13 @@ try{
  await evaluate("document.querySelector('[data-view=chat]').click();$('chat-question').value='Top queries by clicks';$('chat-question').dispatchEvent(new Event('input'))");
  await check("!$('analysis-chat').hidden&&!$('chat-send').disabled","chat ready");
  await evaluate("$('chat-send').click()");
+ await wait("chatBusy&&document.querySelector('.chat-thinking')?.textContent.includes('Interpretando tu consulta')","live chat progress");
  await wait("!chatBusy&&$('chat-results').querySelector('table')!==null","chat result");
+ await check("!document.querySelector('.chat-thinking')","temporary progress disappears");
+ const progressReads=requests.filter(r=>r[1]==="/api/v1/chat/progress").length;
+ if(progressReads<1)throw Error("Expected real chat progress read");
+ await sleep(1200);
+ if(requests.filter(r=>r[1]==="/api/v1/chat/progress").length!==progressReads)throw Error("Progress polling continued after response");
  await check("$('chat-results').textContent.includes('example guide')","deterministic results");
  await check("$('chat-results').querySelector('th:nth-child(2) button').textContent.includes('Longitud')","chat query length");
  await check("chatTurns.length===1&&chatContext().length===1&&JSON.parse(localStorage.getItem(CHAT_STORE))[chatScopeKey].turns.length===1","browser persistence");
