@@ -196,6 +196,54 @@ async function updateChatBudget(){
   $("chat-budget").textContent=u?"OpenAI · contabilizado y reservado: $"+(u.committed_nanos/1e9).toFixed(4)+" / $"+(u.monthly_limit_nanos/1e9).toFixed(2):"Sin proveedor OpenAI configurado";
  }catch{$("chat-budget").textContent="Consumo no disponible";}
 }
+// Only server-backed chat uses the optional progress channel. Keep the
+// existing single POST, result handling and offline viewer unchanged.
+const CHAT_STAGE_LABELS=Object.freeze({
+ preparing:"Preparando el análisis…",local_model:"Preparando el modelo local…",
+ planning:"Interpretando tu consulta…",reasoning:"Analizando los resultados y el siguiente paso…",
+ finish:"Elaborando la respuesta…",metrics:"Consultando las métricas de búsqueda…",
+ query_contains:"Consultando métricas de términos…",page_contains:"Consultando métricas de páginas…",
+ compare_previous:"Comparando los periodos…",graph_overview:"Analizando la estructura de la web…",
+ search_content:"Buscando en los documentos almacenados…",schema:"Consultando el esquema de datos…",
+ sql:"Consultando la base de datos…",calculate:"Realizando los cálculos…",
+ statistics:"Calculando estadísticas…",graph:"Analizando la estructura de la web…",
+ search_pages:"Buscando páginas…",route:"Calculando rutas entre páginas…",
+ chart:"Preparando la gráfica…",traffic_changes:"Analizando cambios de tráfico de búsqueda…",
+ seo_opportunities:"Analizando oportunidades SEO…",structure_issues:"Revisando la estructura de la web…",
+ daily_analysis:"Analizando las tendencias…"
+});
+function startServerChatProgress(){
+ let id;
+ try{id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");}
+ catch{return null;}
+ const epoch=chatEpoch,headers={"X-MWA-Chat-Progress":id};
+ let timer=null,stopped=false,failures=0;
+ function current(){return !stopped&&epoch===chatEpoch&&!!chatPending;}
+ function show(label){
+  if(!current())return;
+  const target=$("chat-results").querySelector(".chat-thinking > span:last-child");
+  if(target&&target.textContent!==label)target.textContent=label;
+ }
+ async function poll(){
+  if(!current())return;
+  try{
+   const data=await serverJSON("/api/v1/chat/progress",{headers,signal:AbortSignal.timeout(5000)});
+   if(!current())return;
+   const stage=Array.isArray(data?.stages)?data.stages.at(-1):null;
+   if(typeof stage==="string"&&Object.hasOwn(CHAT_STAGE_LABELS,stage))show(CHAT_STAGE_LABELS[stage]);
+   failures=0;
+  }catch(error){
+   if(!current())return;
+   // An old gateway/Site or a failed optional read must not retry the POST
+   // or interfere with the response. Fall back to the original indicator.
+   show("Analizando…");
+   if([400,401,403,404,405].includes(error.httpStatus)||++failures>=3)return;
+  }
+  if(current())timer=setTimeout(poll,failures?2000:1000);
+ }
+ timer=setTimeout(poll,1000);
+ return {headers,stop(){stopped=true;clearTimeout(timer);}};
+}
 chatAdapter={
  scope:serverChatScope,
  label:serverChatLabel,
@@ -206,8 +254,11 @@ chatAdapter={
   const advanced=$("chat-advanced").checked;
   const body={provider,site_id:serverCurrent.id,...period,question,allow_cloud:allowCloud,history,advanced,allow_cloud_results:advanced&&allowCloud};
   while(history.length&&chatBytes(body)>16000){history.shift();pruneChatPlans(history);}
-  const result=await serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat"},body:JSON.stringify(body)});
-  return {...result,_chat_dates:period};
+  const progress=startServerChatProgress();
+  try{
+   const result=await serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat",...progress?.headers},body:JSON.stringify(body)});
+   return {...result,_chat_dates:period};
+  }finally{progress?.stop();}
  },
  after:async()=>{await updateChatBudget();}
 };
