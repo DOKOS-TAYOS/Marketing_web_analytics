@@ -87,7 +87,16 @@ const CHAT_TERMINATION_LABELS=Object.freeze({
  provider_error:"El proveedor de IA no pudo continuar.",
  budget_denied:"Se alcanzó el presupuesto configurado."
 });
+const PROVIDER_REASON_LABELS=Object.freeze({
+ token_limit:"La generación se truncó al alcanzar el límite de tokens.",
+ empty_content:"El proveedor no devolvió contenido de respuesta.",
+ reasoning_only:"El modelo devolvió razonamiento sin la salida JSON requerida.",
+ invalid_json:"La salida no era JSON válido.",
+ schema_mismatch:"El JSON no respetaba los campos o tipos requeridos.",
+ unexpected_envelope:"La respuesta HTTP no tenía la estructura esperada del proveedor."
+});
 function chatFailureLabel(code){return typeof code==="string"&&Object.hasOwn(CHAT_FAILURE_LABELS,code)?CHAT_FAILURE_LABELS[code]:"";}
+function providerReasonLabel(code){return typeof code==="string"&&Object.hasOwn(PROVIDER_REASON_LABELS,code)?PROVIDER_REASON_LABELS[code]:"";}
 const previousServerRenderChatTurn=renderChatTurn;
 renderChatTurn=function(question,result){
  previousServerRenderChatTurn(question,result);
@@ -101,6 +110,10 @@ renderChatTurn=function(question,result){
  const note=text("div",null,"notice");
  note.append(text("strong","Motivo del resultado incompleto"),text("p",termination));
  if(detail&&detail!==termination)note.append(text("p",detail+" ("+failed.error+")"));
+ const subtype=providerReasonLabel(failed?.provider_reason);
+ if(subtype)note.append(text("p",subtype));
+ if(Number.isInteger(failed?.provider_status)&&failed.provider_status>=400&&failed.provider_status<=599)
+  note.append(text("p","HTTP del proveedor: "+failed.provider_status));
  if(id)note.append(text("small","ID de petición: "+id));
  if(id&&operatorDiagnosticsAvailable){
   const button=text("button","Ver diagnóstico de esta petición");
@@ -126,6 +139,7 @@ async function serverJSON(path,options={}){
    try{
     const body=await response.json(),code=body?.detail?.code,label=chatFailureLabel(code);
     if(label){message=label+" ("+code+")";
+     const reason=providerReasonLabel(body?.detail?.reason);if(reason)message+=" "+reason;
      const status=body?.detail?.provider_status;
      if(code==="http_status"&&Number.isInteger(status)&&status>=400&&status<=599)message+=" · HTTP del proveedor "+status;
     }
@@ -507,7 +521,7 @@ function renderDiagnostics(data,events){
  root.append(text("h3","Herramientas del agente"));
  appendServerTable(root,"diag-agent-tools",["Herramienta","Pasos","Fallos","Errores","Media ms"],(t.agent_tools||[]).map(a=>[a.tool,a.steps,a.failures,Object.entries(a.errors).map(([k,v])=>k+": "+v).join(" · "),(a.elapsed_ms/a.steps).toFixed(1)]));
  root.append(text("h3",diagnosticSnapshot?.identifier?"Eventos del ID seleccionado":"Últimos eventos"));
- appendServerTable(root,"diag-events",["UTC","Evento / herramienta","Resultado / error","Petición / trabajo / intento / agente","Paso","Duración ms"],events.map(e=>[e.timestamp,[e.event,e.tool].filter(Boolean).join(" · "),[e.outcome??e.status,e.error,e.http_status].filter(v=>v!=null).join(" · "),[e.request_id,e.job_id,e.attempt_id,e.agent_id].filter(Boolean).join(" / "),diagValue(e.agent_step),diagValue(e.elapsed_ms)]));
+ appendServerTable(root,"diag-events",["UTC","Evento / herramienta","Resultado / error","Petición / trabajo / intento / agente","Paso","Duración ms"],events.map(e=>[e.timestamp,[e.event,e.tool].filter(Boolean).join(" · "),[e.outcome??e.status,e.error,chatFailureLabel(e.error),providerReasonLabel(e.provider_reason),e.http_status].filter(v=>v!=null&&v!=="").join(" · "),[e.request_id,e.job_id,e.attempt_id,e.agent_id].filter(Boolean).join(" / "),diagValue(e.agent_step),diagValue(e.elapsed_ms)]));
 }
 async function refreshDiagnostics(){
  if(!operatorDiagnosticsAvailable||diagnosticPending)return;
