@@ -1661,6 +1661,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
             "cost_nanos": cost, "usage": usage, "tools": trace, "agent_id": AGENT_ID.get(),
             "termination": termination, "prompt_revision": PROMPT_REVISION,
             "execution_mode": execution_mode, "inference_attempts": inference_attempts,
+            "context_independent": literal_plan is not None,
             "warnings": ["Resultados del ámbito autorizado; métricas de filas visibles. "
                          "Comprueba cobertura y límites de cada resultado. El grafo es el último snapshot."]
                         + (["Se omitieron los turnos más antiguos por el límite de contexto del modelo."]
