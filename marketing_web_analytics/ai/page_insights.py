@@ -109,9 +109,19 @@ def topic_pages(dataset: Dataset, start: date, end: date, term: str, sort: str,
         " Clicks include all visible rows for each page, not just the term. "
         "Metrics are unknown without observations. These are not total website visits."
     )
+    if rows and sort in {"clicks", "impressions"} and rows[0][1 if sort == "clicks" else 2] is not None:
+        metric_es = "clics de búsqueda" if sort == "clicks" else "impresiones"
+        metric_en = "search clicks" if sort == "clicks" else "impressions"
+        summary_es += (f" Orden descendente por {metric_es} sobre todas las coincidencias observadas: "
+                       "la primera fila tiene el mayor valor observado, aunque el listado esté limitado "
+                       "(puede haber empates).")
+        summary_en += (f" Ranked by {metric_en} descending across all observed matches: "
+                       "the first row has the highest observed value even when the displayed list "
+                       "is limited (ties are possible).")
     return {"kind": "table", "columns": ["page", "clicks", "impressions", "ctr",
                                          "position", "matched_in"],
             "rows": rows[:limit], "topic_pages": term, "content_status": content_status,
+            "ranked_by": sort,
             "coverage": _coverage(coverage), "requested_days": days, "has_next": more,
             "summary_es": summary_es, "summary_en": summary_en}
 
