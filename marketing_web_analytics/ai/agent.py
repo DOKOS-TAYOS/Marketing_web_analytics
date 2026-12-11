@@ -1987,6 +1987,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
             "termination": termination, "prompt_revision": PROMPT_REVISION,
             "execution_mode": execution_mode, "inference_attempts": inference_attempts,
             "context_independent": independent or literal_plan is not None,
+            **({"decline_reason": "personal_age"} if personal_age else {}),
             "warnings": ["Resultados del ámbito autorizado; métricas de filas visibles. "
                          "Comprueba cobertura y límites de cada resultado. El grafo es el último snapshot."]
                         + (["Se omitieron los turnos más antiguos por el límite de contexto del modelo."]
