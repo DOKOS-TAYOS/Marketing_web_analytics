@@ -333,6 +333,7 @@ class AgentTests(unittest.TestCase):
         self.assertIn("Prioridad sugerida para revisar:** fila 2", result["blocks"][0]["content"])
         self.assertIn("500 impresiones", result["blocks"][0]["content"])
         self.assertIn("fragmento mostrado", result["blocks"][0]["content"])
+        self.assertTrue(result["blocks"][1]["value"]["review_row_numbers"])
         self.assertEqual([row[:3] for row in result["blocks"][1]["value"]["rows"]], expected)
         self.assertEqual(hashlib.sha256(self.dataset.database.read_bytes()).digest(), before)
 
@@ -406,6 +407,7 @@ class AgentTests(unittest.TestCase):
                 self.assertIsNone(operation["query"])
                 value = result["blocks"][1]["value"]
                 self.assertNotIn("topic_pages", value)
+                self.assertTrue(value["review_row_numbers"])
                 self.assertEqual(len(value["rows"]), 4)
                 self.assertEqual(value["rows"][0][:3], ["https://example.com/products", 5, 500])
                 self.assertEqual(result["inference_attempts"], 2)
