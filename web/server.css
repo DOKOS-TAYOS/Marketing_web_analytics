@@ -25,3 +25,6 @@
 #chat-conversation{max-width:min(220px,42vw);min-width:0}
 .chat-turn-period{display:block;font-size:.72rem;margin-bottom:.3rem;overflow-wrap:anywhere}
 #chat-delete{margin-bottom:6px}
+.chat-context-controls{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;font-size:.8rem}
+#chat-context-status{overflow-wrap:anywhere}
+#diagnostics-content>details>summary{cursor:pointer;font-weight:600;margin:.5rem 0}

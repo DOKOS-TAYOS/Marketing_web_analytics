@@ -257,4 +257,29 @@ con casos representativos y autorización explícita para las llamadas pagadas.
 
 ### Diagnóstico y resultados parciales
 
-El modo avanzado rechaza llamadas idénticas repetidas y exige referencias a resultados existentes. Las respuestas sin ninguna evidencia se sustituyen por un mensaje determinista. Se permiten hasta dos reparaciones de JSON, truncación o cierre inválido dentro del máximo total de llamadas configurado. No se repiten llamadas de transporte ni de rechazo ni se cambia de proveedor. Si se agotan límites, se deniega el presupuesto o falla cualquiera de los proveedores tras obtener datos, se muestran los resultados verificados parciales y el motivo. `termination` distingue `completed`, `no_evidence`, `step_limit`, `context_limit`, `deadline`, `repair_limit`, `provider_error` y `budget_denied` cuando se devuelve una respuesta. `completed` acredita el formato y referencias, no la exactitud de todas las afirmaciones del Markdown. Consulta la traza de herramientas y filtra el ID del agente en [Diagnóstico](observabilidad.md). La evaluación del modelo real se describe en [evaluación de IA](evaluacion-ia.md).
+El modo avanzado rechaza llamadas idénticas repetidas y exige referencias a resultados existentes. Las respuestas sin ninguna evidencia se sustituyen por una explicación determinista del estado y sugerencias de recuperación. Se permiten hasta dos reparaciones de JSON, truncación o cierre inválido dentro del máximo total de llamadas configurado. No se repiten llamadas de transporte ni de rechazo ni se cambia de proveedor. Si se agotan límites, se deniega el presupuesto o falla cualquiera de los proveedores tras obtener datos, se muestran los resultados verificados parciales y el motivo. `termination` distingue `completed`, `no_evidence`, `step_limit`, `context_limit`, `deadline`, `repair_limit`, `provider_error` y `budget_denied` cuando se devuelve una respuesta. `completed` acredita el formato y referencias, no la exactitud de todas las afirmaciones del Markdown. Consulta la traza de herramientas y filtra el ID del agente en [Diagnóstico](observabilidad.md). La evaluación del modelo real se describe en [evaluación de IA](evaluacion-ia.md).
+
+### Recuperación de consultas y cambio de tema
+
+Cuando un análisis no consigue resultados verificados, el chat explica si el
+modelo terminó sin obtener evidencia, clasificó la petición como no compatible
+o encontró una incidencia durante la ejecución. Sugiere una reformulación o una
+operación disponible. Los resultados parciales verificados se conservan; una
+búsqueda sin coincidencias no demuestra que falten datos. Estas explicaciones
+proceden de estados, cobertura y códigos de error ya disponibles: no se
+solicita otra inferencia, no se cambian los prompts ni se amplían los límites.
+
+El historial visible y el contexto activo son independientes. Tras una
+respuesta incompleta, no compatible o sin datos reutilizables, se descarta
+del contexto el intento fallido y los turnos anteriores a él. También se
+corta el contexto tras un fallo HTTP o de transporte. La conversación visible
+no se borra. Las preguntas sucesivas que sí obtienen resultados reutilizables
+pueden mantener el contexto, dentro del límite habitual. Marca **Consulta
+independiente** para omitir el historial en la siguiente pregunta sin abrir
+otro chat; expresiones iniciales como «otra cosa» o «cambiando de tema»
+también indican un cambio de tema. No se usa un clasificador semántico
+adicional ni se pretende detectar automáticamente todos los cambios de tema.
+
+El panel de diagnóstico local presenta primero un resumen de incidencias
+registradas; los datos técnicos completos siguen disponibles bajo un
+desplegable y en la exportación JSON.

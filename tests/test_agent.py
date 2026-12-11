@@ -382,6 +382,45 @@ class AgentTests(unittest.TestCase):
                 if expected is not None:
                     self.assertEqual(value["rows"][0][:len(expected)], expected)
 
+    def test_no_evidence_explanation_is_grounded_and_uses_no_extra_calls(self) -> None:
+        result, _, captured = self._run_steps([
+            {"tool": "finish", "blocks": [{"type": "markdown",
+                 "content": "PRIVATE invented 999 clicks."}]}])
+        message = result["blocks"][0]["content"]
+        self.assertIn("sin ejecutar una herramienta", message)
+        self.assertIn("Qué puedes hacer", message)
+        self.assertIn("cuartiles", message)
+        self.assertNotIn("PRIVATE", message)
+        self.assertNotIn("999", message)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["inference_attempts"], 1)
+        self.assertEqual(result["termination"], "no_evidence")
+
+    def test_failure_advice_uses_actual_error_and_preserves_partial_data(self) -> None:
+        from marketing_web_analytics.ai.providers import ProviderError
+        result, _, captured = self._run_steps([
+            {"tool": "calculate", "expression": "2+2"},
+            ProviderError("PRIVATE", code="timeout")])
+        message = result["blocks"][0]["content"]
+        self.assertIn("tiempo de inferencia", message)
+        self.assertIn("Comprueba el estado del proveedor", message)
+        self.assertNotIn("PRIVATE", message)
+        self.assertEqual(result["blocks"][1]["value"]["rows"], [["2+2", 4]])
+        self.assertEqual(result["inference_attempts"], 2)
+        self.assertEqual(len(captured), 2)
+
+    def test_decline_and_empty_data_explanations_do_not_claim_absence(self) -> None:
+        from marketing_web_analytics.ai.chat_feedback import empty_metrics
+        result, _, captured = self._run_steps([{
+            "step": {"tool": "unsupported"}, "presentation": "auto", "language": "es"}],
+            local_plan=True, question="¿Qué puedo hacer?")
+        self.assertIn("clasificó la petición", result["blocks"][0]["content"])
+        self.assertIn("no consultó los datos", result["blocks"][0]["content"])
+        self.assertEqual(len(captured), 1)
+        self.assertIn("Collect", empty_metrics({"collected_days": 0, "requested_days": 10}))
+        self.assertIn("cobertura incompleta", empty_metrics({"collected_days": 2, "requested_days": 10}))
+        self.assertIn("no significa", empty_metrics({"collected_days": 10, "requested_days": 10}))
+
     def test_direct_decline_never_queries_data(self) -> None:
         from marketing_web_analytics.ai.agent import Tools
         with patch.object(Tools, "run") as run:

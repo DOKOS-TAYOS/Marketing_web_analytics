@@ -9,6 +9,7 @@ from ..chat_progress import report_progress
 from ..intelligence.documents import DocumentStore
 from ..server.data import aggregate, graph_data
 from ..server.settings import Dataset
+from .chat_feedback import unsupported_basic, empty_metrics
 from .pipeline import InferenceEngine, RunBudget
 from .privacy import check_cloud_text
 from .providers import StructuredRequest
@@ -242,7 +243,7 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
                               "output_tokens": inference.usage.output_tokens,
                               "cached_input_tokens": inference.usage.cached_input_tokens}}
     if plan.operation == "unsupported":
-        return {**result, "answer": "No puedo resolver esa pregunta con las operaciones disponibles.",
+        return {**result, "answer": unsupported_basic(),
                 "data": None, "warnings": []}
     if plan.operation == "graph_overview":
         report_progress("graph_overview")
@@ -256,7 +257,7 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
                 "warnings": ["El grafo es una observación histórica; las fechas de Google no lo filtran."]}
     if plan.operation == "search_content":
         if documents is None:
-            return {**result, "answer": "No hay almacenamiento documental disponible.",
+            return {**result, "answer": "No hay almacenamiento documental disponible. Prueba una búsqueda por URL o título en el modo avanzado.",
                     "data": None, "warnings": []}
         report_progress("search_content")
         graph = graph_data(dataset)
@@ -264,13 +265,14 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
         assert plan.query is not None
         matches = documents.search(dataset.id, graph["crawl_id"], plan.query, limit=plan.limit)
         matches = [item for item in matches if item["url"] in registered]
-        return {**result, "answer": "Coincidencias literales en documentos almacenados.",
+        return {**result, "answer": ("Coincidencias literales en documentos almacenados." if matches else
+                            "No encontré coincidencias en los documentos almacenados. Prueba otro término; esto no demuestra que el tema no exista en la web."),
                 "data": {"documents": matches, "crawl_id": graph["crawl_id"],
                          "term": plan.query},
                 "warnings": ["Solo se busca en páginas recuperadas previamente; "
                              "no se consulta Internet ni se envían documentos al modelo."]}
     if dataset.database is None:
-        return {**result, "answer": "Esta web no dispone de datos de Search Console.",
+        return {**result, "answer": "Esta web no dispone de datos de Search Console. Puedes consultar su estructura o seleccionar otra web con datos recogidos.",
                 "data": None, "warnings": []}
     if plan.operation == "compare_previous":
         report_progress("compare_previous")
@@ -303,5 +305,5 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
         metrics["coverage_summary"] = coverage
         metrics.pop("coverage")
     return {**result, "answer": ("Resultados de la consulta solicitada." if metrics["items"]
-                                 else "No hay filas visibles para esta consulta."),
+                                 else empty_metrics(coverage)),
             "data": metrics, "warnings": warnings}

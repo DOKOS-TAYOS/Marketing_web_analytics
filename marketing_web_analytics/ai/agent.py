@@ -21,6 +21,7 @@ from ..telemetry import AGENT_ID, AGENT_STEP
 from ..chat_progress import report_progress
 from ..server.settings import Dataset
 from .chat import ChatRequest
+from .chat_feedback import explain_failure, empty_metrics
 from . import seo_presets, page_insights
 from ..intelligence.documents import DocumentStore
 from .pipeline import InferenceEngine, RunBudget
@@ -974,8 +975,13 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
             message += (f" Cobertura: {n}/{days} días; {capped} limitados." if es else
                         f" Coverage: {n}/{days} days; {capped} capped.")
         if not rows:
-            message += (" No hay coincidencias visibles; esto no demuestra ausencia." if es else
-                        " No visible matches; this does not prove absence.")
+            if isinstance(step, TopicPages):
+                message += (" No hay coincidencias visibles; esto no demuestra ausencia. "
+                            "Prueba otro término, su denominación completa o un intervalo más amplio." if es else
+                            " No visible matches; this does not prove absence. Try another term or date range.")
+            else:
+                message += (" Selecciona un intervalo con páginas observadas." if es else
+                            " Select a period with observed pages.")
         elif result.get("has_next"):
             message += (" Se muestra un listado limitado." if es else " The displayed list is limited.")
         return [{"type": "markdown", "content": message}, visible if rows else evidence]
@@ -1007,7 +1013,10 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
     if result.get("kind") == "diagram":
         return [visible]
     if not rows:
-        message = "No hay resultados visibles para la consulta." if es else "No visible results for the query."
+        coverage = _coverage_summary(result)
+        message = (empty_metrics(coverage) if es and coverage is not None else
+                   "No hay resultados visibles para la consulta. Prueba otro término o una página concreta."
+                   if es else "No visible results for the query. Try another term or a specific page.")
         return [{"type": "markdown", "content": message}, evidence]
     if isinstance(step, Route) and "distance" not in result:
         message = ("No existe una ruta dirigida entre las páginas en el grafo registrado."
@@ -1329,9 +1338,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         continue
                     if isinstance(step, Decline) and local_plan.language != "other":
                         blocks = [{"type": "markdown", "content":
-                                   ("No puedo resolver esa operación con las herramientas y el ámbito disponibles."
-                                    if local_plan.language == "es" else
-                                    "That operation is not available within the authorized tools and scope.")}]
+                                   explain_failure("no_evidence", trace, declined=True,
+                                                   spanish=local_plan.language == "es")}]
                         execution_mode, termination = "direct", "no_evidence"
                         record(i, "plan", "success", None, step_started, _json_size(blocks))
                         break
@@ -1347,9 +1355,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     if not cloud and not tools.results:
                         # With no evidence, discard the local model's entire
                         # proposed answer, even if it cites a nonexistent result.
-                        blocks = [{"type": "markdown", "content":
-                                   "No dispongo de resultados verificados para responder a esta pregunta "
-                                   "con las herramientas y el ámbito disponibles."}]
+                        blocks = [{"type": "markdown", "content": explain_failure("no_evidence", trace)}]
                         termination = "no_evidence"
                         record(i, "finish", "success", None, step_started, _json_size(blocks))
                         break
@@ -1386,9 +1392,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                              "cite at least one existing evidence or result ref if available.")
                         continue
                     if not tools.results:
-                        blocks = [{"type": "markdown", "content":
-                                   "No dispongo de resultados verificados para responder a esta pregunta "
-                                   "con las herramientas y el ámbito disponibles."}]
+                        blocks = [{"type": "markdown", "content": explain_failure("no_evidence", trace)}]
                         termination = "no_evidence"
                     else:
                         blocks = candidate
@@ -1521,9 +1525,9 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             record(i + 1, "chart", "success", None, chart_started, _json_size(chart))
                         except (ValueError, TypeError, ArithmeticError, KeyError, TimeoutError) as exc:
                             termination = "deadline" if isinstance(exc, TimeoutError) else "repair_limit"
-                            message = ("No se pudo construir la gráfica solicitada con los datos disponibles."
+                            message = ("No se pudo construir la gráfica solicitada con los datos disponibles. Pide primero una tabla de la métrica."
                                        if local_plan.language == "es" else
-                                       "The requested chart could not be built from the available data.")
+                                       "The requested chart could not be built from the available data. Ask for a table of the metric first.")
                             blocks = [{"type": "markdown", "content": message},
                                       {"type": "evidence", "ref": ref, "value": result}]
                             record(i + 1, "chart", "rejected",
@@ -1561,15 +1565,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
             finally:
                 AGENT_STEP.reset(step_token)
         if not blocks:
-            reasons = {"budget_denied": "Se alcanzó el presupuesto de IA.",
-                       "step_limit": "Se alcanzó el máximo de pasos.",
-                       "deadline": "Se alcanzó el plazo de análisis.",
-                       "context_limit": "Se alcanzó el límite de contexto.",
-                       "repair_limit": "El modelo no pudo producir una respuesta válida.",
-                       "provider_error": "El proveedor de IA no pudo continuar."}
-            blocks = [{"type": "markdown", "content": "El análisis quedó incompleto. "
-                       + reasons.get(termination, "") + " Se muestran los resultados "
-                       "verificados disponibles; pueden quedar partes sin resolver."}]
+            blocks = [{"type": "markdown", "content":
+                       explain_failure(termination, trace, has_results=bool(tools.results))}]
             for ref, value in tools.results.items():
                 candidate = [*blocks, {"type": "result", "ref": ref, "value": value}]
                 if _json_size(candidate) <= MAX_DISPLAY_BYTES:

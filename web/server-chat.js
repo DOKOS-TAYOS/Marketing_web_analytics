@@ -1,6 +1,19 @@
 /* Server-only chat identity, period selection and bounded browser persistence.
  * Shared offline viewer and its generated artifact remain unchanged.
  */
+// The chat HTML is also embedded in the portable viewer. Install the
+// server-only controls here to leave the shared template and build unchanged.
+const contextControls=text("div",null,"chat-context-controls");
+const contextLabel=text("label",null,"chat-checkbox");
+contextLabel.title="No enviar preguntas anteriores al modelo en la siguiente consulta";
+const independentInput=document.createElement("input");
+independentInput.type="checkbox";independentInput.id="chat-independent";
+contextLabel.append(independentInput,document.createTextNode(" Consulta independiente"));
+const contextStatus=text("span",null,"muted");
+contextStatus.id="chat-context-status";contextStatus.setAttribute("role","status");
+contextControls.append(contextLabel,contextStatus);
+$("chat-message").before(contextControls);
+
 const SERVER_CHAT_TAG="server-chat-v2";
 let serverChatSiteKey=null,serverChatSlot=1;
 function serverChatKeyParts(key){
@@ -19,12 +32,46 @@ function serverChatStamp(result){
  const d=result?._chat_dates;
  return d&&serverChatValidDates(d.start,d.end)?{start:d.start,end:d.end}:null;
 }
+// A failed turn is a boundary, not just an omitted question: earlier
+// topics must not leak back into the next request.
+function serverChatUsable(result){
+ if(!result||result._context_usable===false)return false;
+ if(result.termination&&result.termination!=="completed")return false;
+ if(result.plan?.operation==="unsupported")return false;
+ if(Array.isArray(result.blocks)){
+  const values=result.blocks.filter(b=>b?.type==="result"||b?.type==="evidence").map(b=>b.value).filter(Boolean);
+  return values.some(v=>v.kind!=="schema"&&v.analysis_available!==false&&(!Array.isArray(v.rows)||v.rows.length>0));
+ }
+ const d=result.data;
+ if(!d)return result._context_usable===true;
+ if(Array.isArray(d.items))return d.items.length>0;
+ if(Array.isArray(d.documents))return d.documents.length>0;
+ return true;
+}
+function serverChatNewTopic(question){
+ // Explicit topic changes only. Do not guess whether a short question
+ // depends on a previous valid answer.
+ return /^(?:otra cosa|cambiando de tema|cambio de tema|nueva pregunta|pregunta independiente|new topic|new question|changing the subject)\b/i.test(question.trim());
+}
+function serverChatContextTurns(turns){
+ const eligible=[];
+ for(const turn of turns){
+  const r=turn.result;
+  if(r?._context_start===true)eligible.length=0;
+  if(serverChatUsable(r))eligible.push(turn);
+  else eligible.length=0;
+  if(r?._context_end===true)eligible.length=0;
+ }
+ return eligible.slice(-(CHAT_TURNS-1));
+}
 function serverChatSummary(result){
  const markdown=Array.isArray(result.blocks)?result.blocks.filter(b=>b?.type==="markdown"&&typeof b.content==="string")
   .map(b=>b.content).join("\n\n"):"";
  const answer=String(result.answer||markdown||"Resultado extenso.").slice(0,1000);
  return {answer,plan:compactChatPlan(result.plan),provider:String(result.provider||"").slice(0,100),
   model:String(result.model||"").slice(0,100),_chat_dates:serverChatStamp(result),
+  termination:result.termination,_context_usable:serverChatUsable(result),
+  _context_start:result._context_start===true,_context_end:result._context_end===true,
   warnings:["Resultado extenso: se conserva el resumen, no los datos de respaldo."]};
 }
 function serverChatSaveMemory(){
@@ -124,13 +171,20 @@ function serverChatControls(){
  });
  serverChatSelect.replaceChildren(...options);serverChatSelect.value=String(serverChatSlot);
  const blocked=chatBusy||serverBusy||!chatScopeKey;
+ $("chat-independent").disabled=blocked;
  serverChatSelect.disabled=blocked;
  $("chat-clear").disabled=blocked;
  serverChatDelete.disabled=blocked||!chatTurns.length;
  $("chat-clear-all").disabled=chatBusy;
 }
 const sharedHistoryStatus=chatHistoryStatus;
-chatHistoryStatus=function(){sharedHistoryStatus();serverChatControls();};
+chatHistoryStatus=function(){
+ sharedHistoryStatus();serverChatControls();
+ const count=chatContext().length;
+ $("chat-context-status").textContent=count?
+  "Contexto activo: "+count+" pregunta"+(count===1?"":"s")+".":"La siguiente consulta empezará sin contexto.";
+};
+$("chat-independent").addEventListener("change",chatHistoryStatus);
 persistChat=function(){
  if(!chatScopeKey)return;
  if(chatTurns.length)chatMemory[chatScopeKey]={updated:Date.now(),turns:chatTurns.slice()};
@@ -138,7 +192,8 @@ persistChat=function(){
  serverChatSaveMemory();chatHistoryStatus();
 };
 chatContext=function(){
- return pruneChatPlans(chatTurns.slice(-(CHAT_TURNS-1)).map(t=>{
+ if($("chat-independent").checked||serverChatNewTopic($("chat-question").value))return [];
+ return pruneChatPlans(serverChatContextTurns(chatTurns).map(t=>{
   const turn={question:t.question,plan:compactChatPlan(t.result.plan)};
   const dates=serverChatStamp(t.result);
   return dates?{...turn,...dates}:turn;
@@ -148,6 +203,8 @@ const sharedRenderChatTurn=renderChatTurn;
 renderChatTurn=function(question,result){
  sharedRenderChatTurn(question,result);
  const d=serverChatStamp(result);
+ if(result._context_start===true)$("chat-results").lastElementChild?.querySelector(".chat-user")?.prepend(
+  text("small","Consulta independiente","muted chat-turn-period"));
  if(d)$("chat-results").lastElementChild?.querySelector(".chat-user")?.prepend(
   text("small",d.start+" / "+d.end,"muted chat-turn-period"));
 };
