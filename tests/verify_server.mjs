@@ -111,6 +111,13 @@ try{
   turn.remove();return ok;
  })()`,"current-turn safe diagnostic and direct local trace link");
  await check(`(()=>{
+  renderChatTurn("Synthetic analysis",{answer:"Comparison",data:{items:[{key:"page",clicks:12,impressions:100,ctr:.12,position:4}]},
+   execution_mode:"plan_interpret",inference_attempts:2,termination:"completed"});
+  const turn=$("chat-results").lastElementChild;
+  const ok=turn.textContent.includes("Planificación e interpretación · 2 inferencias.");
+  turn.remove();return ok;
+ })()`,"show actual interpretation inference count");
+ await check(`(()=>{
   const good={answer:"ok",data:{items:[{key:"page"}]}},failed={answer:"",termination:"no_evidence"};
   const turn=(question,result)=>({question,result});
   const old=turn("Previous topic",good),bad=turn("Failed topic",failed),fresh=turn("New topic",good);
@@ -215,7 +222,7 @@ try{
  await evaluate("document.querySelector('[data-view=chat]').click();$('chat-question').value='Top queries by clicks';$('chat-question').dispatchEvent(new Event('input'))");
  await check("!$('analysis-chat').hidden&&!$('chat-send').disabled","chat ready");
  await evaluate("$('chat-send').click()");
- await wait("chatBusy&&document.querySelector('.chat-thinking')?.textContent.includes('Interpretando tu consulta')","live chat progress");
+ await wait("chatBusy&&document.querySelector('.chat-thinking')?.textContent.includes('Identificando la intención de tu consulta')","live chat progress");
  await wait("!chatBusy&&$('chat-results').querySelector('table')!==null","chat result");
  await check("!document.querySelector('.chat-thinking')","temporary progress disappears");
  const progressReads=requests.filter(r=>r[1]==="/api/v1/chat/progress").length;
