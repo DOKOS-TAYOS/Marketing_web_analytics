@@ -21,6 +21,7 @@ from ..telemetry import AGENT_ID, AGENT_STEP
 from ..chat_progress import report_progress
 from ..server.settings import Dataset
 from .chat import ChatRequest
+from .chat_feedback import explain_failure, empty_metrics
 from . import seo_presets, page_insights
 from ..intelligence.documents import DocumentStore
 from .pipeline import InferenceEngine, RunBudget
@@ -1007,7 +1008,10 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
     if result.get("kind") == "diagram":
         return [visible]
     if not rows:
-        message = "No hay resultados visibles para la consulta." if es else "No visible results for the query."
+        coverage = _coverage_summary(result)
+        message = (empty_metrics(coverage) if es and coverage is not None else
+                   "No hay resultados visibles para la consulta. Prueba otro término o una página concreta."
+                   if es else "No visible results for the query. Try another term or a specific page.")
         return [{"type": "markdown", "content": message}, evidence]
     if isinstance(step, Route) and "distance" not in result:
         message = ("No existe una ruta dirigida entre las páginas en el grafo registrado."
@@ -1329,9 +1333,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         continue
                     if isinstance(step, Decline) and local_plan.language != "other":
                         blocks = [{"type": "markdown", "content":
-                                   ("No puedo resolver esa operación con las herramientas y el ámbito disponibles."
-                                    if local_plan.language == "es" else
-                                    "That operation is not available within the authorized tools and scope.")}]
+                                   explain_failure("no_evidence", trace, declined=True)}]
                         execution_mode, termination = "direct", "no_evidence"
                         record(i, "plan", "success", None, step_started, _json_size(blocks))
                         break
@@ -1347,9 +1349,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     if not cloud and not tools.results:
                         # With no evidence, discard the local model's entire
                         # proposed answer, even if it cites a nonexistent result.
-                        blocks = [{"type": "markdown", "content":
-                                   "No dispongo de resultados verificados para responder a esta pregunta "
-                                   "con las herramientas y el ámbito disponibles."}]
+                        blocks = [{"type": "markdown", "content": explain_failure("no_evidence", trace)}]
                         termination = "no_evidence"
                         record(i, "finish", "success", None, step_started, _json_size(blocks))
                         break
@@ -1386,9 +1386,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                              "cite at least one existing evidence or result ref if available.")
                         continue
                     if not tools.results:
-                        blocks = [{"type": "markdown", "content":
-                                   "No dispongo de resultados verificados para responder a esta pregunta "
-                                   "con las herramientas y el ámbito disponibles."}]
+                        blocks = [{"type": "markdown", "content": explain_failure("no_evidence", trace)}]
                         termination = "no_evidence"
                     else:
                         blocks = candidate
@@ -1561,15 +1559,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
             finally:
                 AGENT_STEP.reset(step_token)
         if not blocks:
-            reasons = {"budget_denied": "Se alcanzó el presupuesto de IA.",
-                       "step_limit": "Se alcanzó el máximo de pasos.",
-                       "deadline": "Se alcanzó el plazo de análisis.",
-                       "context_limit": "Se alcanzó el límite de contexto.",
-                       "repair_limit": "El modelo no pudo producir una respuesta válida.",
-                       "provider_error": "El proveedor de IA no pudo continuar."}
-            blocks = [{"type": "markdown", "content": "El análisis quedó incompleto. "
-                       + reasons.get(termination, "") + " Se muestran los resultados "
-                       "verificados disponibles; pueden quedar partes sin resolver."}]
+            blocks = [{"type": "markdown", "content":
+                       explain_failure(termination, trace, has_results=bool(tools.results))}]
             for ref, value in tools.results.items():
                 candidate = [*blocks, {"type": "result", "ref": ref, "value": value}]
                 if _json_size(candidate) <= MAX_DISPLAY_BYTES:
