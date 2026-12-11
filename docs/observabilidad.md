@@ -199,3 +199,11 @@ petición con cierre de agente, también se indica su resultado final. Las
 tablas de recursos, consumo, herramientas y eventos están en un desplegable
 y la exportación JSON conserva los datos originales. Las explicaciones
 del chat utilizan metadatos de ejecución existentes, sin nuevas inferencias.
+
+El diagnóstico conversacional de la última consulta («¿Por qué has
+fallado?») se resuelve en el cliente, sin llamar al modelo. Diferencia
+un resultado vacío de un error de ejecución y, cuando existe información
+del modo de coincidencia, identifica los filtros exactos. No reutiliza
+la respuesta fallida como contexto analítico. Los detalles siguen
+restringidos a la conversación seleccionada; no se habilitan rutas de
+diagnóstico remoto ni se almacenan nuevos mensajes originales del proveedor.
