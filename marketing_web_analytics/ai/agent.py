@@ -975,10 +975,14 @@ def _use_local_plan(request: ChatRequest, max_calls: int) -> bool:
 
 def _interpret_requested(question: str) -> bool:
     """A conservative guard against silently dropping an explicit explanation."""
+    # Ignore explicit requests NOT to add explanation/recommendations.
+    q = re.sub(r"\b(?:sin|no|without|do not)\s+(?:explicaci[oó]n|explicar|"
+               r"expliques|explica|recomendaciones|recomendar|recomiendes|"
+               r"explanation|explain|recommendations|recommend)\b", "", question, flags=re.I)
     return re.search(
         r"\b(?:explica(?:me|r)?|expl[ií]came|interpreta(?:r)?|recomienda(?:me|r)?|"
-        r"recomendaciones|potencial|prop[oó]n|sugiere|explain|interpret|recommend(?:ations?)?|"
-        r"potential|suggest)\b", question, re.I) is not None
+        r"recomendaciones|potencial|prop[oó]n|sugiere|compara(?:r)?|explain|interpret|"
+        r"recommend(?:ations?)?|potential|suggest|compare)\b", q, re.I) is not None
 
 
 def _topic_cohort(question: str) -> tuple[str, str, int | None] | None:
@@ -1051,6 +1055,23 @@ def _needs_interpretation(plan: LocalPlan, step: Args, request: ChatRequest) -> 
     return plan.interpret or (
         isinstance(step, (TopicPages, PageContains, Metrics, QueryContains, TrafficQuartiles))
         and _interpret_requested(request.question))
+
+
+def _interpretation_has_evidence(step: Args, result: dict) -> bool:
+    if result.get("analysis_available") is False:
+        return False
+    if result.get("kind") == "table" and not result.get("rows"):
+        return False
+    if isinstance(step, (Metrics, QueryContains, PageContains, TopicPages, TrafficQuartiles)):
+        coverage = _coverage_summary(result)
+        if coverage is not None and coverage["collected_days"] == 0:
+            return False
+        columns = result.get("columns", [])
+        metrics = [columns.index(name) for name in ("clicks", "impressions") if name in columns]
+        if metrics and not any(row[index] is not None for row in result.get("rows", [])
+                               for index in metrics):
+            return False
+    return True
 
 
 def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
@@ -1741,8 +1762,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         execution_mode = "plan_interpret"
                         blocks = _direct_blocks(local_plan, step, result, ref, request)
                         # No second inference on empty or unavailable evidence.
-                        if ((not result.get("rows") and result.get("kind") == "table")
-                                or result.get("analysis_available") is False):
+                        if not _interpretation_has_evidence(step, result):
                             termination = "no_evidence"
                             blocks.insert(0, {"type": "markdown", "content":
                                 "No hay datos suficientes para realizar la interpretación solicitada."
