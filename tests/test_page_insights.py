@@ -68,8 +68,12 @@ class PageInsightsTests(unittest.TestCase):
         self.assertNotIn("other.example", str(result))
         self.assertEqual(result["content_status"], "searched_stored_documents")
         self.assertFalse(result["has_next"])
-        self.assertTrue(topic_pages(self.dataset, self.day, self.day, "GMAO",
-                                    "clicks", 1, docs)["has_next"])
+        limited = topic_pages(self.dataset, self.day, self.day, "GMAO", "clicks", 1, docs)
+        self.assertTrue(limited["has_next"])
+        self.assertEqual(limited["ranked_by"], "clicks")
+        self.assertEqual(limited["rows"][0][:3], [root + "guide", 10, 30])
+        self.assertIn("mayor valor observado", limited["summary_es"])
+        self.assertIn("highest observed value", limited["summary_en"])
         self.assertEqual(hashlib.sha256(self.dataset.database.read_bytes()).digest(), before)
 
     def test_topic_literal_url_title_and_missing_observations(self) -> None:

@@ -283,3 +283,32 @@ adicional ni se pretende detectar automáticamente todos los cambios de tema.
 El panel de diagnóstico local presenta primero un resumen de incidencias
 registradas; los datos técnicos completos siguen disponibles bajo un
 desplegable y en la exportación JSON.
+
+### Rankings temáticos explícitos y diagnóstico de la última pregunta
+
+En el modo avanzado Local, una pregunta autónoma y de sintaxis inequívoca
+como «¿Cuál es la página de GMAO más visitada?» o «¿Qué páginas están
+relacionadas con GMAO?» puede resolverse mediante topic_pages sin invocar
+el modelo, incluso si todavía no está cargado. Se reconocen términos de
+una palabra y términos entre comillas, no peticiones compuestas ni filtros
+exactos. Si el plan del modelo propone un filtro exacto de varias palabras,
+se corrige a búsqueda temática solo cuando toda la pregunta confirma
+explícitamente esa intención. No se repite la inferencia ni se amplían los
+filtros solicitados expresamente; las preguntas ambiguas mantienen el
+agente general. Un filtro exacto vacío se identifica como tal.
+
+El ranking ordena todas las coincidencias observadas antes de aplicar
+el límite de presentación. Por tanto, su primera fila identifica el
+máximo observado para la métrica ordenada, aunque queden más filas;
+puede haber empates. No equivale al máximo de todas las visitas reales
+ni garantiza exhaustividad temática. Cloud conserva su agente y dispone
+de esta aclaración en las instrucciones y el resumen determinista de la
+herramienta.
+
+«¿Por qué has fallado?» y otras formulaciones explícitas de diagnóstico
+de la última consulta se responden en el navegador usando exclusivamente
+los metadatos de la conversación visible. No envían una petición de chat
+ni se incorporan al contexto analítico. Un fallo sin información suficiente
+se reconoce como tal; no se inventa una causa. Las consultas resueltas
+sin inferencia se identifican en la interfaz. No se añaden llamadas de IA
+ni se modifican los presupuestos.

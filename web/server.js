@@ -9,7 +9,7 @@ chatRichBlocks=function(blocks){
   const value=block?.value;
   if((value?.topic_pages||value?.quartiles)&&typeof value.summary_es==="string"&&
      !blocks.some(b=>b?.type==="markdown"&&typeof b.content==="string"&&
-      (b.content.startsWith(value.summary_es)||(typeof value.summary_en==="string"&&b.content.startsWith(value.summary_en))))){
+      (b.content.includes(value.summary_es)||(typeof value.summary_en==="string"&&b.content.includes(value.summary_en))))){
    root.append(text("p",value.summary_es,"muted"));
   }
   if(block?.type==="evidence"){
@@ -100,9 +100,10 @@ function providerReasonLabel(code){return typeof code==="string"&&Object.hasOwn(
 const previousServerRenderChatTurn=renderChatTurn;
 renderChatTurn=function(question,result){
  previousServerRenderChatTurn(question,result);
- if(serverChatUsable(result))return;
  const root=$("chat-results").lastElementChild?.querySelector(".chat-assistant");
  if(!root)return;
+ if(result.inference_attempts===0)root.append(text("small","Resuelto sin llamadas al modelo de IA.","muted"));
+ if(result._diagnostic_reply===true||serverChatUsable(result))return;
  if(!result.termination||result.termination==="completed"){
   root.append(text("p","Esta consulta no aportó datos reutilizables; no condicionará las siguientes preguntas.","muted"));
   return;
@@ -359,6 +360,8 @@ chatAdapter={
  request:async(question,history,provider,allowCloud)=>{
   const period=serverChatPeriod();
   if(!period)throw Error("Selecciona un intervalo de fechas válido.");
+  const diagnosis=serverChatFailureReply(question,period);
+  if(diagnosis)return diagnosis;
   const advanced=$("chat-advanced").checked,epoch=chatEpoch;
   const independent=$("chat-independent").checked||serverChatNewTopic(question);
   $("chat-independent").checked=false;
@@ -368,12 +371,14 @@ chatAdapter={
   const progress=startServerChatProgress();
   try{
    const result=await serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat",...progress?.headers},body:JSON.stringify(body)});
-   const stamped={...result,_chat_dates:period,_context_start:independent};
+   if(epoch===chatEpoch)serverChatTransportFailure=null;
+   const stamped={...result,_chat_dates:period,_context_start:independent||result.context_independent===true};
    stamped._context_usable=serverChatUsable(stamped);
    return stamped;
   }catch(error){
    // A transport/HTTP failure has no saved assistant turn. Mark the previous
    // turn as the end of its context, without deleting its visible answer.
+   if(epoch===chatEpoch)serverChatTransportFailure={scope:chatScopeKey,epoch:chatEpoch};
    if(epoch===chatEpoch&&chatTurns.length){
     const previous=chatTurns.at(-1);
     previous.result={...previous.result,_context_end:true};

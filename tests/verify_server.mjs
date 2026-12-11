@@ -152,6 +152,34 @@ try{
   }finally{chatTurns=saved.turns;chatScopeKey=saved.scope;serverJSON=saved.json;
    $("chat-question").value=saved.q;$("chat-independent").checked=saved.independent;}
  })()`,"independent and recovery requests send empty history, normal followups keep history");
+ await check(`(async()=>{
+  const saved={turns:chatTurns,scope:chatScopeKey,json:serverJSON,transport:serverChatTransportFailure};
+  let requests=0;
+  try{
+   chatScopeKey=null;serverChatTransportFailure=null;
+   serverJSON=async()=>{requests++;throw Error("diagnostic must not send a request");};
+   const good={answer:"ok",data:{items:[{key:"page"}]}};
+   const failed={answer:"",termination:"completed",blocks:[{type:"evidence",value:{kind:"table",rows:[],match_mode:"exact_page"}}],
+    tools:[{tool:"metrics",success:true,error:null}]};
+   chatTurns=[{question:"Old topic",result:good},{question:"Topic search",result:failed}];
+   const reply=await chatAdapter.request("Por qué has fallado?",chatContext(),"llama_cpp",false);
+   if(requests||reply.inference_attempts!==0||!reply._diagnostic_reply||!reply.answer.includes("coincidencia exacta"))return false;
+   chatTurns.push({question:"Por qué has fallado?",result:reply});
+   if(chatContext().length||serverChatFailureReply("¿Qué ha fallado?",serverChatPeriod()).answer!==reply.answer)return false;
+   const restored=serverChatSummary(reply);
+   if(!restored._diagnostic_reply||restored.inference_attempts!==0)return false;
+   chatTurns=[{question:"Successful topic",result:good}];
+   const ok=await chatAdapter.request("¿Por qué has fallado?",chatContext(),"openai",true);
+   if(requests||!ok.answer.includes("No hay un fallo registrado"))return false;
+   chatTurns.push({question:"Why?",result:ok});
+   if(chatContext().length!==1)return false;
+   serverChatTransportFailure={scope:chatScopeKey,epoch:chatEpoch};
+   const transport=await chatAdapter.request("¿Qué ha fallado?",chatContext(),"llama_cpp",false);
+   return !requests&&transport.answer.includes("no se completó correctamente")&&
+    !serverChatIsFailureQuestion("¿Por qué han caído los clics?");
+  }finally{chatTurns=saved.turns;chatScopeKey=saved.scope;serverJSON=saved.json;serverChatTransportFailure=saved.transport;}
+ })()`,"failure followups are local explanations, not unrelated analytical requests");
+
  await evaluate("$('diagnostics-toggle').click()");
  await check("!$('diagnostics-panel').hidden&&$('diagnostics-panel').getBoundingClientRect().height<=innerHeight*.65+2","bounded diagnostics panel");
  await evaluate("$('diagnostics-toggle').click()");
