@@ -81,6 +81,7 @@ class InferenceEngine:
         outcome = "error"
         error = "internal"
         http_status = None
+        provider_reason = None
         cloud = self.provider.kind == "openai"
         try:
             if cloud and (not cloud_allowed or self.ledger is None or self.rates is None):
@@ -155,6 +156,7 @@ class InferenceEngine:
             raise
         except ProviderError as exc:
             outcome, error, http_status = "provider_error", exc.code, exc.status
+            provider_reason = exc.reason
             raise
         except ValueError:
             outcome = "validation_error"
@@ -166,6 +168,7 @@ class InferenceEngine:
                 self.telemetry.emit("ai_finished", **common, reservation_id=reservation,
                                     reserved_nanos=estimate, provider_called=called,
                                     outcome=outcome, error=error, http_status=http_status, provider_ms=provider_ms,
+                                    provider_reason=provider_reason,
                                     elapsed_ms=round((monotonic() - started) * 1000, 2),
                                     input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
                                     cached_input_tokens=usage.cached_input_tokens, cost_nanos=cost)
