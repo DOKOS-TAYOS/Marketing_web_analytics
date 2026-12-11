@@ -1020,7 +1020,8 @@ def _topic_cohort(question: str) -> tuple[str, str, int | None] | None:
     return term, "impressions" if metric.casefold() in {"impresiones", "impressions"} else "clicks", limit
 
 
-def _repair_topic_intent(plan: LocalPlanStep, request: ChatRequest) -> LocalPlanStep:
+def _repair_topic_intent(plan: LocalPlanStep, request: ChatRequest,
+                         dataset: Dataset) -> LocalPlanStep:
     """Correct an incompatible plan only when the original question confirms the cohort."""
     hint = _topic_cohort(request.question)
     if hint is None or plan.presentation in {"bar", "line"} or plan.language == "other":
@@ -1029,6 +1030,9 @@ def _repair_topic_intent(plan: LocalPlanStep, request: ChatRequest) -> LocalPlan
                                   TopicPages, PageContains)):
         return plan
     term, metric, limit = hint
+    if term.casefold() in {dataset.id.casefold(), dataset.label.casefold(),
+                            "sitio", "web", "portal", "dominio", "site", "website"}:
+        return plan
     if limit is None:
         limit = getattr(plan.step, "limit", 10)
     if not 1 <= limit <= 50:
@@ -1558,7 +1562,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             local_plan = literal_plan = recovered
                             step = recovered.step
                 if isinstance(local_plan, LocalPlanStep) and literal_plan is None:
-                    local_plan = _repair_topic_intent(local_plan, request)
+                    local_plan = _repair_topic_intent(local_plan, request, dataset)
                     step = local_plan.step
                 if local_plan is not None:
                     if isinstance(step, Family):
@@ -1733,13 +1737,17 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                 if local_plan is not None and error is None:
                     execution_mode = "direct"
                     termination = "completed"
-                    if _needs_interpretation(local_plan, step, request):
+                    if literal_plan is None and _needs_interpretation(local_plan, step, request):
                         execution_mode = "plan_interpret"
                         blocks = _direct_blocks(local_plan, step, result, ref, request)
                         # No second inference on empty or unavailable evidence.
-                        if (not result.get("rows") and result.get("kind") == "table"
+                        if ((not result.get("rows") and result.get("kind") == "table")
                                 or result.get("analysis_available") is False):
                             termination = "no_evidence"
+                            blocks.insert(0, {"type": "markdown", "content":
+                                "No hay datos suficientes para realizar la interpretación solicitada."
+                                if local_plan.language == "es" else
+                                "There is insufficient evidence for the requested interpretation."})
                             break
                         remaining = deadline - monotonic()
                         compact = _context_result(result, [], local=True)
@@ -1758,7 +1766,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             interpretation_started = monotonic()
                             interpretation_token = AGENT_STEP.set(i + 1)
                             try:
-                                report_progress("reasoning")
+                                report_progress("interpretation")
                                 synthesis_engine = replace(engine, provider=replace(
                                     engine.provider, deadline=deadline,
                                     timeout_seconds=min(engine.provider.timeout_seconds, remaining),
@@ -1809,9 +1817,11 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             finally:
                                 AGENT_STEP.reset(interpretation_token)
                         if termination != "completed":
+                            prefix = ("Se obtuvieron los datos, pero quedó pendiente su interpretación. "
+                                      if local_plan.language == "es" else
+                                      "Data was retrieved, but the interpretation is incomplete. ")
                             blocks = [{"type": "markdown", "content":
-                                       "Se obtuvieron los datos, pero quedó pendiente su interpretación. "
-                                       + explain_failure(termination, trace, has_results=True)}, *blocks]
+                                       prefix + explain_failure(termination, trace, has_results=True)}, *blocks]
                         if _json_size(blocks) > MAX_DISPLAY_BYTES:
                             blocks = []
                             termination = "context_limit"
