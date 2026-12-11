@@ -108,20 +108,23 @@ renderChatTurn=function(question,result){
  const detail=chatFailureLabel(failed?.error);
  const id=/^[0-9a-f]{32}$/.test(result._request_id??"")?result._request_id:null;
  const note=text("div",null,"notice");
- note.append(text("strong","Motivo del resultado incompleto"),text("p",termination));
- if(detail&&detail!==termination)note.append(text("p",detail+" ("+failed.error+")"));
+ note.append(text("p","La siguiente pregunta empezará sin el contexto de este intento.","muted"));
+ const technical=text("div");
+ technical.append(text("p",termination));
+ if(detail&&detail!==termination)technical.append(text("p",detail+" ("+failed.error+")"));
  const subtype=providerReasonLabel(failed?.provider_reason);
- if(subtype)note.append(text("p",subtype));
+ if(subtype)technical.append(text("p",subtype));
  if(Number.isInteger(failed?.provider_status)&&failed.provider_status>=400&&failed.provider_status<=599)
-  note.append(text("p","HTTP del proveedor: "+failed.provider_status));
- if(id)note.append(text("small","ID de petición: "+id));
+  technical.append(text("p","HTTP del proveedor: "+failed.provider_status));
+ if(id)technical.append(text("small","ID de petición: "+id));
  if(id&&operatorDiagnosticsAvailable){
   const button=text("button","Ver diagnóstico de esta petición");
   button.type="button";button.addEventListener("click",()=>{
    $("diagnostics-filter").value=id;$("diagnostics-panel").hidden=false;
    $("diagnostics-toggle").setAttribute("aria-expanded","true");void refreshDiagnostics();
-  });note.append(button);
+  });technical.append(button);
  }
+ note.append(chatDetails("Motivo del resultado incompleto · detalle técnico",technical));
  root.append(note);
 };
 
@@ -138,10 +141,14 @@ async function serverJSON(path,options={}){
   if(path==="/api/v1/chat"){
    try{
     const body=await response.json(),code=body?.detail?.code,label=chatFailureLabel(code);
-    if(label){message=label+" ("+code+")";
+    if(label){message=label;
      const reason=providerReasonLabel(body?.detail?.reason);if(reason)message+=" "+reason;
      const status=body?.detail?.provider_status;
      if(code==="http_status"&&Number.isInteger(status)&&status>=400&&status<=599)message+=" · HTTP del proveedor "+status;
+     if(code==="inference_busy")message+=" Espera a que termine antes de repetir.";
+     else if(code==="budget_denied")message+=" Revisa el presupuesto o selecciona Local.";
+     else if(code==="timeout"||code==="transport")message+=" Comprueba el proveedor antes de repetir.";
+     else if(code==="invalid_response"||code==="incomplete")message+=" Prueba una pregunta más concreta.";
     }
    }catch{}
   }
@@ -348,13 +355,27 @@ chatAdapter={
  request:async(question,history,provider,allowCloud)=>{
   const period=serverChatPeriod();
   if(!period)throw Error("Selecciona un intervalo de fechas válido.");
-  const advanced=$("chat-advanced").checked;
+  const advanced=$("chat-advanced").checked,epoch=chatEpoch;
+  const independent=$("chat-independent").checked;
+  $("chat-independent").checked=false;
   const body={provider,site_id:serverCurrent.id,...period,question,allow_cloud:allowCloud,history,advanced,allow_cloud_results:advanced&&allowCloud};
   while(history.length&&chatBytes(body)>16000){history.shift();pruneChatPlans(history);}
   const progress=startServerChatProgress();
   try{
    const result=await serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat",...progress?.headers},body:JSON.stringify(body)});
-   return {...result,_chat_dates:period};
+   const stamped={...result,_chat_dates:period,_context_start:independent};
+   stamped._context_usable=serverChatUsable(stamped);
+   return stamped;
+  }catch(error){
+   // A transport/HTTP failure has no saved assistant turn. Mark the previous
+   // turn as the end of its context, without deleting its visible answer.
+   if(epoch===chatEpoch&&chatTurns.length){
+    const previous=chatTurns.at(-1);
+    previous.result={...previous.result,_context_end:true};
+    persistChat();
+   }
+   if(error instanceof Error)error.message+=" La siguiente consulta empezará sin contexto anterior.";
+   throw error;
   }finally{progress?.stop();}
  },
  after:async()=>{await updateChatBudget();}
