@@ -35,6 +35,11 @@ function serverChatUsable(result){
  if(Array.isArray(d.documents))return d.documents.length>0;
  return true;
 }
+function serverChatNewTopic(question){
+ // Explicit topic changes only. Do not guess whether a short question
+ // depends on a previous valid answer.
+ return /^(?:otra cosa|cambiando de tema|cambio de tema|nueva pregunta|pregunta independiente|new topic|new question|changing the subject)\b/i.test(question.trim());
+}
 function serverChatContextTurns(turns){
  const eligible=[];
  for(const turn of turns){
@@ -163,7 +168,7 @@ const sharedHistoryStatus=chatHistoryStatus;
 chatHistoryStatus=function(){
  sharedHistoryStatus();serverChatControls();
  const count=chatContext().length;
- $("chat-context-status").textContent=$("chat-independent").checked?"La siguiente consulta empezará sin contexto.":count?
+ $("chat-context-status").textContent=count?
   "Contexto activo: "+count+" pregunta"+(count===1?"":"s")+".":"La siguiente consulta empezará sin contexto.";
 };
 $("chat-independent").addEventListener("change",chatHistoryStatus);
@@ -174,7 +179,7 @@ persistChat=function(){
  serverChatSaveMemory();chatHistoryStatus();
 };
 chatContext=function(){
- if($("chat-independent").checked)return [];
+ if($("chat-independent").checked||serverChatNewTopic($("chat-question").value))return [];
  return pruneChatPlans(serverChatContextTurns(chatTurns).map(t=>{
   const turn={question:t.question,plan:compactChatPlan(t.result.plan)};
   const dates=serverChatStamp(t.result);
