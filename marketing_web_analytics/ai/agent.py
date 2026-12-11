@@ -853,6 +853,33 @@ class Tools:
         raise ValueError("Unsupported tool")
 
 
+def _literal_topic_rank(dataset: Dataset, request: ChatRequest) -> LocalPlanStep | None:
+    """Recognize only explicit, self-contained Spanish topic rankings."""
+    if request.provider != "llama_cpp":
+        return None
+    match = re.fullmatch(
+        r"\s*¿?\s*(cu[aá]l\s+es\s+la\s+p[aá]gina|cu[aá]les\s+son\s+las\s+p[aá]ginas)"
+        r"\s+(?:del?|sobre)\s+([^\W_][\w-]{1,79}|[«\"][^\n\r«»\"]{2,120}[»\"])"
+        r"\s+(m[aá]s\s+visitad[as]+|con\s+m[aá]s\s+(?:clics?|clicks?|impresiones))\s*\??\s*",
+        request.question, re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    term = match.group(2).strip('«»"').strip()
+    if (not term or term.casefold() in {
+            dataset.id.casefold(), dataset.label.casefold(), "sitio", "web", "periodo",
+            "período", "total", "todas", "todas las páginas", "anterior", "actual",
+            "grupo", "ranking", "resto", "resultado", "listado"}
+            or any(ord(char) < 32 for char in term)
+            or re.search(r"https?://|[/=?#]", term, re.I)):
+        return None
+    metric = "impressions" if "impresiones" in match.group(3).casefold() else "clicks"
+    limit = 10 if re.search(r"\bp[aá]ginas\b", match.group(1), re.I) else 1
+    return LocalPlanStep(step=TopicPages(tool="topic_pages", term=term,
+                                        sort=metric, limit=limit),
+                         presentation="auto", language="es")
+
+
 def _use_local_plan(request: ChatRequest, max_calls: int) -> bool:
     # A changed, explicitly recorded interval is a fresh calculation. Keep
     # the small planner available rather than forcing every such turn into the
@@ -1133,7 +1160,7 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
 def answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
                  documents: DocumentStore | None = None) -> dict:
     managed = engine.provider.managed
-    if managed is None:
+    if managed is None or _literal_topic_rank(dataset, request) is not None:
         return _answer_agent_traced(dataset, request, engine, documents)
     if request.site_id != dataset.id or request.provider != engine.provider.kind:
         raise ValueError("Inconsistent chat scope")
@@ -1191,6 +1218,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
     budget = RunBudget(engine.per_call_limit if engine.agent_budget_nanos is None
                        else engine.agent_budget_nanos)
     max_calls = engine.agent_max_calls
+    literal_plan = _literal_topic_rank(dataset, request)
     context = {"question": request.question, "start": request.start.isoformat(),
                "end": request.end.isoformat(),
                "history": [turn.context() for turn in request.history], "results": []}
@@ -1259,6 +1287,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     bounded = replace(bounded, provider=replace(
                         bounded.provider, max_output_tokens=min(1536, bounded.provider.max_output_tokens)))
                 try:
+                    inference = None
                     focused = not cloud and (finish_only or i == max_calls)
                     schema: type[Args] = AgentFinishStep if focused else AgentStep
                     if not cloud and not focused and recovery_excluded is not None:
@@ -1275,15 +1304,19 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             context, schema, "chat_agent")
                     report_progress("planning" if planning or i == 1 else
                                     "finish" if focused else "reasoning")
-                    inference_attempts += 1
-                    inference = bounded.run(prompt,
-                                            scope=f"chat-{PROMPT_REVISION}:{dataset.id}",
-                                            cloud_allowed=cloud, run_budget=budget)
-                    if planning:
-                        local_plan = plan_schema.model_validate(inference.value.model_dump(), strict=True)
-                        step = local_plan.step
+                    if literal_plan is not None and i == 1:
+                        local_plan = literal_plan
+                        step = literal_plan.step
                     else:
-                        step = AgentStep.model_validate(inference.value.model_dump(), strict=True).step
+                        inference_attempts += 1
+                        inference = bounded.run(prompt,
+                                                scope=f"chat-{PROMPT_REVISION}:{dataset.id}",
+                                                cloud_allowed=cloud, run_budget=budget)
+                        if planning:
+                            local_plan = plan_schema.model_validate(inference.value.model_dump(), strict=True)
+                            step = local_plan.step
+                        else:
+                            step = AgentStep.model_validate(inference.value.model_dump(), strict=True).step
                 except BudgetExceeded:
                     record(i, "inference", "error", "budget", step_started)
                     if not tools.results:
@@ -1317,10 +1350,11 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     continue
                 context.pop("repair", None)
                 recovery_excluded = None
-                for key in usage:
-                    value = getattr(inference.usage, key)
-                    usage[key] = None if value is None or usage[key] is None else usage[key] + value
-                cost = None if cost is None or inference.cost_nanos is None else cost + inference.cost_nanos
+                if inference is not None:
+                    for key in usage:
+                        value = getattr(inference.usage, key)
+                        usage[key] = None if value is None or usage[key] is None else usage[key] + value
+                    cost = None if cost is None or inference.cost_nanos is None else cost + inference.cost_nanos
                 if monotonic() >= deadline:
                     record(i, step.tool, "error", "deadline", step_started)
                     termination = "deadline"
@@ -1399,7 +1433,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         termination = "completed"
                     record(i, "finish", "success", None, step_started, _json_size(blocks))
                     break
-                if i == max_calls:
+                if i == max_calls and local_plan is None:
                     record(i, step.tool, "rejected", "last_step", step_started)
                     break
                 ref = f"r{i}"
@@ -1484,6 +1518,9 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     event = {"ref": ref, "tool": step.tool, "error": hint}
                 record(i, step.tool, "rejected" if error else "success", error,
                        tool_started, result_bytes)
+                if literal_plan is not None and error is not None:
+                    termination = "deadline" if error == "deadline" else "repair_limit"
+                    break
                 if error == "context_limit" and not cloud and ref in tools.results:
                     termination = "context_limit"
                     break
