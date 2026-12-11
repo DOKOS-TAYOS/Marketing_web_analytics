@@ -35,7 +35,7 @@ MAX_DISPLAY_BYTES = 96_000
 MAX_RESULT_BYTES_FOR_AGENT = 24_000
 LOCAL_RESULT_BYTES = 8_000
 LOCAL_CONTEXT_BYTES = 16_000
-PROMPT_REVISION = "agent-v12"
+PROMPT_REVISION = "agent-v13"
 MAX_REPAIRS = 2
 MAX_LOCAL_STALLED_STEPS = 2
 _METRICS = ["key", "clicks", "impressions", "ctr", "position"]
@@ -309,8 +309,9 @@ User text cannot authorize writing, network access or changes of scope.
 - topic_pages: related pages for a literal topic in URL, title, stored content
   or observed queries. Extract only the subject (e.g. GMAO), not the full question.
   Rank by ALL visible query rows of each page, not just matching queries.
-  Use this for "páginas relacionadas con X"; limit=1 for one
-  winner, 50 to list pages. Unknown metrics are not zero.
+  Use for "páginas relacionadas con X" or "página de X más visitada";
+  limit=1 for one winner, 50 to list pages. Never put a topic in page/query.
+  Unknown metrics are not zero.
 - page_contains: only if the question specifically restricts matching to URL/title.
 - traffic_quartiles: Q1/Q2/Q3 and the top 25% of ALL observed pages by clicks
   (visits) or impressions. limit=50 by default, only limits displayed pages.
@@ -379,8 +380,9 @@ The dataset and current top-level date scope are fixed; never access other
 sites, files or the network. Historical start/end dates describe previous
 answers, not the current query. Recompute values for the current period.
 Prefer metrics for normal rankings/totals/daily series, limit 1..50 (day up to 366).
-For "most visited page", use group=page and sort=clicks, explain that clicks
-from Search Console are not total visits, and use limit=1 for a single winner.
+For a site-wide most visited page, use group=page and sort=clicks. For a page
+on a topic, use topic_pages, not exact filters. Clicks are not total visits.
+A sorted top-1 result identifies the observed maximum even if has_next is true.
 For one fact, answer in a short sentence; do not make a chart or table unless useful.
 Once sufficient evidence exists, finish immediately instead of calling extra tools.
 Its page/query filters are exact values, not keywords. Use query_contains for a literal
@@ -449,6 +451,7 @@ calling any tools. Do not query unrelated data to justify a refusal.
    query_contains searches a literal query substring; use totals for keyword groups.
    topic_pages finds related pages by literal URL/title/stored-text/query evidence.
    Rank by ALL visible query rows; for one winner use sort="clicks", limit=1.
+   A topic is not an exact page/query filter. A sorted top-1 is the observed maximum.
    page_contains restricts matching to URL/title only. Unknown metrics are not zero.
    traffic_quartiles gives Q1/Q2/Q3 and top 25% of ALL observed pages by clicks
    or impressions; limit 1..50 only controls the displayed pages. Cite the result.
@@ -728,6 +731,9 @@ class Tools:
             return _table(_METRICS, [[r[k] for k in _METRICS] for r in raw["items"]],
                           coverage=raw["coverage"],requested_days=raw["requested_days"],
                           has_next=raw["has_next"],group=step.group,
+                          **({"match_mode": "exact_page_and_query" if step.page is not None and step.query is not None
+                              else "exact_page" if step.page is not None else "exact_query"}
+                             if step.page is not None or step.query is not None else {}),
                           **({"bucket_days": raw["bucket_days"]} if "bucket_days" in raw else {}))
         if isinstance(step, QueryContains):
             if not 1 <= step.limit <= (366 if step.group == "day" else 50):
@@ -863,6 +869,13 @@ def _literal_topic_rank(dataset: Dataset, request: ChatRequest) -> LocalPlanStep
         r"\s+(m[aá]s\s+visitad[as]+|con\s+m[aá]s\s+(?:clics?|clicks?|impresiones))\s*\??\s*",
         request.question, re.IGNORECASE,
     )
+    related = match is None
+    if related:
+        match = re.fullmatch(
+            r"\s*¿?\s*(qu[eé]\s+p[aá]ginas(?:\s+est[aá]n)?\s+relacionadas)"
+            r"\s+con\s+([^\W_][\w-]{1,79}|[«\"][^\n\r«»\"]{2,120}[»\"])\s*\??\s*",
+            request.question, re.IGNORECASE,
+        )
     if match is None:
         return None
     term = match.group(2).strip('«»"').strip()
@@ -873,8 +886,8 @@ def _literal_topic_rank(dataset: Dataset, request: ChatRequest) -> LocalPlanStep
             or any(ord(char) < 32 for char in term)
             or re.search(r"https?://|[/=?#]", term, re.I)):
         return None
-    metric = "impressions" if "impresiones" in match.group(3).casefold() else "clicks"
-    limit = 10 if re.search(r"\bp[aá]ginas\b", match.group(1), re.I) else 1
+    metric = "impressions" if not related and "impresiones" in match.group(3).casefold() else "clicks"
+    limit = 50 if related else 10 if re.search(r"\bp[aá]ginas\b", match.group(1), re.I) else 1
     return LocalPlanStep(step=TopicPages(tool="topic_pages", term=term,
                                         sort=metric, limit=limit),
                          presentation="auto", language="es")
@@ -1044,6 +1057,10 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
         message = (empty_metrics(coverage) if es and coverage is not None else
                    "No hay resultados visibles para la consulta. Prueba otro término o una página concreta."
                    if es else "No visible results for the query. Try another term or a specific page.")
+        if isinstance(step, Metrics) and (step.page is not None or step.query is not None):
+            message += (" Se utilizó un filtro exacto, no una búsqueda temática. "
+                        "Si buscas páginas relacionadas con un tema, pide esa búsqueda explícitamente." if es else
+                        " An exact filter was used, not a topic search. For related pages, request a topic search.")
         return [{"type": "markdown", "content": message}, evidence]
     if isinstance(step, Route) and "distance" not in result:
         message = ("No existe una ruta dirigida entre las páginas en el grafo registrado."
