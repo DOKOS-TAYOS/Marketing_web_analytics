@@ -22,7 +22,7 @@ from ..chat_progress import report_progress
 from ..server.settings import Dataset
 from .chat import ChatRequest
 from .chat_feedback import explain_failure, empty_metrics
-from . import seo_presets, page_insights
+from . import seo_presets, page_insights, seo_review
 from ..intelligence.documents import DocumentStore
 from .pipeline import InferenceEngine, RunBudget
 from .privacy import check_cloud_text
@@ -35,7 +35,7 @@ MAX_DISPLAY_BYTES = 96_000
 MAX_RESULT_BYTES_FOR_AGENT = 24_000
 LOCAL_RESULT_BYTES = 8_000
 LOCAL_CONTEXT_BYTES = 16_000
-PROMPT_REVISION = "agent-v15"
+PROMPT_REVISION = "agent-v16"
 MAX_REPAIRS = 2
 MAX_LOCAL_STALLED_STEPS = 2
 _METRICS = ["key", "clicks", "impressions", "ctr", "position"]
@@ -1058,6 +1058,20 @@ def _repair_topic_intent(plan: LocalPlanStep, request: ChatRequest,
         else "compare"), "interpret": True})
 
 
+def _structured_seo_review(plan: LocalPlan, step: Args, request: ChatRequest) -> bool:
+    """Constrain single-cohort SEO recommendations, not arbitrary analysis."""
+    if not isinstance(plan, LocalPlanStep) or not (
+            isinstance(step, (TopicPages, PageContains))
+            or isinstance(step, Metrics) and step.group == "page"):
+        return False
+    if isinstance(plan.step, PageAnalysisIntent) and plan.step.goal == "seo":
+        return True
+    return (_topic_cohort(request.question) is not None
+            and re.search(r"\b(?:seo|potencial|potential|recomienda(?:me)?|"
+                          r"recommend(?:ations?)?|mejoras|improvements)\b",
+                          request.question, re.I) is not None)
+
+
 def _needs_interpretation(plan: LocalPlan, step: Args, request: ChatRequest) -> bool:
     if not isinstance(plan, LocalPlanStep):
         return False
@@ -1814,8 +1828,10 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     if literal_plan is None and _needs_interpretation(local_plan, step, request):
                         execution_mode = "plan_interpret"
                         blocks = _direct_blocks(local_plan, step, result, ref, request)
+                        structured_review = _structured_seo_review(local_plan, step, request)
                         # No second inference on empty or unavailable evidence.
-                        if not _interpretation_has_evidence(step, result):
+                        if (not _interpretation_has_evidence(step, result)
+                                or structured_review and not seo_review.review_rows(result)):
                             termination = "no_evidence"
                             blocks.insert(0, {"type": "markdown", "content":
                                 "No hay datos suficientes para realizar la interpretación solicitada."
@@ -1827,6 +1843,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         payload = {"question": request.question, "start": context["start"],
                                    "end": context["end"], "operation": step.model_dump(),
                                    "evidence": compact}
+                        if structured_review:
+                            payload["review_rows"] = seo_review.review_rows(compact)
                         if remaining < 1:
                             termination = "deadline"
                         elif i >= max_calls:
@@ -1843,19 +1861,27 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                 synthesis_engine = replace(engine, provider=replace(
                                     engine.provider, deadline=deadline,
                                     timeout_seconds=min(engine.provider.timeout_seconds, remaining),
-                                    max_output_tokens=min(1536, engine.provider.max_output_tokens)))
+                                    max_output_tokens=min(768 if structured_review else 1536,
+                                                          engine.provider.max_output_tokens)))
                                 inference_attempts += 1
                                 synthesis = synthesis_engine.run(
-                                    StructuredRequest(_INTERPRET_INSTRUCTIONS, payload,
-                                                      InterpretationStep, "chat_agent"),
+                                    StructuredRequest(
+                                        seo_review.REVIEW_INSTRUCTIONS if structured_review else _INTERPRET_INSTRUCTIONS,
+                                        payload, seo_review.PageReviewStep if structured_review else InterpretationStep,
+                                        "chat_agent"),
                                     scope=f"chat-{PROMPT_REVISION}:{dataset.id}",
                                     cloud_allowed=False, run_budget=budget)
                                 for key in usage:
                                     value = getattr(synthesis.usage, key)
                                     usage[key] = None if value is None or usage[key] is None else usage[key] + value
                                 cost = None if cost is None or synthesis.cost_nanos is None else cost + synthesis.cost_nanos
-                                content = InterpretationStep.model_validate(
-                                    synthesis.value.model_dump(), strict=True).step.content
+                                if structured_review:
+                                    review = seo_review.PageReviewStep.model_validate(
+                                        synthesis.value.model_dump(), strict=True).step
+                                    content = seo_review.render_review(review, result, spanish=local_plan.language == "es")
+                                else:
+                                    content = InterpretationStep.model_validate(
+                                        synthesis.value.model_dump(), strict=True).step.content
                                 if not content.strip() or len(content) > 8000:
                                     raise ValueError("Invalid interpretation")
                                 if monotonic() >= deadline:
