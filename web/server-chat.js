@@ -35,7 +35,7 @@ function serverChatStamp(result){
 // A failed turn is a boundary, not just an omitted question: earlier
 // topics must not leak back into the next request.
 function serverChatUsable(result){
- if(!result||result._context_usable===false)return false;
+ if(!result||result._diagnostic_reply===true||result._context_usable===false)return false;
  if(result.termination&&result.termination!=="completed")return false;
  if(result.plan?.operation==="unsupported")return false;
  if(Array.isArray(result.blocks)){
@@ -53,10 +53,52 @@ function serverChatNewTopic(question){
  // depends on a previous valid answer.
  return /^(?:otra cosa|cambiando de tema|cambio de tema|nueva pregunta|pregunta independiente|new topic|new question|changing the subject)\b/i.test(question.trim());
 }
+// Diagnostic questions refer to a visible turn, not an analytical history.
+let serverChatTransportFailure=null;
+function serverChatIsFailureQuestion(question){
+ const q=question.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+ return /^(?:¿\s*)?(?:por que (?:has fallado|fallaste|ha fallado|no has respondido|no encontraste (?:nada|resultados)|no has encontrado (?:nada|resultados))|que (?:ha fallado|fallo|ha pasado|salio mal)|why did (?:you|it|the query) fail|what went wrong)\s*\??$/.test(q);
+}
+function serverChatFailureReply(question,period){
+ if(!serverChatIsFailureQuestion(question))return null;
+ const previous=chatTurns.filter(t=>!t.result?._diagnostic_reply).at(-1)?.result;
+ let message;
+ if(serverChatTransportFailure?.scope===chatScopeKey||previous?._context_end===true){
+  message="La última petición no se completó correctamente a través del servidor. No puedo confirmar si llegó a terminar; comprueba el proveedor o el diagnóstico antes de repetirla.";
+ }else if(!previous){
+  message="No hay una consulta anterior en esta conversación cuyo fallo pueda explicar.";
+ }else if(serverChatUsable(previous)){
+  message="La consulta anterior devolvió resultados. No hay un fallo registrado en ese turno; eso no garantiza que el resultado responda a toda la intención de tu pregunta. Indica qué parte no coincide con lo que esperabas.";
+ }else{
+  const values=Array.isArray(previous.blocks)?previous.blocks.filter(b=>b?.type==="evidence"||b?.type==="result").map(b=>b.value).filter(Boolean):[];
+  const empty=values.find(v=>Array.isArray(v.rows)&&v.rows.length===0);
+  const failed=Array.isArray(previous.tools)?previous.tools.findLast(t=>t?.error):null;
+  const detail=failed?chatFailureLabel(failed.error):"",subtype=failed?providerReasonLabel(failed.provider_reason):"";
+  if(previous.termination&&previous.termination!=="completed"){
+   const reason=Object.hasOwn(CHAT_TERMINATION_LABELS,previous.termination)?CHAT_TERMINATION_LABELS[previous.termination]:"El análisis quedó incompleto.";
+   message=reason+(detail?" "+detail:"")+(subtype?" "+subtype:"")+" No se ha comprobado que los datos solicitados estén ausentes.";
+  }else if(empty){
+   message="La herramienta se ejecutó correctamente, pero no devolvió filas para los filtros utilizados. Eso no significa que no existan páginas relacionadas.";
+   if(["exact_page","exact_query","exact_page_and_query"].includes(empty.match_mode)||previous.plan?.page||previous.plan?.query){
+    message+=" Se aplicó una coincidencia exacta de página o consulta, no una búsqueda temática. Prueba «¿Qué páginas están relacionadas con el tema?» sustituyendo tema por tu término.";
+   }else if(previous.tools?.some(t=>t.tool==="metrics")){
+    message+=" Se consultaron métricas; no puedo asegurar que la herramienta elegida fuera la apropiada para tu intención.";
+   }
+  }else if(previous.plan?.operation==="unsupported"){
+   message="El modelo clasificó la petición como no compatible con las operaciones disponibles. Eso no demuestra que sea imposible responderla.";
+  }else{
+   message="La consulta anterior no aportó datos reutilizables. No dispongo de un motivo más específico en el resultado guardado.";
+  }
+ }
+ return {answer:message,plan:null,data:null,provider:"local",model:"Diagnóstico determinista",
+  cached:false,cost_nanos:0,inference_attempts:0,_diagnostic_reply:true,_context_usable:false,
+  _chat_dates:period};
+}
 function serverChatContextTurns(turns){
  const eligible=[];
  for(const turn of turns){
   const r=turn.result;
+  if(r?._diagnostic_reply===true)continue;
   if(r?._context_start===true)eligible.length=0;
   if(serverChatUsable(r))eligible.push(turn);
   else eligible.length=0;
@@ -70,7 +112,7 @@ function serverChatSummary(result){
  const answer=String(result.answer||markdown||"Resultado extenso.").slice(0,1000);
  return {answer,plan:compactChatPlan(result.plan),provider:String(result.provider||"").slice(0,100),
   model:String(result.model||"").slice(0,100),_chat_dates:serverChatStamp(result),
-  termination:result.termination,_context_usable:serverChatUsable(result),
+  termination:result.termination,_context_usable:serverChatUsable(result),_diagnostic_reply:result._diagnostic_reply===true,
   _context_start:result._context_start===true,_context_end:result._context_end===true,
   warnings:["Resultado extenso: se conserva el resumen, no los datos de respaldo."]};
 }
