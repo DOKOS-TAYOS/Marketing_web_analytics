@@ -76,8 +76,14 @@ def unsupported_basic() -> str:
 
 
 def explain_failure(termination: str, trace: list[dict], *, has_results: bool = False,
-                    declined: bool = False) -> str:
+                    declined: bool = False, spanish: bool = True) -> str:
     """Distinguish model decisions, execution failures and available partial data."""
+    if declined and not spanish:
+        return ("The model classified the request as unsupported and did not query data. "
+                "This does not prove that the question is impossible.\n\n"
+                "**What you can do:** ask a specific independent question. I can analyze "
+                "Search Console metrics, find pages by topic, rank pages and compute quartiles, "
+                "compare periods and analyze links in the latest crawl when data is available.")
     failure = next((item for item in reversed(trace) if item.get("error")), {})
     code = failure.get("error")
     if termination == "no_evidence":
@@ -94,7 +100,7 @@ def explain_failure(termination: str, trace: list[dict], *, has_results: bool = 
     error = _ERRORS.get(code)
     subtype = _SUBTYPES.get(failure.get("provider_reason"))
     if error and error != reason:
-        parts.append(error)
+        parts.append("Última incidencia registrada: " + error)
     if subtype:
         parts.append(subtype)
     if has_results:
