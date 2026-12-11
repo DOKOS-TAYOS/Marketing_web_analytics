@@ -83,7 +83,9 @@ usen como máximo una inferencia. El caso compuesto compara las tres páginas
 de un tema con más clics, solicita una interpretación SEO y exige exactamente
 dos inferencias, con las tres filas verificadas y la vía plan_interpret. El caso global_after_topic exige además un ranking global por impresiones,
 sin arrastrar el tema anterior, en dos inferencias. El
-oráculo no certifica el razonamiento en texto libre. Las pruebas simuladas no demuestran la calidad
+oráculo exige también la revisión SEO estructurada completada con referencias
+de filas válidas. No certifica que la prioridad o las comprobaciones elegidas
+sean óptimas. Las pruebas simuladas no demuestran la calidad
 del modelo instalado.
 
 El conjunto original comprueba ocho casos: totales, rankings, respuesta breve con datos de
