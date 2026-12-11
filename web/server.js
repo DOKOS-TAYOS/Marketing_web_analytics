@@ -9,7 +9,7 @@ chatRichBlocks=function(blocks){
   const value=block?.value;
   if((value?.topic_pages||value?.quartiles)&&typeof value.summary_es==="string"&&
      !blocks.some(b=>b?.type==="markdown"&&typeof b.content==="string"&&
-      (b.content.startsWith(value.summary_es)||(typeof value.summary_en==="string"&&b.content.startsWith(value.summary_en))))){
+      (b.content.includes(value.summary_es)||(typeof value.summary_en==="string"&&b.content.includes(value.summary_en))))){
    root.append(text("p",value.summary_es,"muted"));
   }
   if(block?.type==="evidence"){
