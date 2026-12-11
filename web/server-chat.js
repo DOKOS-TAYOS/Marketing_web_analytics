@@ -114,7 +114,7 @@ function serverChatSummary(result){
  return {answer,plan:compactChatPlan(result.plan),provider:String(result.provider||"").slice(0,100),
   model:String(result.model||"").slice(0,100),_chat_dates:serverChatStamp(result),
   termination:result.termination,_context_usable:serverChatUsable(result),_diagnostic_reply:result._diagnostic_reply===true,
-  inference_attempts:result.inference_attempts,
+  inference_attempts:result.inference_attempts,execution_mode:result.execution_mode,
   _context_start:result._context_start===true,_context_end:result._context_end===true,
   warnings:["Resultado extenso: se conserva el resumen, no los datos de respaldo."]};
 }
