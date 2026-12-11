@@ -103,8 +103,11 @@ renderChatTurn=function(question,result){
  const root=$("chat-results").lastElementChild?.querySelector(".chat-assistant");
  if(!root)return;
  if(result.inference_attempts===0)root.append(text("small","Resuelto sin llamadas al modelo de IA.","muted"));
- else if(result.execution_mode==="plan_interpret"&&Number.isInteger(result.inference_attempts))
-  root.append(text("small","Planificación e interpretación · "+result.inference_attempts+" inferencias.","muted"));
+ else if(result.execution_mode==="plan_interpret"&&Number.isInteger(result.inference_attempts)){
+  const phase=result.termination==="completed"?"Planificación e interpretación":"Interpretación incompleta";
+  const count=result.inference_attempts;
+  root.append(text("small",phase+" · "+count+" inferencia"+(count===1?"":"s")+".","muted"));
+ }
  if(result._diagnostic_reply===true||serverChatUsable(result))return;
  if(!result.termination||result.termination==="completed"){
   root.append(text("p","Esta consulta no aportó datos reutilizables; no condicionará las siguientes preguntas.","muted"));
