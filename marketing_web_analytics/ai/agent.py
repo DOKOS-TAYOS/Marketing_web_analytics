@@ -975,8 +975,13 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
             message += (f" Cobertura: {n}/{days} días; {capped} limitados." if es else
                         f" Coverage: {n}/{days} days; {capped} capped.")
         if not rows:
-            message += (" No hay coincidencias visibles; esto no demuestra ausencia." if es else
-                        " No visible matches; this does not prove absence.")
+            if isinstance(step, TopicPages):
+                message += (" No hay coincidencias visibles; esto no demuestra ausencia. "
+                            "Prueba otro término, su denominación completa o un intervalo más amplio." if es else
+                            " No visible matches; this does not prove absence. Try another term or date range.")
+            else:
+                message += (" Selecciona un intervalo con páginas observadas." if es else
+                            " Select a period with observed pages.")
         elif result.get("has_next"):
             message += (" Se muestra un listado limitado." if es else " The displayed list is limited.")
         return [{"type": "markdown", "content": message}, visible if rows else evidence]
@@ -1333,7 +1338,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         continue
                     if isinstance(step, Decline) and local_plan.language != "other":
                         blocks = [{"type": "markdown", "content":
-                                   explain_failure("no_evidence", trace, declined=True)}]
+                                   explain_failure("no_evidence", trace, declined=True,
+                                                   spanish=local_plan.language == "es")}]
                         execution_mode, termination = "direct", "no_evidence"
                         record(i, "plan", "success", None, step_started, _json_size(blocks))
                         break
@@ -1519,9 +1525,9 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             record(i + 1, "chart", "success", None, chart_started, _json_size(chart))
                         except (ValueError, TypeError, ArithmeticError, KeyError, TimeoutError) as exc:
                             termination = "deadline" if isinstance(exc, TimeoutError) else "repair_limit"
-                            message = ("No se pudo construir la gráfica solicitada con los datos disponibles."
+                            message = ("No se pudo construir la gráfica solicitada con los datos disponibles. Pide primero una tabla de la métrica."
                                        if local_plan.language == "es" else
-                                       "The requested chart could not be built from the available data.")
+                                       "The requested chart could not be built from the available data. Ask for a table of the metric first.")
                             blocks = [{"type": "markdown", "content": message},
                                       {"type": "evidence", "ref": ref, "value": result}]
                             record(i + 1, "chart", "rejected",
