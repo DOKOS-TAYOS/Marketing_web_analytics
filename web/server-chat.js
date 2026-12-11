@@ -27,7 +27,7 @@ function serverChatUsable(result){
  if(result.plan?.operation==="unsupported")return false;
  if(Array.isArray(result.blocks)){
   const values=result.blocks.filter(b=>b?.type==="result"||b?.type==="evidence").map(b=>b.value).filter(Boolean);
-  return values.some(v=>!Array.isArray(v.rows)||v.rows.length>0);
+  return values.some(v=>v.kind!=="schema"&&v.analysis_available!==false&&(!Array.isArray(v.rows)||v.rows.length>0));
  }
  const d=result.data;
  if(!d)return result._context_usable===true;
