@@ -262,6 +262,31 @@ try{
  await wait("!chatBusy&&chatTurns.length===1&&$('chat-results').querySelector('figure.chat-chart svg')!==null","advanced chart");
  await check("$('chat-results').querySelector('math mfrac')!==null&&$('chat-results').textContent.includes('example guide')","mixed math chart table");
  await check("analyticalNumber(0.0001)!=='0'&&analyticalNumber(.9999)!=='1'&&chatResultTable({columns:['value'],rows:[[.004]]}).textContent.includes('0,004')","analytical precision");
+ await check(`(()=>{
+  const value={kind:"table",columns:["page","ctr","position","value"],
+   rows:[["https://example.com/",7/7718,18.879632029,.004],["b",0,10,1],["c",null,null,null]]};
+  const before=JSON.stringify(value),root=chatResultTable(value),cells=[...root.querySelectorAll("tbody tr")].map(r=>[...r.cells].map(c=>c.textContent));
+  return JSON.stringify(value)===before&&cells[0][1]==="0,09 %"&&cells[0][2]==="18,88"&&cells[0][3]==="0,004"&&cells[1][1]==="0,00 %"&&cells[2][1]==="—";
+ })()`,"SEO table displays percent and rounded average position without mutating data");
+ await check(`(()=>{
+  const summary="Long synthetic methodology about matching.";
+  const value={kind:"table",columns:["page","clicks"],rows:[["https://example.com/",7]],topic_pages:"example",summary_es:summary};
+  const root=chatRichBlocks([{type:"markdown",content:"Verified answer. "+summary+" No more matches."},{type:"result",value}]);
+  const details=[...root.querySelectorAll("details")].filter(d=>d.querySelector("summary")?.textContent==="Alcance y metodología de búsqueda");
+  return details.length===1&&!details[0].open&&details[0].textContent.includes(summary)&&
+   !root.querySelector(".chat-markdown").textContent.includes(summary)&&root.querySelector(".chat-markdown").textContent.includes("No more matches.")&&
+   !!root.querySelector("table");
+ })()`,"collapse only deterministic topic methodology, retain answer and evidence");
+ await check(`(()=>{
+  const saved=chatTurns,transport=serverChatTransportFailure;
+  try{
+   serverChatTransportFailure=null;
+   const result={termination:"no_evidence",decline_reason:"personal_age",inference_attempts:0};
+   chatTurns=[{question:"Cuántos años tengo?",result:serverChatSummary(result)}];
+   const reply=serverChatFailureReply("¿Por qué has fallado?",serverChatPeriod());
+   return reply.inference_attempts===0&&reply.answer.includes("fuera de la analítica web");
+  }finally{chatTurns=saved;serverChatTransportFailure=transport;}
+ })()`,"scope decline diagnosis survives compact history without inference");
  await check("chatMarkdown('[Link](https://example.com/)').querySelector('a').href==='https://example.com/'&&!chatMarkdown('[bad](javascript:alert(1))').querySelector('a')","safe Markdown links");
   await check("(()=>{const root=chatRichBlocks([{type:'markdown',content:'12 clicks'},{type:'evidence',ref:'r1',value:{kind:'table',columns:['key','clicks'],rows:[['example',12]]}}]);const details=root.querySelector('details');return root.querySelector('.chat-markdown').textContent==='12 clicks'&&details&&!details.open&&!!details.querySelector('table')&&!root.querySelector(':scope > table');})()","text-only answer retains collapsed evidence");
  await evaluate("globalThis.secondConversationKey=chatScopeKey;$('chat-clear').click();$('chat-advanced').click();$('start').value='2026-11-01';$('end').value='2026-11-01';$('end').dispatchEvent(new Event('input'));$('chat-question').value='Third conversation';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");

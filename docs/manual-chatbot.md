@@ -345,3 +345,29 @@ métricas observadas, no estimaciones de tráfico futuro ni causas comprobadas.
 El código verifica la evidencia, no la veracidad de cada frase del modelo.
 La calidad del razonamiento y la latencia requieren validación con el GGUF
 real; los casos sintéticos verifican ejecución, evidencia y número de llamadas.
+
+### Ámbito de los rankings e interpretación SEO
+
+En la vía local, los rankings autónomos reconocidos con una petición de
+interpretación distinguen un tema explícito de un ranking de toda la web.
+«Muestra las cinco páginas con más impresiones y recomienda mejoras» no
+reutiliza un tema anterior; se valida el ámbito, la métrica y el límite
+antes de ejecutar. Las peticiones referenciales o con varios ámbitos no se
+amplían automáticamente. Esta protección es conservadora y no interpreta
+todas las formulaciones posibles.
+
+La segunda inferencia recibe, para las tablas de páginas con esas métricas,
+el CTR calculado como porcentaje y una comparación de la posición media
+con 10. Una posición media no determina la página de resultados en la que
+aparece una URL; el CTR por sí solo no demuestra relevancia ni causalidad.
+Se mantienen las cifras originales y el presupuesto de inferencias.
+La interpretación en lenguaje natural todavía puede contener errores.
+
+Las preguntas inequívocas sobre la edad personal se rechazan localmente
+sin inferencia ni consultas de datos. No se aplica esta regla a la edad
+de una página ni a otras métricas del sitio.
+
+El visor servido muestra el CTR como porcentaje y la posición media con
+dos decimales (solo presentación). La metodología repetida de búsqueda
+temática queda en un desplegable, manteniendo las limitaciones básicas y
+los datos de respaldo. El visor portátil no cambia.

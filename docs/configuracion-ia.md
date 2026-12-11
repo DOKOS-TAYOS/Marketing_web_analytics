@@ -124,7 +124,7 @@ Cada perfil admite `classification_batch_size` (1–48, por defecto 12) y `class
 ## Perfil para modelos locales pequeños
 
 El prompt del plan básico es `chat-plan-v6` y el del agente avanzado
-`agent-v14`. Local utiliza un catálogo fijo de intenciones y operaciones frecuentes y
+`agent-v15`. Local utiliza un catálogo fijo de intenciones y operaciones frecuentes y
 una salida de planificación acotada a 512 tokens; las consultas sencillas
 no requieren una segunda generación. Una intención de interpretación admitida
 usa una segunda generación de hasta 1536 tokens sobre evidencia acotada,

@@ -322,6 +322,7 @@ class AgentTests(unittest.TestCase):
         self.assertNotIn("SECRET OTHER PROPERTY", str(captured[1]))
         self.assertEqual(captured[1]["operation"]["tool"], "topic_pages")
         self.assertEqual([row[:3] for row in captured[1]["evidence"]["rows"]], expected)
+        self.assertEqual(captured[1]["evidence"]["columns"][-2:], ["ctr_percent", "average_position_gt_10"])
         self.assertEqual(result["execution_mode"], "plan_interpret")
         self.assertEqual(result["inference_attempts"], 2)
         self.assertEqual(result["usage"]["input_tokens"], 20)
@@ -373,6 +374,79 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["termination"], "completed")
         self.assertEqual(result["blocks"][1]["value"]["rows"][0][:3],
                          ["https://example.com/guide", 12, 100])
+
+    def test_global_rank_does_not_inherit_topic_or_model_filter(self) -> None:
+        self._topic_comparison_data()
+        for bad in (
+            {"tool": "topic_pages", "term": "impresiones", "sort": "clicks", "limit": 1},
+            {"tool": "page_analysis", "subject": "topic", "term": "GMAO",
+             "metric": "clicks", "limit": 3, "goal": "report"},
+            {"tool": "top_pages", "page": "GMAO", "query": None,
+             "sort": "clicks", "limit": 1},
+        ):
+            with self.subTest(bad=bad):
+                result, _, captured = self._run_steps([
+                    {"step": bad, "presentation": "auto", "language": "es"},
+                    {"content": "Revisaría la visibilidad y el CTR de las páginas."}],
+                    local_plan=True, history=True,
+                    question="Muestra las cinco páginas con más impresiones y recomienda mejoras.")
+                self.assertEqual(len(captured), 2)
+                self.assertEqual(captured[0]["history"], [])
+                self.assertTrue(result["context_independent"])
+                self.assertEqual(result["termination"], "completed")
+                operation = captured[1]["operation"]
+                self.assertEqual(operation["tool"], "metrics")
+                self.assertEqual(operation["group"], "page")
+                self.assertEqual(operation["sort"], "impressions")
+                self.assertEqual(operation["limit"], 5)
+                self.assertIsNone(operation["page"])
+                self.assertIsNone(operation["query"])
+                value = result["blocks"][1]["value"]
+                self.assertNotIn("topic_pages", value)
+                self.assertEqual(len(value["rows"]), 4)
+                self.assertEqual(value["rows"][0][:3], ["https://example.com/products", 5, 500])
+                self.assertEqual(result["inference_attempts"], 2)
+
+    def test_scope_guard_does_not_expand_referential_or_multi_cohort_requests(self) -> None:
+        from marketing_web_analytics.ai.agent import _topic_cohort
+        for question in (
+            "Muestra las cinco páginas de las anteriores con más impresiones y recomienda mejoras.",
+            "Muestra esas cinco páginas con más impresiones y recomienda mejoras.",
+            "Muestra las cinco páginas de GMAO y ERP con más impresiones y recomienda mejoras.",
+            "Muestra las cinco páginas con más impresiones y compara con el periodo anterior.",
+            "Muestra las cinco páginas con más impresiones y recomienda mejoras para otras páginas.",
+        ):
+            with self.subTest(question=question):
+                self.assertIsNone(_topic_cohort(question))
+
+    def test_seo_interpretation_facts_are_computed_without_mutating_evidence(self) -> None:
+        from marketing_web_analytics.ai.agent import TopicPages, _interpretation_evidence
+        step = TopicPages(tool="topic_pages", term="demo", sort="clicks", limit=3)
+        source = {"kind": "table", "columns": ["page", "clicks", "impressions", "ctr", "position"],
+                  "rows": [["a", 7, 7718, 7/7718, 18.88],
+                           ["b", 0, 100, 0.0, 10.0],
+                           ["c", None, None, None, None]]}
+        import copy
+        original = copy.deepcopy(source)
+        enriched = _interpretation_evidence(step, source)
+        self.assertEqual(source, original)
+        self.assertEqual(enriched["columns"][-2:], ["ctr_percent", "average_position_gt_10"])
+        self.assertAlmostEqual(enriched["rows"][0][-2], 100 * 7 / 7718)
+        self.assertIs(enriched["rows"][0][-1], True)
+        self.assertEqual(enriched["rows"][1][-2:], [0.0, False])
+        self.assertEqual(enriched["rows"][2][-2:], [None, None])
+
+    def test_personal_age_decline_is_scoped_and_inference_free(self) -> None:
+        for question in ("¿Cuántos años tengo?", "¿Qué edad tengo?"):
+            with self.subTest(question=question):
+                result, _, captured = self._run_steps([], local_plan=True, history=True, question=question)
+                self.assertFalse(captured)
+                self.assertEqual(result["inference_attempts"], 0)
+                self.assertEqual(result["termination"], "no_evidence")
+                self.assertTrue(result["context_independent"])
+                self.assertEqual(result["decline_reason"], "personal_age")
+                self.assertIn("analítica web", result["blocks"][0]["content"])
+                self.assertFalse(any("value" in block for block in result["blocks"]))
 
     def test_missing_topic_evidence_does_not_spend_second_call(self) -> None:
         result, _, captured = self._run_steps([
