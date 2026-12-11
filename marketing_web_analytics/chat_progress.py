@@ -7,7 +7,7 @@ from typing import Callable, Iterator
 
 ProgressKey = tuple[str, str]
 STAGES = frozenset({
-    "preparing", "local_model", "planning", "reasoning", "finish",
+    "preparing", "local_model", "planning", "reasoning", "interpretation", "finish",
     "metrics", "query_contains", "page_contains", "topic_pages", "traffic_quartiles", "compare_previous",
     "graph_overview", "search_content", "schema", "sql", "calculate",
     "statistics", "graph", "search_pages", "route", "chart",
