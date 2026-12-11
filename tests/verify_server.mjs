@@ -269,6 +269,13 @@ try{
   return JSON.stringify(value)===before&&cells[0][1]==="0,09 %"&&cells[0][2]==="18,88"&&cells[0][3]==="0,004"&&cells[1][1]==="0,00 %"&&cells[2][1]==="—";
  })()`,"SEO table displays percent and rounded average position without mutating data");
  await check(`(()=>{
+  const value={kind:"table",columns:["page","ctr","position"],rows:[["a",.003,18],["b",.01,6]],review_row_numbers:true};
+  const before=JSON.stringify(value),root=chatResultTable(value);
+  return JSON.stringify(value)===before&&root.querySelector("th").textContent==="Fila"&&
+   [...root.querySelectorAll("tbody tr")].map(r=>r.cells[0].textContent).join(",")==="1,2"&&
+   chatResultTable({...value,review_row_numbers:false}).querySelector("th").textContent==="page";
+ })()`,"number only review tables without changing evidence");
+ await check(`(()=>{
   const summary="Long synthetic methodology about matching.";
   const value={kind:"table",columns:["page","clicks"],rows:[["https://example.com/",7]],topic_pages:"example",summary_es:summary};
   const root=chatRichBlocks([{type:"markdown",content:"Verified answer. "+summary+" No more matches."},{type:"result",value}]);
