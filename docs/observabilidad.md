@@ -184,6 +184,11 @@ y pasos por herramienta agregan exclusivamente la ventana retenida.
 La duración de una herramienta comprende ejecución y validación; un paso de
 inferencia fallida incluye la espera al proveedor. Los eventos ai_finished
 mantienen las métricas de tokens, coste y tiempo de proveedor independientes.
+La vía plan_interpret registra la herramienta determinista y un paso separado
+interpretation para la segunda inferencia. Un error en este paso conserva
+los datos y se distingue de un fallo de planificación o de ejecución de la
+herramienta. El visor indica el número real de intentos; no se guardan
+argumentos, texto de interpretación ni evidencia en la telemetría.
 Un cierre distinto de completed indica falta de evidencia, análisis parcial o
 error. Un inicio sin cierre no prueba que una ejecución siga activa.
 No hay nuevas dependencias, migraciones de bases de origen ni envío de logs

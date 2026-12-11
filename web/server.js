@@ -103,6 +103,11 @@ renderChatTurn=function(question,result){
  const root=$("chat-results").lastElementChild?.querySelector(".chat-assistant");
  if(!root)return;
  if(result.inference_attempts===0)root.append(text("small","Resuelto sin llamadas al modelo de IA.","muted"));
+ else if(result.execution_mode==="plan_interpret"&&Number.isInteger(result.inference_attempts)){
+  const phase=result.termination==="completed"?"Planificación e interpretación":"Interpretación incompleta";
+  const count=result.inference_attempts;
+  root.append(text("small",phase+" · "+count+" inferencia"+(count===1?"":"s")+".","muted"));
+ }
  if(result._diagnostic_reply===true||serverChatUsable(result))return;
  if(!result.termination||result.termination==="completed"){
   root.append(text("p","Esta consulta no aportó datos reutilizables; no condicionará las siguientes preguntas.","muted"));
@@ -308,7 +313,8 @@ async function updateChatBudget(){
 // existing single POST, result handling and offline viewer unchanged.
 const CHAT_STAGE_LABELS=Object.freeze({
  preparing:"Preparando el análisis…",local_model:"Preparando el modelo local…",
- planning:"Interpretando tu consulta…",reasoning:"Analizando los resultados y el siguiente paso…",
+ planning:"Identificando la intención de tu consulta…",reasoning:"Analizando los resultados y el siguiente paso…",
+ interpretation:"Interpretando los datos obtenidos…",
  finish:"Elaborando la respuesta…",metrics:"Consultando las métricas de búsqueda…",
  query_contains:"Consultando métricas de términos…",page_contains:"Consultando métricas de páginas…",
  topic_pages:"Buscando evidencias del tema…",traffic_quartiles:"Calculando los cuartiles de tráfico…",

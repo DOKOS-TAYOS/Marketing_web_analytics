@@ -53,6 +53,7 @@ RELIABILITY_CASES = (
     ("topic_url_title", "¿Qué páginas están relacionadas con Products? Ordena por clics en una tabla."),
     ("traffic_quartiles", "Calcula los cuartiles de clics de todas las páginas y muestra las del cuarto superior."),
     ("quartiles_followup", "Calcula los cuartiles de las páginas más visitadas y muestra el cuarto superior."),
+    ("topic_interpretation", "Compara las tres páginas de example con más clics y explica cuál tiene mayor potencial de mejora SEO."),
 )
 
 
@@ -169,6 +170,17 @@ def _matches(identifier: str, result: dict) -> bool:
                    and t.get("top_quarter_pages") == 1
                    and t["rows"] == [["https://example.com/guide", 12, 100]]
                    for t in tables)
+    if identifier == "topic_interpretation":
+        return (result.get("execution_mode") == "plan_interpret"
+                and result.get("inference_attempts") == 2
+                and any(b["type"] == "markdown" and b["content"].strip()
+                        for b in result["blocks"])
+                and any(t.get("topic_pages", "").casefold() == "example"
+                        and [row[:3] for row in t["rows"]] == [
+                            ["https://example.com/guide", 12, 100],
+                            ["https://example.com/products", 2, 200],
+                            ["https://example.com/not-in-graph", 1, 10]]
+                        for t in tables))
     raise ValueError("Unknown synthetic evaluation case")
 
 
@@ -240,7 +252,7 @@ def main() -> None:
     parser.add_argument("--specialized", action="store_true",
                         help="Include the extended cases and seven specialist cases")
     parser.add_argument("--reliability", action="store_true",
-                        help="Run only four targeted topic, quartile and follow-up cases")
+                        help="Run five targeted topic, quartile, follow-up and interpretation cases")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.reliability and (args.extended or args.specialized):

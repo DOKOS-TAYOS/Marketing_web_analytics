@@ -291,6 +291,169 @@ class AgentTests(unittest.TestCase):
                                       end=self.end, question=question, advanced=True)
                 self.assertIsNone(_literal_topic_rank(self.dataset, request))
 
+    def _topic_comparison_data(self) -> list[list]:
+        root = "https://example.com/"
+        store_day(self.dataset.database, SearchDay(self.dataset.property, self.start, (
+            SearchRow(root + "guide", "gmao maintenance", 10, 100, 4.0),
+            SearchRow(root + "guide", "unrelated search", 2, 20, 2.0),
+            SearchRow(root + "products", "gmao products", 5, 500, 7.0),
+            SearchRow(root + "not-in-graph", "gmao software", 2, 200, 12.0),
+            SearchRow(root + "other", "unrelated search", 100, 200, 2.0),
+        ), 1, "visible_exhausted"))
+        return [[root + "guide", 12, 120],
+                [root + "products", 5, 500],
+                [root + "not-in-graph", 2, 200]]
+
+    def test_semantic_intent_and_interpretation_use_two_calls(self) -> None:
+        expected = self._topic_comparison_data()
+        before = hashlib.sha256(self.dataset.database.read_bytes()).digest()
+        result, _, captured = self._run_steps([
+            {"step": {"tool": "page_analysis", "subject": "topic", "term": "GMAO",
+                      "metric": "clicks", "limit": 3, "goal": "seo"},
+             "presentation": "auto", "language": "es", "interpret": True},
+            {"content": "Products tiene muchas impresiones y CTR bajo; revisaría su snippet."}],
+            local_plan=True, history=True,
+            question="Compara las tres páginas de GMAO con más clics y explica cuál tiene mayor potencial SEO.")
+        self.assertEqual([p["_schema"] for p in captured], ["LocalPlanStep", "InterpretationStep"])
+        self.assertNotIn("SQL", captured[0]["_definitions"])
+        self.assertEqual(captured[1]["_definitions"], ["Interpretation"])
+        self.assertNotIn("history", captured[1])
+        self.assertNotIn("Previous question", str(captured[1]))
+        self.assertNotIn("SECRET OTHER PROPERTY", str(captured[1]))
+        self.assertEqual(captured[1]["operation"]["tool"], "topic_pages")
+        self.assertEqual([row[:3] for row in captured[1]["evidence"]["rows"]], expected)
+        self.assertEqual(result["execution_mode"], "plan_interpret")
+        self.assertEqual(result["inference_attempts"], 2)
+        self.assertEqual(result["usage"]["input_tokens"], 20)
+        self.assertEqual(result["usage"]["output_tokens"], 10)
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual([t["tool"] for t in result["tools"]], ["topic_pages", "interpretation"])
+        self.assertIn("snippet", result["blocks"][0]["content"])
+        self.assertEqual([row[:3] for row in result["blocks"][1]["value"]["rows"]], expected)
+        self.assertEqual(hashlib.sha256(self.dataset.database.read_bytes()).digest(), before)
+
+    def test_compound_topic_repairs_incompatible_exact_filter_and_limit(self) -> None:
+        expected = self._topic_comparison_data()
+        for filters in ({"page": "GMAO", "query": None},
+                        {"page": None, "query": "GMAO"},
+                        {"page": None, "query": None}):
+            with self.subTest(filters=filters):
+                result, _, captured = self._run_steps([
+                    {"step": {"tool": "top_pages", "sort": "clicks", **filters, "limit": 1},
+                     "presentation": "auto", "language": "es"},
+                    {"content": "Comparación de las tres páginas observadas."}],
+                    local_plan=True, history=True,
+                    question="Compara las tres páginas de GMAO con más clics y explica cuál tiene mayor potencial de mejora SEO.")
+                self.assertEqual(len(captured), 2)
+                self.assertEqual(captured[1]["operation"]["limit"], 3)
+                self.assertEqual(result["termination"], "completed")
+                self.assertEqual([row[:3] for row in result["blocks"][1]["value"]["rows"]], expected)
+                self.assertEqual([t["tool"] for t in result["tools"]], ["topic_pages", "interpretation"])
+
+    def test_semantic_report_still_needs_only_one_call(self) -> None:
+        self._topic_comparison_data()
+        result, _, captured = self._run_steps([
+            {"step": {"tool": "page_analysis", "subject": "topic", "term": "GMAO",
+                      "metric": "clicks", "limit": 3, "goal": "report"},
+             "presentation": "table", "language": "es"}],
+            local_plan=True, question="Lista las tres páginas temáticas de GMAO ordenadas por clics.")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["execution_mode"], "direct")
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(len(result["blocks"][1]["value"]["rows"]), 3)
+
+    def test_explicit_interpretation_for_non_topic_ranking(self) -> None:
+        result, _, captured = self._run_steps([
+            {"step": {"tool": "top_pages", "sort": "clicks", "page": None, "query": None,
+                      "limit": 3}, "presentation": "auto", "language": "es"},
+            {"content": "La primera página tiene más clics; la segunda más impresiones."}],
+            local_plan=True, question="Muestra las tres páginas con más clics y explica sus diferencias.")
+        self.assertEqual(len(captured), 2)
+        self.assertEqual(result["execution_mode"], "plan_interpret")
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(result["blocks"][1]["value"]["rows"][0][:3],
+                         ["https://example.com/guide", 12, 100])
+
+    def test_missing_topic_evidence_does_not_spend_second_call(self) -> None:
+        result, _, captured = self._run_steps([
+            {"step": {"tool": "page_analysis", "subject": "topic", "term": "unmatched-xyz",
+                      "metric": "clicks", "limit": 3, "goal": "seo"},
+             "presentation": "auto", "language": "es", "interpret": True}],
+            local_plan=True, question="Analiza el potencial SEO de las páginas de unmatched-xyz")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["termination"], "no_evidence")
+        self.assertIn("No hay datos suficientes", result["blocks"][0]["content"])
+        self.assertFalse(any(t["tool"] == "interpretation" for t in result["tools"]))
+
+    def test_unobserved_topic_pages_are_not_interpreted_as_zero(self) -> None:
+        result, _, captured = self._run_steps([
+            {"step": {"tool": "page_analysis", "subject": "topic", "term": "unlinked",
+                      "metric": "clicks", "limit": 3, "goal": "seo"},
+             "presentation": "auto", "language": "es"}],
+            local_plan=True, question="Evalúa el potencial SEO de las páginas sobre unlinked")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["termination"], "no_evidence")
+        evidence = next(b["value"] for b in result["blocks"] if "value" in b)
+        self.assertEqual(evidence["rows"][0][:3], ["https://example.com/unlinked", None, None])
+
+    def test_compound_evaluation_oracle_checks_evidence_and_call_count(self) -> None:
+        from marketing_web_analytics.ai.agent import LocalPlanStep, InterpretationStep
+        from marketing_web_analytics.ai.evaluate_agent import RELIABILITY_CASES, evaluate
+        from marketing_web_analytics.ai.pipeline import InferenceEngine
+        from marketing_web_analytics.ai.providers import StructuredProvider, Usage
+
+        selected = tuple(case for case in RELIABILITY_CASES if case[0] == "topic_interpretation")
+        self.assertEqual(len(selected), 1)
+        responses = [
+            (LocalPlanStep.model_validate({"step": {"tool": "page_analysis", "subject": "topic",
+                "term": "example", "metric": "clicks", "limit": 3, "goal": "seo"},
+                "presentation": "auto", "language": "es"}), Usage(10, 5)),
+            (InterpretationStep.model_validate({"step": {"content": "Products tiene más impresiones y CTR bajo."}}),
+             Usage(10, 5)),
+        ]
+        engine = InferenceEngine(StructuredProvider("llama_cpp", "http://127.0.0.1:8080/v1", ""),
+                                 "synthetic", "v2")
+        with patch("marketing_web_analytics.ai.evaluate_agent.RELIABILITY_CASES", selected), patch.object(
+                StructuredProvider, "generate", side_effect=responses) as generate:
+            result = evaluate(engine, reliability=True)
+        self.assertEqual(result["passed"], 1, result)
+        self.assertEqual(result["inference_attempts"], 2)
+        self.assertEqual(generate.call_count, 2)
+        self.assertTrue(result["cases"][0]["source_unchanged"])
+
+    def test_interpretation_failure_does_not_retry_or_discard_evidence(self) -> None:
+        from marketing_web_analytics.ai.providers import ProviderError
+        expected = self._topic_comparison_data()
+        result, _, captured = self._run_steps([
+            {"step": {"tool": "page_analysis", "subject": "topic", "term": "GMAO",
+                      "metric": "clicks", "limit": 3, "goal": "seo"},
+             "presentation": "auto", "language": "es"},
+            ProviderError("PRIVATE", code="timeout")],
+            local_plan=True, question="Evalúa el potencial SEO de las páginas sobre GMAO")
+        self.assertEqual(len(captured), 2)
+        self.assertEqual(result["inference_attempts"], 2)
+        self.assertEqual(result["termination"], "provider_error")
+        self.assertIn("pendiente su interpretación", result["blocks"][0]["content"])
+        self.assertNotIn("PRIVATE", str(result))
+        evidence = next(b["value"] for b in result["blocks"] if "value" in b)
+        self.assertEqual([row[:3] for row in evidence["rows"]], expected)
+        self.assertEqual(result["tools"][-1]["tool"], "interpretation")
+        self.assertEqual(result["tools"][-1]["error"], "timeout")
+
+    def test_invalid_semantic_scope_delegates_to_existing_agent(self) -> None:
+        from marketing_web_analytics.ai.agent import Tools
+        with patch.object(Tools, "run") as run:
+            result, _, captured = self._run_steps([
+                {"step": {"tool": "page_analysis", "subject": "topic", "term": "invented",
+                          "metric": "clicks", "limit": 3, "goal": "seo"},
+                 "presentation": "auto", "language": "es"},
+                {"tool": "finish", "blocks": [{"type": "markdown", "content": "No evidence"}]}],
+                local_plan=True, question="Evalúa páginas sobre GMAO")
+        run.assert_not_called()
+        self.assertEqual(result["termination"], "no_evidence")
+        self.assertEqual([p["_schema"] for p in captured], ["LocalPlanStep", "AgentStep"])
+        self.assertEqual(result["tools"][0]["error"], "invalid_plan")
+
     def test_specialist_only_loads_selected_family_and_uses_two_inferences(self) -> None:
         result, _, captured = self._run_steps([
             {"step":{"tool":"specialized","family":"seo"},"presentation":"table","language":"es"},
