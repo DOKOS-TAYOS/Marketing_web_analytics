@@ -1890,9 +1890,10 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                 else:
                                     # Always attach the actual scoped evidence, independent
                                     # of the model's ability to produce a reference.
+                                    displayed = {**result, "review_row_numbers": True} if structured_review else result
                                     candidate = [{"type": "markdown", "content": content},
                                                  {"type": "evidence" if local_plan.presentation == "text"
-                                                  else "result", "ref": ref, "value": result}]
+                                                  else "result", "ref": ref, "value": displayed}]
                                     if _json_size(candidate) > MAX_DISPLAY_BYTES:
                                         raise ValueError("Interpretation display limit")
                                     blocks = candidate
