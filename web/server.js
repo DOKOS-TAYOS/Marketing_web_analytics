@@ -100,7 +100,7 @@ function providerReasonLabel(code){return typeof code==="string"&&Object.hasOwn(
 const previousServerRenderChatTurn=renderChatTurn;
 renderChatTurn=function(question,result){
  previousServerRenderChatTurn(question,result);
- if(serverChatUsable(result))return;
+ if(result._diagnostic_reply===true||serverChatUsable(result))return;
  const root=$("chat-results").lastElementChild?.querySelector(".chat-assistant");
  if(!root)return;
  if(!result.termination||result.termination==="completed"){
@@ -359,6 +359,8 @@ chatAdapter={
  request:async(question,history,provider,allowCloud)=>{
   const period=serverChatPeriod();
   if(!period)throw Error("Selecciona un intervalo de fechas válido.");
+  const diagnosis=serverChatFailureReply(question,period);
+  if(diagnosis)return diagnosis;
   const advanced=$("chat-advanced").checked,epoch=chatEpoch;
   const independent=$("chat-independent").checked||serverChatNewTopic(question);
   $("chat-independent").checked=false;
@@ -368,12 +370,14 @@ chatAdapter={
   const progress=startServerChatProgress();
   try{
    const result=await serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat",...progress?.headers},body:JSON.stringify(body)});
+   if(epoch===chatEpoch)serverChatTransportFailure=null;
    const stamped={...result,_chat_dates:period,_context_start:independent};
    stamped._context_usable=serverChatUsable(stamped);
    return stamped;
   }catch(error){
    // A transport/HTTP failure has no saved assistant turn. Mark the previous
    // turn as the end of its context, without deleting its visible answer.
+   if(epoch===chatEpoch)serverChatTransportFailure={scope:chatScopeKey};
    if(epoch===chatEpoch&&chatTurns.length){
     const previous=chatTurns.at(-1);
     previous.result={...previous.result,_context_end:true};
