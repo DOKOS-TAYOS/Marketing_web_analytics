@@ -54,6 +54,7 @@ RELIABILITY_CASES = (
     ("traffic_quartiles", "Calcula los cuartiles de clics de todas las páginas y muestra las del cuarto superior."),
     ("quartiles_followup", "Calcula los cuartiles de las páginas más visitadas y muestra el cuarto superior."),
     ("topic_interpretation", "Compara las tres páginas de example con más clics y explica cuál tiene mayor potencial de mejora SEO."),
+    ("global_after_topic", "Muestra las cinco páginas con más impresiones y recomienda mejoras."),
 )
 
 
@@ -181,6 +182,15 @@ def _matches(identifier: str, result: dict) -> bool:
                             ["https://example.com/products", 2, 200],
                             ["https://example.com/not-in-graph", 1, 10]]
                         for t in tables))
+    if identifier == "global_after_topic":
+        return (result.get("termination") == "completed"
+                and result.get("execution_mode") == "plan_interpret"
+                and result.get("context_independent") is True
+                and result.get("inference_attempts") == 2
+                and any("topic_pages" not in t and [row[:3] for row in t["rows"]] == [
+                    ["https://example.com/products", 2, 200],
+                    ["https://example.com/guide", 12, 100],
+                    ["https://example.com/not-in-graph", 1, 10]] for t in tables))
     raise ValueError("Unknown synthetic evaluation case")
 
 
@@ -207,9 +217,10 @@ def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bo
                                           "daily_series", "daily_trend", "moving_average"} else 2),
                                       end=date(2026, 11, 2),
                                       question=question, advanced=True,
-                                      history=[ChatHistoryTurn(question="Muestra el total de clics.",
+                                      history=[ChatHistoryTurn(question=("Muestra páginas relacionadas con Products."
+                                          if identifier == "global_after_topic" else "Muestra el total de clics."),
                                           start=date(2026, 11, 2), end=date(2026, 11, 2))]
-                                      if identifier == "quartiles_followup" else [])
+                                      if identifier in {"quartiles_followup", "global_after_topic"} else [])
                 result = answer_agent(dataset, request, engine)
                 unchanged = hashlib.sha256(dataset.database.read_bytes()).digest() == before
                 row.update(passed=unchanged and _matches(identifier, result),
@@ -252,7 +263,7 @@ def main() -> None:
     parser.add_argument("--specialized", action="store_true",
                         help="Include the extended cases and seven specialist cases")
     parser.add_argument("--reliability", action="store_true",
-                        help="Run five targeted topic, quartile, follow-up and interpretation cases")
+                        help="Run six targeted topic, quartile, follow-up, scope and interpretation cases")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.reliability and (args.extended or args.specialized):
