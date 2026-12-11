@@ -14,7 +14,7 @@ from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from .config import MAX_OUTPUT_TOKENS, REASONING_EFFORTS
 from .local_server import LocalServerError, ManagedLlama
@@ -42,13 +42,19 @@ class Provider(Protocol):
     def generate(self, model: str, request: StructuredRequest) -> tuple[BaseModel, Usage]: ...
 
 
+PROVIDER_FAILURE_REASONS = frozenset({"token_limit", "empty_content", "reasoning_only",
+                                      "invalid_json", "schema_mismatch", "unexpected_envelope"})
+
+
 class ProviderError(RuntimeError):
     """Sanitized failure; do not log provider response bodies."""
 
-    def __init__(self, message: str, *, code: str = "provider", status: int | None = None) -> None:
+    def __init__(self, message: str, *, code: str = "provider", status: int | None = None,
+                 reason: str | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.status = status
+        self.reason = reason if reason in PROVIDER_FAILURE_REASONS else None
 
 
 def _tokens(value: object) -> int | None:
@@ -193,13 +199,25 @@ class StructuredProvider:
                 if choice["message"].get("refusal"):
                     raise ProviderError("Refused model response", code="incomplete_or_refused")
                 if choice.get("finish_reason") == "length":
-                    raise ProviderError("Truncated model response", code="incomplete")
+                    raise ProviderError("Truncated model response", code="incomplete", reason="token_limit")
                 if choice.get("finish_reason") != "stop":
                     raise ProviderError("Incomplete or refused model response", code="incomplete_or_refused")
-                text = choice["message"]["content"]
+                text = choice["message"].get("content")
+                if not isinstance(text, str) or not text.strip():
+                    reason = ("reasoning_only" if choice["message"].get("reasoning_content")
+                              else "empty_content")
+                    raise ProviderError("Missing structured response", code="invalid_response", reason=reason)
                 counts = Usage(_tokens(usage.get("prompt_tokens")),
                                _tokens(usage.get("completion_tokens")))
-            return request.schema.model_validate_json(text, strict=True), counts
+            try:
+                value = request.schema.model_validate_json(text, strict=True)
+            except ValidationError as exc:
+                types = {error["type"] for error in exc.errors(
+                    include_url=False, include_context=False, include_input=False)}
+                reason = "invalid_json" if types & {"json_invalid", "json_type"} else "schema_mismatch"
+                raise ProviderError("Provider response validation failed", code="invalid_response",
+                                    reason=reason) from None
+            return value, counts
         except ProviderError:
             raise
         except httpx.TimeoutException:
@@ -210,4 +228,5 @@ class StructuredProvider:
         except httpx.HTTPError:
             raise ProviderError("Provider transport failed", code="transport") from None
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
-            raise ProviderError("Provider response validation failed", code="invalid_response") from None
+            raise ProviderError("Provider response validation failed", code="invalid_response",
+                                reason="unexpected_envelope") from None
