@@ -110,6 +110,48 @@ try{
   const ok=turn.textContent.includes("Motivo del resultado incompleto")&&turn.textContent.includes("razonamiento sin la salida JSON")&&turn.textContent.includes("a".repeat(32))&&!![...turn.querySelectorAll("button")].find(b=>b.textContent.includes("Ver diagnóstico"));
   turn.remove();return ok;
  })()`,"current-turn safe diagnostic and direct local trace link");
+ await check(`(()=>{
+  const good={answer:"ok",data:{items:[{key:"page"}]}},failed={answer:"",termination:"no_evidence"};
+  const turn=(question,result)=>({question,result});
+  const old=turn("Previous topic",good),bad=turn("Failed topic",failed),fresh=turn("New topic",good);
+  const names=turns=>serverChatContextTurns(turns).map(t=>t.question).join("|");
+  if(names([old,bad])!==""||names([old,bad,fresh])!=="New topic")return false;
+  if(names([old,turn("Independent",{...good,_context_start:true}),fresh])!=="Independent|New topic")return false;
+  if(names([turn("Transport boundary",{...good,_context_end:true}),fresh])!=="New topic")return false;
+  if(names([old,turn("Empty",{answer:"",data:{items:[]}})])!=="")return false;
+  if(names([old,turn("Unsupported",{...good,plan:{operation:"unsupported"}})])!=="")return false;
+  if(names([old,turn("Partial",{...good,termination:"repair_limit"})])!=="")return false;
+  if(names([old,turn("Compacted failure",serverChatSummary(failed))])!=="")return false;
+  if(names([turn("Compacted success",serverChatSummary(good))])!=="Compacted success")return false;
+  return serverChatNewTopic("Otra cosa, muéstrame enlaces")&&!serverChatNewTopic("¿Y ahora?");
+ })()`,"context barriers preserve only the valid suffix, including stored summaries");
+ await check(`(async()=>{
+  const saved={turns:chatTurns,scope:chatScopeKey,json:serverJSON,q:$("chat-question").value,
+   independent:$("chat-independent").checked};
+  const calls=[];
+  try{
+   chatScopeKey=null;
+   chatTurns=[{question:"Old topic",result:{answer:"ok",data:{items:[{key:"x"}]}}}];
+   serverJSON=async(path,options)=>{if(path!=="/api/v1/chat")throw Error("unexpected request");
+    calls.push(JSON.parse(options.body));return {answer:"ok",data:{items:[{key:"y"}]}};};
+   $("chat-question").value="Next question";$("chat-independent").checked=true;
+   const independent=await chatAdapter.request("Next question",chatContext(),"llama_cpp",false);
+   if(calls.length!==1||calls[0].history.length||!independent._context_start||$("chat-independent").checked)return false;
+   $("chat-question").value="Otra cosa, enlaces";
+   const changed=await chatAdapter.request($("chat-question").value,chatContext(),"llama_cpp",false);
+   if(calls.length!==2||calls[1].history.length||!changed._context_start)return false;
+   $("chat-question").value="And now?";
+   const follow=await chatAdapter.request("And now?",chatContext(),"llama_cpp",false);
+   if(calls.length!==3||calls[2].history.length!==1||follow._context_start)return false;
+   serverJSON=async()=>{throw Error("synthetic transport");};
+   try{await chatAdapter.request("Failure",chatContext(),"llama_cpp",false);return false;}catch{}
+   if(chatContext().length||chatTurns.length!==1||!chatTurns[0].result._context_end)return false;
+   serverJSON=async(path,options)=>{calls.push(JSON.parse(options.body));return {answer:"ok",data:{items:[{key:"z"}]}};};
+   await chatAdapter.request("Different question",chatContext(),"llama_cpp",false);
+   return calls.length===4&&calls[3].history.length===0;
+  }finally{chatTurns=saved.turns;chatScopeKey=saved.scope;serverJSON=saved.json;
+   $("chat-question").value=saved.q;$("chat-independent").checked=saved.independent;}
+ })()`,"independent and recovery requests send empty history, normal followups keep history");
  await evaluate("$('diagnostics-toggle').click()");
  await check("!$('diagnostics-panel').hidden&&$('diagnostics-panel').getBoundingClientRect().height<=innerHeight*.65+2","bounded diagnostics panel");
  await evaluate("$('diagnostics-toggle').click()");
@@ -218,6 +260,7 @@ try{
  await evaluate("$('diagnostics-toggle').click()");
  await wait("!diagnosticPending&&diagnosticSnapshot!==null","diagnostics load");
  await check("!$('diagnostics-panel').hidden&&$('diag-ai').textContent.includes('llama_cpp')","inference diagnostics");
+ await check("$('diagnostics-content').firstElementChild.textContent==='Resumen del sistema'&&!!$('diagnostics-content').querySelector('details:not([open]) #diag-ai')","plain-language diagnostic summary with collapsed technical tables");
  await check("$('diag-events').querySelector('table')!==null&&!$('diagnostics-export').disabled","event table and export");
  await evaluate("$('diagnostics-toggle').click()");
  await check("$('diagnostics-panel').hidden","close diagnostics");
