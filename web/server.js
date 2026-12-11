@@ -1,13 +1,50 @@
 /* Same-origin server mode. Offline sources are unchanged. */
 // Evidence blocks belong only to server-backed AI. Keep the offline renderer
 // and its generated standalone artifact byte-for-byte unchanged.
+const sharedChatResultTable=chatResultTable;
+chatResultTable=function(value){
+ // Format display only: preserve the numerical evidence for charts, history
+ // and calculations. Generic statistical columns retain their precision.
+ if(!Array.isArray(value?.columns)||!Array.isArray(value?.rows))return sharedChatResultTable(value);
+ const columns=value.columns.map(c=>c==="ctr"?"CTR":c==="position"?"Posición media":c);
+ const rows=value.rows.map(row=>Array.isArray(row)?row.map((v,i)=>{
+  if(typeof v!=="number"||!Number.isFinite(v))return v;
+  if(value.columns[i]==="ctr"){
+   const pct=v*100;
+   return pct>0&&pct<.01?"<0,01 %":pct.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})+" %";
+  }
+  if(value.columns[i]==="position")return v.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2});
+  return v;
+ }):row);
+ return sharedChatResultTable({...value,columns,rows});
+};
 const sharedChatRichBlocks=chatRichBlocks;
 chatRichBlocks=function(blocks){
  if(!Array.isArray(blocks)||blocks.length>12||!blocks.some(block=>block?.type==="evidence"||block?.value?.topic_pages||block?.value?.quartiles))return sharedChatRichBlocks(blocks);
  const root=sharedChatRichBlocks([]);
+ const topics=blocks.map(b=>b?.value).filter(v=>v?.topic_pages&&typeof v.summary_es==="string");
+ const shown=new Set();
  for(const block of blocks){
   const value=block?.value;
-  if((value?.topic_pages||value?.quartiles)&&typeof value.summary_es==="string"&&
+  if(block?.type==="markdown"&&typeof block.content==="string"){
+   let content=block.content;
+   for(const topic of topics){
+    for(const summary of [topic.summary_es,topic.summary_en]){
+     if(typeof summary==="string"&&summary)content=content.replace(summary,"");
+    }
+   }
+   if(content.trim())root.append(...sharedChatRichBlocks([{...block,content:content.trim()}]).childNodes);
+   continue;
+  }
+  if(value?.topic_pages&&typeof value.summary_es==="string"){
+   // Only collapse the deterministic methodology, not model reasoning,
+   // missing data, coverage warnings or numerical quartile results.
+   if(!shown.has(value.summary_es)){
+    shown.add(value.summary_es);
+    root.append(text("p","Búsqueda literal por tema; clics de Search Console, no visitas totales.","muted"));
+    root.append(chatDetails("Alcance y metodología de búsqueda",text("p",value.summary_es)));
+   }
+  }else if(value?.quartiles&&typeof value.summary_es==="string"&&
      !blocks.some(b=>b?.type==="markdown"&&typeof b.content==="string"&&
       (b.content.includes(value.summary_es)||(typeof value.summary_en==="string"&&b.content.includes(value.summary_en))))){
    root.append(text("p",value.summary_es,"muted"));
