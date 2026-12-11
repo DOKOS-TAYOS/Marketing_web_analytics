@@ -48,6 +48,18 @@ ausentes no se imputan a cero.
 En `dist/viewer.html` se conserva el comportamiento autónomo anterior:
 consultas locales por reglas, sin modelo ni conexiones de red.
 
+Mientras se ejecuta una pregunta, el indicador del chat muestra la última
+etapa real conocida (interpretación, consulta de métricas, herramientas,
+cálculos o preparación de respuesta). El navegador consulta el progreso
+aproximadamente una vez por segundo, sin solapar consultas; solo cambia el
+texto si cambia la etapa. No es un porcentaje, una estimación de tiempo ni
+el razonamiento privado del modelo. El progreso es temporal y desaparece al
+terminar; no modifica el historial, los prompts, las llamadas de inferencia,
+el contexto, el presupuesto ni el resultado. Si la lectura auxiliar falla,
+se conserva el indicador «Analizando…» y la petición original continúa sin
+reintentos automáticos. Funciona en Local y Cloud y en Sites con el gateway
+y proxy actualizados. El visor HTML autónomo no cambia.
+
 ## Operaciones disponibles
 
 - Rankings de páginas y consultas por impresiones, clics, CTR o posición.

@@ -63,6 +63,7 @@ class SitesGatewayTests(unittest.TestCase):
         self.assertNotIn(TOKEN, repr(config))
         self.assertNotIn(PASSWORD, repr(config))
         self.assertEqual(route_operation("GET", "/"), "read")
+        self.assertEqual(route_operation("GET", "/api/v1/chat/progress"), "read")
         self.assertEqual(route_operation("GET", "/api/v1/sites/demo/reconciliation"), "read")
         self.assertEqual(route_operation("POST", "/api/v1/jobs/" + ACTOR + "/cancel"), "analysis")
         for method, path in (("GET", "/api/v1/chat"), ("POST", "/assets/viewer.js"),
@@ -124,6 +125,8 @@ class SitesGatewayTests(unittest.TestCase):
                          "/api/v1/sites/demo/unknown", "/api/v1/jobs/not-an-id"):
                 self.assertEqual(client.get(path, headers=AUTH).status_code, 404)
             self.assertEqual(client.post("/api/v1/chat", headers=CHAT, json={}).status_code, 403)
+            self.assertEqual(client.get("/api/v1/chat/progress", headers={**AUTH,
+                "X-MWA-Site-Actor": ACTOR, "X-MWA-Chat-Progress": "c" * 32}).status_code, 403)
             forward.assert_not_called()
 
     def test_mutation_checks_and_transport(self) -> None:
@@ -173,6 +176,175 @@ class SitesGatewayTests(unittest.TestCase):
             self.assertNotIn(PASSWORD, logs.output[0])
             self.assertNotIn(TOKEN, logs.output[0])
             self.assertEqual(client.get("/api/v1/status", headers=AUTH).status_code, 502)
+
+    def test_chat_progress_real_backend_and_gateway(self) -> None:
+        """Poll live metadata through both transports without changing inference."""
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from uuid import uuid4
+
+        import httpx
+        from marketing_web_analytics.ai.agent import LocalPlanStep
+        from marketing_web_analytics.ai.chat import ChatPlan
+        from marketing_web_analytics.ai.config import AIConfig, Profile
+        from marketing_web_analytics.ai.providers import StructuredProvider, StructuredRequest, Usage
+        from marketing_web_analytics.ai.usage import Rates
+        from marketing_web_analytics.demo import create_demo
+        from marketing_web_analytics.server.app import create_app
+        from marketing_web_analytics.server.settings import Dataset, Settings
+        from marketing_web_analytics.server.sites_gateway import create_gateway
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            demo = root / "demo"
+            create_demo(demo)
+            dataset = Dataset("demo", "Demo", demo / "graph.json",
+                              demo / "analytics.sqlite", "sc-domain:example.com")
+            ai = AIConfig(root, (
+                Profile("llama_cpp", "synthetic", "v1", "http://127.0.0.1:8080/v1", ""),
+                Profile("openai", "synthetic", "v1", "https://api.openai.com/v1",
+                        "synthetic-key", rates=Rates(100, 500)),
+            ), 100_000_000, 10_000_000, False)
+            app = create_app(Settings((dataset,), ("127.0.0.1",), "operator", PASSWORD, ai))
+            plan = ChatPlan(operation="metrics", group="query", sort="clicks",
+                            page=None, query=None, limit=10)
+            captured: list[tuple[str, bytes]] = []
+            entered, release = Event(), Event()
+            entered_next, release_next = Event(), Event()
+            delay = False
+            fail = False
+
+            def generate(provider: StructuredProvider, model: str,
+                         request: StructuredRequest) -> tuple:
+                from marketing_web_analytics.ai.providers import ProviderError
+                captured.append(provider.encode(model, request))
+                if delay and len(captured) == 1:
+                    entered.set()
+                    if not release.wait(10):
+                        raise RuntimeError("Progress test did not release inference")
+                if delay and len(captured) == 2:
+                    entered_next.set()
+                    if not release_next.wait(10):
+                        raise RuntimeError("Progress test did not release second inference")
+                if fail:
+                    raise ProviderError("Synthetic failure", code="transport")
+                if request.name == "chat_plan":
+                    return plan, Usage(10, 5, 0)
+                if request.schema is LocalPlanStep:
+                    return LocalPlanStep.model_validate({
+                        "step": {"tool": "top_queries", "sort": "clicks", "page": None,
+                                 "query": None, "limit": 10},
+                        "presentation": "table", "language": "en",
+                    }), Usage(10, 5, 0)
+                step = ({"tool": "metrics", "group": "query", "sort": "clicks",
+                         "page": None, "query": None, "limit": 10}
+                        if not request.data["results"] else
+                        {"tool": "finish", "blocks": [{"type": "result", "ref": "r1"}]})
+                return request.schema.model_validate({"step": step}), Usage(10, 5, 0)
+
+            def stable(result: dict) -> dict:
+                # The agent generates its own trace IDs and measured durations.
+                result = dict(result)
+                result.pop("agent_id", None)
+                if "tools" in result:
+                    result["tools"] = [{k: v for k, v in row.items()
+                                        if k not in {"agent_id", "elapsed_ms"}}
+                                       for row in result["tools"]]
+                return result
+
+            progress_path = "/api/v1/chat/progress"
+            header = "X-MWA-Chat-Progress"
+            local_headers = {"X-MWA-Request": "chat"}
+            read_headers = {**AUTH, "X-MWA-Site-Actor": ACTOR}
+            with running_server(app) as port, running_server(
+                    create_gateway(self.config(port, True))) as remote_port, \
+                    httpx.Client(base_url=f"http://127.0.0.1:{port}",
+                                 auth=("operator", PASSWORD), trust_env=False, timeout=15) as local, \
+                    httpx.Client(base_url=f"http://127.0.0.1:{remote_port}",
+                                 trust_env=False, timeout=15) as remote, \
+                    ThreadPoolExecutor(max_workers=1) as pool, \
+                    patch.object(StructuredProvider, "generate", autospec=True,
+                                 side_effect=generate):
+                self.assertEqual(remote.get(progress_path).status_code, 401)
+                self.assertEqual(remote.get(progress_path, headers=AUTH).status_code, 403)
+                self.assertEqual(remote.get(progress_path, headers=read_headers).status_code, 400)
+                self.assertEqual(local.get(progress_path).json(), {"stages": []})
+
+                for provider in ("llama_cpp", "openai"):
+                    for advanced in (False, True):
+                        with self.subTest(provider=provider, advanced=advanced):
+                            cloud = provider == "openai"
+                            body = {"provider": provider, "site_id": "demo", "start": "2026-11-02",
+                                    "end": "2026-11-02", "question": "Top queries by clicks",
+                                    "advanced": advanced, "allow_cloud": cloud,
+                                    "allow_cloud_results": cloud and advanced}
+                            delay = False
+                            captured.clear()
+                            baseline = local.post("/api/v1/chat", headers=local_headers, json=body)
+                            self.assertEqual(baseline.status_code, 200, baseline.text)
+                            expected_requests = captured.copy()
+                            self.assertEqual(len(expected_requests), 2 if cloud and advanced else 1)
+
+                            for via_site in (False, True):
+                                captured.clear()
+                                entered.clear()
+                                release.clear()
+                                entered_next.clear()
+                                release_next.clear()
+                                delay = True
+                                ident = uuid4().hex
+                                client = remote if via_site else local
+                                post_headers = CHAT if via_site else local_headers
+                                poll_headers = read_headers if via_site else {}
+                                future = pool.submit(client.post, "/api/v1/chat",
+                                                     headers={**post_headers, header: ident}, json=body)
+                                try:
+                                    self.assertTrue(entered.wait(10), "Inference did not start")
+                                    live = client.get(progress_path, headers={**poll_headers, header: ident})
+                                    self.assertEqual(live.status_code, 200, live.text)
+                                    self.assertEqual(live.json(), {"stages": ["preparing", "planning"]})
+                                    self.assertEqual(live.headers["cache-control"], "no-store")
+                                    other = client.get(progress_path, headers={**poll_headers, header: "0" * 32})
+                                    self.assertEqual(other.json(), {"stages": []})
+                                    if via_site:
+                                        other = remote.get(progress_path, headers={**read_headers,
+                                            "X-MWA-Site-Actor": "b" * 32, header: ident,
+                                            "X-MWA-Progress-Actor": ACTOR})
+                                        self.assertEqual(other.json(), {"stages": []})
+                                        self.assertEqual(local.get(progress_path,
+                                            headers={header: ident}).json(), {"stages": []})
+                                    self.assertEqual(len(captured), 1)
+                                    release.set()
+                                    if cloud and advanced:
+                                        self.assertTrue(entered_next.wait(10), "Second inference did not start")
+                                        next_progress = client.get(progress_path,
+                                            headers={**poll_headers, header: ident}).json()
+                                        self.assertEqual(next_progress, {"stages": [
+                                            "preparing", "planning", "metrics", "reasoning"]})
+                                finally:
+                                    release.set()
+                                    release_next.set()
+                                result = future.result(timeout=15)
+                                self.assertEqual(result.status_code, 200, result.text)
+                                self.assertEqual(stable(result.json()), stable(baseline.json()))
+                                self.assertEqual(captured, expected_requests)
+                                self.assertEqual(client.get(progress_path,
+                                    headers={**poll_headers, header: ident}).json(), {"stages": []})
+
+                # Failure must release the progress state and the original inference gate.
+                delay = False
+                fail = True
+                ident = "c" * 32
+                failed = remote.post("/api/v1/chat", headers={**CHAT, header: ident}, json={
+                    "provider": "llama_cpp", "site_id": "demo", "start": "2026-11-02",
+                    "end": "2026-11-02", "question": "Top queries by clicks"})
+                self.assertEqual(failed.status_code, 502)
+                self.assertEqual(remote.get(progress_path,
+                    headers={**read_headers, header: ident}).json(), {"stages": []})
+                fail = False
+                self.assertEqual(local.post("/api/v1/chat", headers=local_headers, json={
+                    "provider": "llama_cpp", "site_id": "demo", "start": "2026-11-02",
+                    "end": "2026-11-02", "question": "Top queries by clicks"}).status_code, 200)
 
     def test_response_limit_and_offline_no_retry(self) -> None:
         from fastapi import FastAPI

@@ -72,6 +72,24 @@ host computer. Never collect corporate data as a test or automate a Google
 login. If operator authorization is not enforceable, deny POST. Test with
 synthetic fixtures and do not claim unattended Google collection.
 
+For live chat progress, add exactly GET /api/v1/chat/progress to the
+allowlist, subject to the same authenticated visitor and enabled-chat
+policy as POST /api/v1/chat. Derive X-MWA-Site-Actor server-side from the
+same verified identity for both paths. Forward the optional browser
+X-MWA-Chat-Progress header on POST /api/v1/chat only if it is exactly 32
+lowercase hexadecimal characters; ignore invalid optional values without
+breaking the existing POST. Require exactly one valid header for the GET
+route, with no body or query string. Do not forward browser-supplied actor
+headers, X-MWA-Progress-Actor or other arbitrary headers. The gateway
+reconstructs the internal actor-scoped progress key. Forward the bounded
+JSON response and no-store policy unchanged. No new Site-side inference,
+storage, SSE, polling logic or UI is needed: the original updated
+viewer.js already polls approximately once per second while its single
+chat POST is pending and falls back to the original indicator if progress
+is unavailable. Do not retry the POST, even if a progress read fails.
+Ensure the Site runtime permits concurrent GET and POST requests without
+serializing all requests for the same visitor.
+
 First verify the connection in private preview using synthetic data:
 GET /health and /ready, incorrect/missing token, unauthorized visitor
 denial and actual page/asset bytes. Test the original interface on desktop
@@ -79,6 +97,9 @@ and mobile, comparing against the local server with the same viewport,
 theme and data. Exercise catalog, graph, dates, metrics, tables, export,
 chat/provider switch, commercial intelligence, jobs, diagnostics, review
 and cancellation where available. Do not use paid inference or real data.
+For chat progress, verify with a delayed synthetic inference that the
+original page shows actual stage changes, only the submitting session can
+read its progress, and the indicator disappears on success or error.
 Confirm two separate authorized sessions, no token in browser devtools
 or storage, CSRF, timeout, 429/Retry-After, offline/reconnection and
 revocation. Do not retry POST automatically after an uncertain result;

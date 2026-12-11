@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, create_model
 
 from ..server.data import aggregate, graph_data
 from ..telemetry import AGENT_ID, AGENT_STEP
+from ..chat_progress import report_progress
 from ..server.settings import Dataset
 from .chat import ChatRequest
 from . import seo_presets
@@ -674,6 +675,7 @@ class Tools:
         return self.results[ref]
 
     def run(self, step: BaseModel) -> dict:
+        report_progress(getattr(step, "tool", ""))
         if isinstance(step, _SPECIALIST_STEPS):
             if self.request.provider != "llama_cpp":
                 raise ValueError("Specialist presets are local only")
@@ -1067,6 +1069,7 @@ def answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngine
     # agent deadline. An outer lease prevents unloading between its steps.
     from .local_server import LocalServerError
     try:
+        report_progress("local_model")
         with managed.session():
             return _answer_agent_traced(dataset, request, engine)
     except LocalServerError:
@@ -1194,6 +1197,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         prompt = StructuredRequest(
                             _LOCAL_FINISH_INSTRUCTIONS if focused else instructions,
                             context, schema, "chat_agent")
+                    report_progress("planning" if planning or i == 1 else
+                                    "finish" if focused else "reasoning")
                     inference_attempts += 1
                     inference = bounded.run(prompt,
                                             scope=f"chat-{PROMPT_REVISION}:{dataset.id}",
@@ -1269,6 +1274,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         continue
                     step = direct
                 if isinstance(step, Finish):
+                    report_progress("finish")
                     if not cloud and not tools.results:
                         # With no evidence, discard the local model's entire
                         # proposed answer, even if it cites a nonexistent result.
@@ -1445,6 +1451,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         finally:
                             AGENT_STEP.reset(chart_token)
                     else:
+                        report_progress("finish")
                         blocks = _direct_blocks(local_plan, step, result, ref, request)
                     if _json_size(blocks) > MAX_DISPLAY_BYTES:
                         blocks = []
