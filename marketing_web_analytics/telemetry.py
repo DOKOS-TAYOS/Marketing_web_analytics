@@ -31,7 +31,7 @@ _FIELDS = {
     "ai_finished": {"attempt_id", "provider", "model", "revision", "task", "reservation_id",
                     "outcome", "error", "elapsed_ms", "input_tokens", "output_tokens",
                     "cached_input_tokens", "cost_nanos", "reserved_nanos", "provider_called",
-                    "http_status", "provider_ms"},
+                    "http_status", "provider_ms", "provider_reason"},
 }
 
 

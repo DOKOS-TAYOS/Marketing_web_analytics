@@ -3,9 +3,15 @@
 // and its generated standalone artifact byte-for-byte unchanged.
 const sharedChatRichBlocks=chatRichBlocks;
 chatRichBlocks=function(blocks){
- if(!Array.isArray(blocks)||blocks.length>12||!blocks.some(block=>block?.type==="evidence"))return sharedChatRichBlocks(blocks);
+ if(!Array.isArray(blocks)||blocks.length>12||!blocks.some(block=>block?.type==="evidence"||block?.value?.topic_pages||block?.value?.quartiles))return sharedChatRichBlocks(blocks);
  const root=sharedChatRichBlocks([]);
  for(const block of blocks){
+  const value=block?.value;
+  if((value?.topic_pages||value?.quartiles)&&typeof value.summary_es==="string"&&
+     !blocks.some(b=>b?.type==="markdown"&&typeof b.content==="string"&&
+      (b.content.startsWith(value.summary_es)||(typeof value.summary_en==="string"&&b.content.startsWith(value.summary_en))))){
+   root.append(text("p",value.summary_es,"muted"));
+  }
   if(block?.type==="evidence"){
    if(block.value&&typeof block.value==="object")root.append(chatDetails("Datos de respaldo ("+String(block.ref??"")+")",sharedChatRichBlocks([{...block,type:"result"}])));
   }else root.append(...sharedChatRichBlocks([block]).childNodes);
@@ -44,19 +50,109 @@ $("ai-provider-toggle").addEventListener("click",()=>{
  chooseAiProvider(activeAiProvider==="openai"?"llama_cpp":"openai");
 });
 const serverError=e=>e instanceof Error?e.message:"Error de conexión";
+let operatorDiagnosticsAvailable=false;
+const CHAT_FAILURE_LABELS=Object.freeze({
+ transport:"No se pudo conectar o iniciar el proveedor de IA.",
+ timeout:"El proveedor agotó el tiempo de inferencia.",
+ http_status:"El proveedor rechazó la petición de inferencia.",
+ invalid_response:"El proveedor devolvió un resultado incompatible con el formato esperado.",
+ incomplete:"El modelo no completó la salida (posible límite de tokens).",
+ response_limit:"La respuesta del proveedor superó el límite de tamaño.",
+ incomplete_or_refused:"El proveedor no completó o rechazó la respuesta.",
+ refusal_or_format:"El proveedor rechazó la respuesta estructurada.",
+ provider_not_configured:"El proveedor seleccionado no está configurado.",
+ inference_busy:"Hay otra inferencia en curso.",
+ budget_denied:"Se alcanzó el presupuesto de IA configurado.",
+ duplicate:"El modelo repitió una herramienta con los mismos argumentos.",
+ invalid_plan:"El plan no respetó los filtros o las opciones admitidas.",
+ invalid_finish:"El modelo no produjo un cierre con referencias válidas.",
+ tool_rejected:"La herramienta rechazó los argumentos o datos.",
+ sql_scope_limit:"La consulta SQL supera el tamaño seguro del ámbito.",
+ sql_execution_limit:"La consulta SQL superó su límite de ejecución.",
+ sql_result_limit:"La consulta SQL devuelve demasiadas filas.",
+ sql_denied:"La consulta SQL contiene una operación no permitida.",
+ sql_invalid:"La consulta SQL es inválida o no está admitida.",
+ context_limit:"Los resultados no caben en el contexto de la siguiente inferencia.",
+ result_limit:"Los resultados exceden el límite de presentación o contexto.",
+ deadline:"Se agotó el plazo de análisis.",
+ privacy:"El resultado no puede transferirse al proveedor cloud.",
+ last_step:"No quedaban pasos para ejecutar otra herramienta."
+});
+const CHAT_TERMINATION_LABELS=Object.freeze({
+ no_evidence:"No se obtuvo evidencia verificada para responder.",
+ repair_limit:"Se agotaron los intentos de recuperar una respuesta válida.",
+ step_limit:"Se alcanzó el máximo de pasos.",
+ context_limit:"Se alcanzó el límite de contexto.",
+ deadline:"Se alcanzó el plazo de análisis.",
+ provider_error:"El proveedor de IA no pudo continuar.",
+ budget_denied:"Se alcanzó el presupuesto configurado."
+});
+const PROVIDER_REASON_LABELS=Object.freeze({
+ token_limit:"La generación se truncó al alcanzar el límite de tokens.",
+ empty_content:"El proveedor no devolvió contenido de respuesta.",
+ reasoning_only:"El modelo devolvió razonamiento sin la salida JSON requerida.",
+ invalid_json:"La salida no era JSON válido.",
+ schema_mismatch:"El JSON no respetaba los campos o tipos requeridos.",
+ unexpected_envelope:"La respuesta HTTP no tenía la estructura esperada del proveedor."
+});
+function chatFailureLabel(code){return typeof code==="string"&&Object.hasOwn(CHAT_FAILURE_LABELS,code)?CHAT_FAILURE_LABELS[code]:"";}
+function providerReasonLabel(code){return typeof code==="string"&&Object.hasOwn(PROVIDER_REASON_LABELS,code)?PROVIDER_REASON_LABELS[code]:"";}
+const previousServerRenderChatTurn=renderChatTurn;
+renderChatTurn=function(question,result){
+ previousServerRenderChatTurn(question,result);
+ if(!result.termination||result.termination==="completed")return;
+ const root=$("chat-results").lastElementChild?.querySelector(".chat-assistant");
+ if(!root)return;
+ const failed=Array.isArray(result.tools)?result.tools.findLast(t=>t?.error):null;
+ const termination=Object.hasOwn(CHAT_TERMINATION_LABELS,result.termination)?CHAT_TERMINATION_LABELS[result.termination]:"El análisis no terminó normalmente.";
+ const detail=chatFailureLabel(failed?.error);
+ const id=/^[0-9a-f]{32}$/.test(result._request_id??"")?result._request_id:null;
+ const note=text("div",null,"notice");
+ note.append(text("strong","Motivo del resultado incompleto"),text("p",termination));
+ if(detail&&detail!==termination)note.append(text("p",detail+" ("+failed.error+")"));
+ const subtype=providerReasonLabel(failed?.provider_reason);
+ if(subtype)note.append(text("p",subtype));
+ if(Number.isInteger(failed?.provider_status)&&failed.provider_status>=400&&failed.provider_status<=599)
+  note.append(text("p","HTTP del proveedor: "+failed.provider_status));
+ if(id)note.append(text("small","ID de petición: "+id));
+ if(id&&operatorDiagnosticsAvailable){
+  const button=text("button","Ver diagnóstico de esta petición");
+  button.type="button";button.addEventListener("click",()=>{
+   $("diagnostics-filter").value=id;$("diagnostics-panel").hidden=false;
+   $("diagnostics-toggle").setAttribute("aria-expanded","true");void refreshDiagnostics();
+  });note.append(button);
+ }
+ root.append(note);
+};
 
 async function serverJSON(path,options={}){
- const response=await fetch(path,{credentials:"same-origin",cache:"no-store",redirect:"error",...options});
+ let response;
+ try{response=await fetch(path,{credentials:"same-origin",cache:"no-store",redirect:"error",...options});}
+ catch(error){
+  if(path==="/api/v1/chat")throw Error("No se recibió respuesta del servidor o túnel. La consulta puede seguir ejecutándose; comprueba el estado antes de repetir.");
+  throw error;
+ }
  if(!response.ok){
-  const messages={400:"Petición o intervalo no admitido. Comprueba las fechas y los datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:path==="/api/v1/chat"?"No se pudo completar la petición de chat (IA, servidor o túnel).":"El servidor o el túnel no ha entregado los datos.",503:"Datos temporalmente no disponibles o límite de ejecución SQL alcanzado."};
+  const messages={400:"Petición o intervalo no admitido. Comprueba las fechas y los datos.",401:"Autenticación requerida.",403:"Petición no autorizada.",404:"Recurso no disponible.",429:"Presupuesto agotado o inferencia en curso.",502:path==="/api/v1/chat"?"No se pudo completar la petición de chat (IA, servidor o túnel).":"El servidor o el túnel no ha entregado los datos.",500:"Error interno del servidor; consulta el identificador de petición.",503:"Datos temporalmente no disponibles o límite de ejecución SQL alcanzado.",504:"El servidor o túnel agotó su tiempo de espera. La operación original puede seguir ejecutándose; no la repitas automáticamente.",524:"El túnel agotó su tiempo de espera. La operación original puede seguir ejecutándose; no la repitas automáticamente."};
   let message=messages[response.status]||"Error HTTP "+response.status;
-  if(response.status===502&&path==="/api/v1/chat"){
-   const reasons={transport:"No se pudo conectar o iniciar el proveedor de IA.",timeout:"El proveedor agotó el tiempo de inferencia.",http_status:"El proveedor rechazó la petición de inferencia.",invalid_response:"El proveedor devolvió un resultado no válido.",incomplete:"El proveedor no completó la respuesta.",response_limit:"La respuesta del proveedor superó el límite.",incomplete_or_refused:"El proveedor no completó o rechazó la respuesta.",refusal_or_format:"El proveedor rechazó la respuesta estructurada."};
-   try{const body=await response.json(),code=body?.detail?.code;if(typeof code==="string"&&Object.hasOwn(reasons,code))message=reasons[code];}catch{}
+  if(path==="/api/v1/chat"){
+   try{
+    const body=await response.json(),code=body?.detail?.code,label=chatFailureLabel(code);
+    if(label){message=label+" ("+code+")";
+     const reason=providerReasonLabel(body?.detail?.reason);if(reason)message+=" "+reason;
+     const status=body?.detail?.provider_status;
+     if(code==="http_status"&&Number.isInteger(status)&&status>=400&&status<=599)message+=" · HTTP del proveedor "+status;
+    }
+   }catch{}
   }
   const id=response.headers.get("X-MWA-Request-ID");const error=Error(message+(id?" · ID "+id:""));error.httpStatus=response.status;throw error;
  }
- return response.json();
+ const data=await response.json();
+ if(path==="/api/v1/chat"&&data&&typeof data==="object"){
+  const id=response.headers.get("X-MWA-Request-ID");
+  if(/^[0-9a-f]{32}$/.test(id??""))data._request_id=id;
+ }
+ return data;
 }
 function serverPath(site,part){return "/api/v1/sites/"+encodeURIComponent(site.id)+"/"+part;}
 function setServerBusy(value){
@@ -194,7 +290,7 @@ async function updateChatBudget(){
   const result=await serverJSON("/api/v1/ai/usage");
   const u=result.openai;
   $("chat-budget").textContent=u?"OpenAI · contabilizado y reservado: $"+(u.committed_nanos/1e9).toFixed(4)+" / $"+(u.monthly_limit_nanos/1e9).toFixed(2):"Sin proveedor OpenAI configurado";
- }catch{$("chat-budget").textContent="Consumo no disponible";}
+ }catch(e){$("chat-budget").textContent=[403,404].includes(e.httpStatus)?"Consumo privado del operador":"Consumo no disponible";}
 }
 // Only server-backed chat uses the optional progress channel. Keep the
 // existing single POST, result handling and offline viewer unchanged.
@@ -203,6 +299,7 @@ const CHAT_STAGE_LABELS=Object.freeze({
  planning:"Interpretando tu consulta…",reasoning:"Analizando los resultados y el siguiente paso…",
  finish:"Elaborando la respuesta…",metrics:"Consultando las métricas de búsqueda…",
  query_contains:"Consultando métricas de términos…",page_contains:"Consultando métricas de páginas…",
+ topic_pages:"Buscando evidencias del tema…",traffic_quartiles:"Calculando los cuartiles de tráfico…",
  compare_previous:"Comparando los periodos…",graph_overview:"Analizando la estructura de la web…",
  search_content:"Buscando en los documentos almacenados…",schema:"Consultando el esquema de datos…",
  sql:"Consultando la base de datos…",calculate:"Realizando los cálculos…",
@@ -377,13 +474,18 @@ async function initializeServer(){
   serverCatalog=await serverJSON("/api/v1/sites");
   $("server-site").replaceChildren(...serverCatalog.map(item=>{const o=text("option",item.label);o.value=item.id;return o;}));
   $("server-site").disabled=$("server-reload").disabled=!serverCatalog.length;
+  // A denied status route leaves all operator diagnostics hidden. The
+  // gateway enforces this server-side, independently of the browser UI.
+  const diagnosticsReady=serverJSON("/api/v1/status").then(()=>{
+   operatorDiagnosticsAvailable=true;$("diagnostics-toggle").hidden=false;
+  }).catch(()=>{operatorDiagnosticsAvailable=false;});
   // Provider discovery cannot prevent the viewer from opening its data.
   const profilesReady=getServerProfiles().then(async profiles=>{
    syncChat();
    if(profiles.length)await updateChatBudget();else $("chat-budget").textContent="IA desactivada";
   }).catch(()=>{$("chat-budget").textContent="Configuración de IA no disponible";syncChat();});
   if(serverCatalog.length)await selectServerSite();
-  await profilesReady;
+  await Promise.all([profilesReady,diagnosticsReady]);
  }catch(e){status(serverError(e),true);}
 }
 initializeServer();
@@ -419,10 +521,10 @@ function renderDiagnostics(data,events){
  root.append(text("h3","Herramientas del agente"));
  appendServerTable(root,"diag-agent-tools",["Herramienta","Pasos","Fallos","Errores","Media ms"],(t.agent_tools||[]).map(a=>[a.tool,a.steps,a.failures,Object.entries(a.errors).map(([k,v])=>k+": "+v).join(" · "),(a.elapsed_ms/a.steps).toFixed(1)]));
  root.append(text("h3",diagnosticSnapshot?.identifier?"Eventos del ID seleccionado":"Últimos eventos"));
- appendServerTable(root,"diag-events",["UTC","Evento / herramienta","Resultado / error","Petición / trabajo / intento / agente","Paso","Duración ms"],events.map(e=>[e.timestamp,[e.event,e.tool].filter(Boolean).join(" · "),[e.outcome??e.status,e.error,e.http_status].filter(v=>v!=null).join(" · "),[e.request_id,e.job_id,e.attempt_id,e.agent_id].filter(Boolean).join(" / "),diagValue(e.agent_step),diagValue(e.elapsed_ms)]));
+ appendServerTable(root,"diag-events",["UTC","Evento / herramienta","Resultado / error","Petición / trabajo / intento / agente","Paso","Duración ms"],events.map(e=>[e.timestamp,[e.event,e.tool].filter(Boolean).join(" · "),[e.outcome??e.status,e.error,chatFailureLabel(e.error),providerReasonLabel(e.provider_reason),e.http_status].filter(v=>v!=null&&v!=="").join(" · "),[e.request_id,e.job_id,e.attempt_id,e.agent_id].filter(Boolean).join(" / "),diagValue(e.agent_step),diagValue(e.elapsed_ms)]));
 }
 async function refreshDiagnostics(){
- if(diagnosticPending)return;
+ if(!operatorDiagnosticsAvailable||diagnosticPending)return;
  diagnosticPending=true;$("diagnostics-refresh").disabled=true;
  $("diagnostics-status").textContent="Consultando diagnóstico…";
  try{

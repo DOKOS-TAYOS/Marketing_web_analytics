@@ -41,7 +41,7 @@ def build_page(root: Path = WEB_ROOT) -> str:
                            '<button id="acquisition-crawl" hidden disabled>Crawl</button>'
                            '<button id="acquisition-cancel" hidden disabled>Cancelar adquisición</button>'
                            '<span id="acquisition-status" role="status" aria-live="polite" hidden></span>'
-                           '<button id="diagnostics-toggle" aria-expanded="false">Diagnóstico</button></div>'
+                           '<button id="diagnostics-toggle" hidden aria-expanded="false">Diagnóstico</button></div>'
                            '<section id="diagnostics-panel" hidden>'
                            '<h2>Diagnóstico del sistema</h2>'
                            '<div class="analysis-controls"><label>ID de trazabilidad <input id="diagnostics-filter" maxlength="32" placeholder="Opcional"></label>'

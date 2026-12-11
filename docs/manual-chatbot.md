@@ -88,7 +88,7 @@ Ejemplos:
 - «Dibuja las conexiones de https://example.com/products».
 - «Calcula una media móvil de siete observaciones sobre los clics diarios».
 
-En Local, un turno sin historial o cuyo intervalo ha cambiado desde el turno anterior registrado, y con al menos tres pasos disponibles, empieza
+En Local, un turno sin historial, cuyo intervalo ha cambiado desde el turno anterior registrado, o una nueva pregunta explícita sobre páginas y métricas sin referencias ambiguas, y con al menos tres pasos disponibles, empieza
 con un catálogo fijo y compacto: totales, rankings de páginas/consultas,
 evolución diaria, métricas por fragmento de consulta, resumen/ranking/vecindario
 del grafo, búsqueda de páginas, rutas y aritmética. No busca herramientas
@@ -101,7 +101,7 @@ Python valida los filtros literales, ejecuta las herramientas autorizadas y
 construye texto, tabla, gráfica o diagrama directamente. Los valores no vuelven
 al modelo en esta vía; se conservan los datos de respaldo y los límites de
 salida. Las preguntas ambiguas, análisis complejos, idiomas no cubiertos y
-turnos ordinarios con historial usan el agente general (la selección inicial, cuando
+turnos referenciales con historial usan el agente general (la selección inicial, cuando
 se realiza, cuenta dentro de su presupuesto de llamadas). El modelo todavía
 puede interpretar mal una pregunta; comprueba el ámbito y los datos.
 
@@ -135,6 +135,8 @@ En el agente general, el orquestador solicita una decisión JSON validada por pa
 | --- | --- |
 | schema | Esquema lógico disponible |
 | metrics | SQL fijo, agregación directa y cobertura |
+| topic_pages | Páginas relacionadas por coincidencia literal en URL, título, contenido almacenado del snapshot actual o consulta observada del intervalo; indica las fuentes y agrega todas las consultas de cada página. Sin observaciones las métricas son desconocidas. |
+| traffic_quartiles | Q1/Q2/Q3 inclusivos sobre todas las páginas observadas, por clics o impresiones; listado del cuarto superior, limitado solo en presentación |
 | query_contains | Métricas de consultas que contienen un fragmento literal (sin comodines; mayúsculas ASCII indistintas), desglosadas por página, consulta o día, o como total |
 | sql | SQLite de solo lectura sobre una copia aislada de la propiedad y fechas |
 | calculate | Aritmética, potencias, raíz, logaritmo, exponencial y valor absoluto mediante AST restringido |
@@ -158,6 +160,37 @@ progreso, sintetiza la evidencia disponible o termina si no hay ninguna.
 Los límites máximos de llamadas, plazo, permisos y presupuesto no cambian.
 
 Las estadísticas trabajan sobre filas devueltas por la herramienta, no sobre filas omitidas; una media móvil usa el orden de las filas y no interpola días ausentes. Correlación no implica causalidad. Las gráficas usan SVG local con leyendas, hover y tabla de datos. El Markdown admite enlaces HTTP(S), tablas, listas, código y fórmulas MathML básicas (fracciones, raíces, índices, potencias y símbolos comunes); no es un motor LaTeX completo. Las expresiones no reconocidas se muestran como texto. No se carga contenido remoto.
+
+### Búsqueda temática y distribución de tráfico
+
+En análisis avanzado, pregunta «¿Qué páginas están relacionadas con GMAO?»
+o «Calcula los cuartiles de clics de todas las páginas y muestra el cuarto
+superior». La búsqueda temática combina cuatro fuentes de evidencia literal
+y conserva coincidencias estructurales sin observaciones. El contenido debe
+haberse almacenado previamente; nunca se recuperan páginas en directo ni se
+envían sus textos al modelo. No es una búsqueda semántica exhaustiva, no
+expande automáticamente acrónimos y una coincidencia ausente no demuestra
+ausencia del tema. Las consultas y el texto documental usan comparación
+literal sin distinción de mayúsculas ASCII; URL y título también se
+normalizan por acentos. La herramienta anterior page_contains mantiene
+el significado restringido a URL/título.
+
+Los cuartiles usan interpolación lineal inclusiva sobre las sumas por página
+de todas las filas visibles de la propiedad y fechas. El cuarto superior
+incluye ceil(N/4) páginas ordenadas por la métrica descendente y URL
+ascendente; los empates en el corte se indican. Las 50 filas máximas
+mostradas no afectan a la población, a los cuantiles ni al tamaño del
+cuarto superior. No se imputan ceros a páginas sin observaciones.
+Los clics de Search Console no son visitas totales.
+
+Las dos operaciones se resuelven en Python/SQLite, con una sola inferencia
+cuando Local elige el preset directo. No se aumentan los límites de llamadas,
+tokens, contexto ni presupuesto; el agente general (también Cloud) puede
+usarlas como herramientas. En casos parciales se conserva el resultado
+verificado que no cabe en el siguiente contexto local, dentro del límite de
+presentación. Un motivo de cierre y el último fallo sanitizado aparecen
+junto a la respuesta incompleta. Si se dispone del ID, el operador local
+puede abrir directamente la traza de esa petición.
 
 ### Seguridad y límites
 

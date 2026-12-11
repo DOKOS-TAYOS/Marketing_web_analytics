@@ -1,0 +1,191 @@
+"""Deterministic, scoped topic discovery and full-population page statistics."""
+
+from collections import deque
+from datetime import date
+from functools import lru_cache
+import sqlite3
+from urllib.parse import unquote
+
+from ..intelligence.documents import DocumentStore
+from ..server.data import (
+    _analytics_source, _checked_coverage, _fold_page_text, _metric,
+    _range, _read_connection, _SORT, graph_data,
+)
+from ..server.settings import Dataset
+
+
+def _coverage(rows: list[tuple]) -> list[dict]:
+    return [{"day": d, "status": status, "row_count": count}
+            for d, status, count in rows]
+
+
+def topic_pages(dataset: Dataset, start: date, end: date, term: str, sort: str,
+                limit: int, documents: DocumentStore | None = None) -> dict:
+    """Union literal URL, title, stored-text and observed-query evidence.
+
+    Rank by all visible query rows of each matching page. Structural matches
+    without observations remain unknown, rather than receiving invented zeros.
+    """
+    days = _range(start, end)
+    if (sort not in _SORT or not 1 <= limit <= 50
+            or not 1 <= len(term.strip()) <= 200 or len(term) > 200
+            or any(ord(char) < 32 for char in term)):
+        raise ValueError("Invalid topic search")
+    term = term.strip()
+    folded = _fold_page_text(term)
+    if not folded:
+        raise ValueError("Invalid topic search")
+    graph = graph_data(dataset)
+    evidence: dict[str, set[str]] = {}
+    urls = {node["url"] for node in graph["nodes"]}
+    for node in graph["nodes"]:
+        url = node["url"]
+        if folded in _fold_page_text(unquote(url)):
+            evidence.setdefault(url, set()).add("url")
+        if folded in _fold_page_text(node.get("title") or ""):
+            evidence.setdefault(url, set()).add("title")
+    content_status = "not_configured"
+    if documents is not None:
+        try:
+            matches = documents.matching_urls(dataset.id, graph["crawl_id"], term)
+            for url in matches & urls:
+                evidence.setdefault(url, set()).add("content")
+            content_status = "searched_stored_documents"
+        except (sqlite3.Error, OSError, ValueError):
+            content_status = "unavailable"
+
+    @lru_cache(maxsize=16384)
+    def matches_page(url: str) -> int:
+        return int(url in evidence or folded in _fold_page_text(unquote(url)))
+
+    rows: list[list] = []
+    coverage: list[tuple] = []
+    if dataset.database is not None and dataset.property is not None:
+        uri, prop = _analytics_source(dataset)
+        args = [prop, start.isoformat(), end.isoformat()]
+        with _read_connection(uri, deadline_seconds=60) as connection:
+            connection.create_function("matches_page", 1, matches_page, deterministic=True)
+            connection.execute("BEGIN")
+            coverage = _checked_coverage(connection, args)
+            found = connection.execute(
+                "SELECT page,SUM(clicks),SUM(impressions),SUM(position*impressions),"
+                "MAX(instr(lower(query),lower(?))>0) AS query_match "
+                "FROM observation WHERE property=? AND day BETWEEN ? AND ? "
+                "GROUP BY page HAVING matches_page(page)=1 OR query_match=1 "
+                f"ORDER BY {_SORT[sort]},page LIMIT ?",
+                (term, *args, limit + 1),
+            ).fetchall()
+        for url, clicks, impressions, weighted, query_match in found:
+            value = _metric(url, clicks, impressions, weighted)
+            sources = set(evidence.get(url, ()))
+            if folded in _fold_page_text(unquote(url)):
+                sources.add("url")
+            if query_match:
+                sources.add("query")
+            rows.append([url, clicks, impressions, value["ctr"], value["position"],
+                         ", ".join(sorted(sources))])
+    if len(rows) <= limit:
+        observed = {row[0] for row in rows}
+        for url in sorted(evidence.keys() - observed):
+            rows.append([url, None, None, None, None, ", ".join(sorted(evidence[url]))])
+            if len(rows) > limit:
+                break
+    more = len(rows) > limit
+    content_es = {"not_configured": "Sin almacén de contenido configurado.",
+                  "searched_stored_documents": "Se consultó el contenido previamente almacenado.",
+                  "unavailable": "No se pudo consultar el contenido almacenado."}[content_status]
+    content_en = {"not_configured": "No configured content store.",
+                  "searched_stored_documents": "Previously stored content was searched.",
+                  "unavailable": "Stored content could not be searched."}[content_status]
+    summary_es = (
+        "Coincidencias literales en URL, título, contenido almacenado o consultas observadas; "
+        "no es una búsqueda semántica exhaustiva. " + content_es +
+        " Los clics corresponden a todas las filas visibles de cada página, no solo al término. "
+        "Sin observaciones, las métricas son desconocidas. No son visitas web totales."
+    )
+    summary_en = (
+        "Literal matches in URL, title, stored content or observed queries; "
+        "not exhaustive semantic search. " + content_en +
+        " Clicks include all visible rows for each page, not just the term. "
+        "Metrics are unknown without observations. These are not total website visits."
+    )
+    return {"kind": "table", "columns": ["page", "clicks", "impressions", "ctr",
+                                         "position", "matched_in"],
+            "rows": rows[:limit], "topic_pages": term, "content_status": content_status,
+            "coverage": _coverage(coverage), "requested_days": days, "has_next": more,
+            "summary_es": summary_es, "summary_en": summary_en}
+
+
+def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
+                      limit: int) -> dict:
+    """Inclusive linear quartiles and a bounded top-quarter list of ALL observed pages.
+
+    Equal scores are ordered by URL for a deterministic top ceil(n/4) cohort.
+    The display limit never changes the population or percentile calculation.
+    """
+    days = _range(start, end)
+    if metric not in {"clicks", "impressions"} or not 1 <= limit <= 50:
+        raise ValueError("Invalid quartile request")
+    uri, prop = _analytics_source(dataset)
+    args = [prop, start.isoformat(), end.isoformat()]
+    top: deque[list] = deque(maxlen=limit)
+    n = 0
+    positions: list[tuple[int, int]] = []
+    needed: set[int] = set()
+    values: dict[int, int] = {}
+    ties_split = False
+    cutoff_previous: int | None = None
+    with _read_connection(uri, deadline_seconds=60) as connection:
+        connection.execute("BEGIN")
+        coverage = _checked_coverage(connection, args)
+        cursor = connection.execute(
+            "WITH totals AS (SELECT page,SUM(clicks) AS clicks,SUM(impressions) AS impressions "
+            "FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY page) "
+            f"SELECT page,clicks,impressions,COUNT(*) OVER () FROM totals ORDER BY {metric},page DESC",
+            args,
+        )
+        for index, (url, clicks, impressions, count) in enumerate(cursor):
+            if (type(clicks) is not int or type(impressions) is not int
+                    or not 0 <= clicks <= impressions <= 2**53 - 1):
+                raise ValueError("Invalid stored metric")
+            value = clicks if metric == "clicks" else impressions
+            if index == 0:
+                n = count
+                positions = [divmod((n - 1) * k, 4) for k in (1, 2, 3)]
+                needed = {i + delta for i, rem in positions for delta in range(1 + bool(rem))}
+            if index in needed:
+                values[index] = value
+            boundary = n - (n + 3) // 4
+            if index == boundary - 1:
+                cutoff_previous = value
+            if index == boundary and cutoff_previous is not None:
+                ties_split = value == cutoff_previous
+            if index >= boundary:
+                top.append([url, clicks, impressions])
+    quartiles = [
+        values[i] if rem == 0 else (values[i] * (4 - rem) + values[i + 1] * rem) / 4
+        for i, rem in positions
+    ]
+    top_count = (n + 3) // 4
+    rows = list(reversed(top))
+    label_es = "clics de búsqueda" if metric == "clicks" else "impresiones"
+    label_en = "search clicks" if metric == "clicks" else "impressions"
+    if n:
+        q = ", ".join(f"Q{k}={v}" for k, v in enumerate(quartiles, 1))
+        summary_es = (f"Cuartiles de {label_es} sobre las {n} páginas con filas visibles: {q}. "
+                      f"Cuarto superior: {top_count} páginas; se muestran {len(rows)}.")
+        summary_en = (f"Quartiles of {label_en} across all {n} pages with visible rows: {q}. "
+                      f"Top quarter: {top_count} pages; {len(rows)} shown.")
+        if ties_split:
+            summary_es += " Hay empates en el corte, resueltos por URL para formar el grupo."
+            summary_en += " Ties at the cutoff are resolved by URL to form the cohort."
+    else:
+        summary_es = "No hay páginas con observaciones visibles; los cuartiles no están definidos."
+        summary_en = "No pages have visible observations; quartiles are undefined."
+    summary_es += " Cuantiles inclusivos con interpolación lineal. Clics no equivalen a visitas totales."
+    summary_en += " Inclusive quantiles with linear interpolation. Clicks are not total visits."
+    return {"kind": "table", "columns": ["page", "clicks", "impressions"], "rows": rows,
+            "quartiles": dict(zip(("q1", "q2", "q3"), quartiles)), "population_pages": n,
+            "top_quarter_pages": top_count, "metric": metric, "ties_split": ties_split,
+            "has_next": top_count > limit, "coverage": _coverage(coverage),
+            "requested_days": days, "summary_es": summary_es, "summary_en": summary_en}

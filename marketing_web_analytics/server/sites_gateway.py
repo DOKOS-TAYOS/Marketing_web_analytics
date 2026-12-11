@@ -28,9 +28,8 @@ _PROGRESS_ID = re.compile(r"[0-9a-f]{32}")
 _PROGRESS_PATH = "/api/v1/chat/progress"
 _READ = frozenset({
     "/", "/health", "/ready", "/assets/portable.css", "/assets/server.css",
-    "/assets/viewer.js", "/api/v1/status", "/api/v1/diagnostics",
-    "/api/v1/diagnostics/events", "/api/v1/sites", "/api/v1/ai/providers",
-    "/api/v1/ai/usage", "/api/v1/analysis/config", "/api/v1/jobs", "/api/v1/acquisition",
+    "/assets/viewer.js", "/api/v1/sites", "/api/v1/ai/providers",
+    "/api/v1/analysis/config", "/api/v1/jobs", "/api/v1/acquisition",
     _PROGRESS_PATH,
 })
 _DATASET = re.compile(
@@ -170,6 +169,8 @@ class Gateway:
                 if value is not None:
                     forwarded[name] = value
             return _secure(Response(payload, status_code=upstream.status, headers=forwarded))
+        except TimeoutError:
+            return _error(504, "Backend timeout; the original action may still be running")
         except (OSError, http.client.HTTPException, ValueError):
             return _error(502, "Backend unavailable or response interrupted; do not retry actions automatically")
         finally:

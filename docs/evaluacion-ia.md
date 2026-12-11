@@ -69,7 +69,20 @@ en el puerto dedicado. No se necesita un proveedor cloud.
 El informe incluye los aciertos del conjunto original por separado, la vía
 de ejecución, intentos de inferencia, duración y los límites configurados.
 Usa un nombre de salida nuevo. Utiliza datos sintéticos, no los datos de
-las webs configuradas. El conjunto original comprueba ocho casos: totales, rankings, respuesta breve con datos de
+las webs configuradas. Para una comprobación corta centrada en los fallos de búsqueda temática,
+cuartiles y seguimiento, ejecuta la suite independiente de cuatro casos:
+
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --reliability --execute --output eval-reliability.json
+
+No combinar --reliability con --extended o --specialized. Usa el GGUF
+real configurado y datos sintéticos, incluyendo una coincidencia que solo
+existe en una consulta de Search Console y una pregunta explícita con
+historial. El informe conserva el código de proveedor cuando una llamada
+falla, sin registrar su cuerpo. El objetivo es que los casos directos
+usen una sola inferencia. Las pruebas simuladas no demuestran la calidad
+del modelo instalado.
+
+El conjunto original comprueba ocho casos: totales, rankings, respuesta breve con datos de
 respaldo desplegables, gráficas, ruta dirigida, aritmética, rechazo de
 escritura y acceso externo. Los
 oráculos examinan resultados estructurados y la huella de la base original.

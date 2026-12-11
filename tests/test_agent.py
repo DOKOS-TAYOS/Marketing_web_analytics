@@ -297,6 +297,46 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["blocks"][1]["value"]["rows"][0][:3],
                          ["https://example.com/products", 2, 200])
 
+    def test_topic_query_and_quartiles_use_one_local_call_even_with_history(self) -> None:
+        result, _, captured = self._run_steps([{
+            "step": {"tool": "topic_pages", "term": "example unmatched",
+                     "sort": "clicks", "limit": 50},
+            "presentation": "table", "language": "es"}],
+            local_plan=True, history=True,
+            question="Páginas relacionadas con example unmatched")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0]["_schema"], "LocalPlanStep")
+        self.assertEqual(result["execution_mode"], "direct")
+        self.assertEqual(result["inference_attempts"], 1)
+        self.assertEqual(result["blocks"][1]["value"]["rows"][0][:3],
+                         ["https://example.com/not-in-graph", 1, 10])
+        self.assertEqual(result["blocks"][1]["value"]["rows"][0][-1], "query")
+        result, _, captured = self._run_steps([{
+            "step": {"tool": "traffic_quartiles", "metric": "clicks", "limit": 50},
+            "presentation": "auto", "language": "es"}],
+            local_plan=True, history=True, question="Cuartiles de páginas por clics")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["inference_attempts"], 1)
+        self.assertEqual(result["blocks"][1]["value"]["quartiles"],
+                         {"q1": 1.5, "q2": 2, "q3": 7.0})
+        self.assertIn("Cuartiles", result["blocks"][0]["content"])
+
+    def test_general_agent_exposes_deterministic_quartiles_and_topic_tools(self) -> None:
+        result, _, _ = self._run_steps([
+            {"tool": "traffic_quartiles", "metric": "clicks", "limit": 1},
+            {"tool": "finish", "blocks": [{"type": "evidence", "ref": "r1"}]}],
+            question="Cuartiles de páginas por clics")
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(result["blocks"][0]["type"], "result")
+        self.assertEqual(result["blocks"][0]["value"]["population_pages"], 3)
+        result, _, _ = self._run_steps([
+            {"tool": "topic_pages", "term": "example unmatched", "sort": "clicks", "limit": 50},
+            {"tool": "finish", "blocks": [{"type": "evidence", "ref": "r1"}]}],
+            question="Pages related to example unmatched")
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(result["blocks"][0]["value"]["rows"][0][0],
+                         "https://example.com/not-in-graph")
+
     def test_direct_chart_is_built_by_python_without_another_inference(self) -> None:
         result, _, captured = self._run_steps([{
             "step": {"tool": "top_queries", "sort": "clicks", "page": None,

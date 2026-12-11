@@ -90,6 +90,51 @@ class RuntimeTests(unittest.TestCase):
                     load_ai_config({**config, "openai": {**config["openai"], **invalid}},
                                    Path(self.temp.name))
 
+    def test_structured_provider_distinguishes_safe_failure_reasons(self) -> None:
+        import httpx
+        from marketing_web_analytics.ai.chat import ChatPlan
+        from marketing_web_analytics.ai.providers import ProviderError, StructuredProvider, StructuredRequest
+
+        provider = StructuredProvider("llama_cpp", "http://127.0.0.1:8080/v1", "")
+        request = StructuredRequest("test", {}, ChatPlan, "chat_plan")
+        cases = (
+            ("length", {"content": "PRIVATE"}, "incomplete", "token_limit"),
+            ("stop", {"content": "", "reasoning_content": "PRIVATE"}, "invalid_response", "reasoning_only"),
+            ("stop", {"content": ""}, "invalid_response", "empty_content"),
+            ("stop", {"content": "not JSON PRIVATE"}, "invalid_response", "invalid_json"),
+            ("stop", {"content": '{"private":"PRIVATE"}'}, "invalid_response", "schema_mismatch"),
+        )
+        for finish, message, code, reason in cases:
+            with self.subTest(reason=reason):
+                transport = httpx.MockTransport(lambda req: httpx.Response(200, json={
+                    "choices": [{"finish_reason": finish, "message": message}]}))
+                fake = httpx.Client(transport=transport)
+                with patch("marketing_web_analytics.ai.providers.httpx.Client", return_value=fake):
+                    with self.assertRaises(ProviderError) as error:
+                        provider.generate("synthetic", request)
+                self.assertEqual(error.exception.code, code)
+                self.assertEqual(error.exception.reason, reason)
+                self.assertNotIn("PRIVATE", str(error.exception))
+
+    def test_api_returns_safe_provider_reason_for_current_request(self) -> None:
+        from fastapi.testclient import TestClient
+        from marketing_web_analytics.ai.providers import ProviderError
+        from marketing_web_analytics.server.app import create_app
+
+        with patch("marketing_web_analytics.ai.providers.StructuredProvider.generate",
+                   side_effect=ProviderError("PRIVATE", code="invalid_response", reason="reasoning_only")):
+            with TestClient(create_app(self.settings)) as client:
+                body = {**self.body, "provider": "llama_cpp", "allow_cloud": False}
+                failed = client.post("/api/v1/chat", auth=self.auth, headers=self.headers, json=body)
+                self.assertEqual(failed.status_code, 502)
+                self.assertEqual(failed.json()["detail"]["reason"], "reasoning_only")
+                self.assertNotIn("PRIVATE", failed.text)
+                identifier = failed.headers["X-MWA-Request-ID"]
+                events = client.get("/api/v1/diagnostics/events", auth=self.auth,
+                                    params={"identifier": identifier}).json()["events"]
+                self.assertTrue(any(e.get("provider_reason") == "reasoning_only" for e in events))
+                self.assertNotIn("PRIVATE", str(events))
+
     def test_api_comparison_and_exact_cache(self):
         from fastapi.testclient import TestClient
         from marketing_web_analytics.ai.providers import Usage

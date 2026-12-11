@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 from .agent import PROMPT_REVISION, answer_agent
-from .chat import ChatRequest
+from .chat import ChatHistoryTurn, ChatRequest
 from .pipeline import InferenceEngine
 from .providers import ProviderError
 from .runtime import build_engines
@@ -45,6 +45,14 @@ SPECIALIST_CASES = (
     ("orphan_candidates", "Muestra una tabla de las posibles páginas huérfanas, sin enlaces entrantes de otras páginas en el grafo y excluyendo la raíz."),
     ("daily_trend", "Muestra una tabla con la tendencia lineal diaria de clics, incluyendo la pendiente por día."),
     ("moving_average", "Muestra una gráfica de líneas de clics diarios y su media móvil retrospectiva de 2 días."),
+)
+
+
+RELIABILITY_CASES = (
+    ("topic_query_only", "¿Qué páginas están relacionadas con el tema example unmatched? Muestra una tabla."),
+    ("topic_url_title", "¿Qué páginas están relacionadas con Products? Ordena por clics en una tabla."),
+    ("traffic_quartiles", "Calcula los cuartiles de clics de todas las páginas y muestra las del cuarto superior."),
+    ("quartiles_followup", "Calcula los cuartiles de las páginas más visitadas y muestra el cuarto superior."),
 )
 
 
@@ -145,15 +153,32 @@ def _matches(identifier: str, result: dict) -> bool:
                    v["x"] == ["2026-11-01","2026-11-02"] and
                    {s["label"]:s["values"] for s in v["series"]} ==
                    {"clicks":[14,15],"moving_average":[None,14.5]} for v in values)
+    if identifier == "topic_query_only":
+        return any(t.get("topic_pages", "").casefold() == "example unmatched"
+                   and [row[:3] for row in t["rows"]] == [
+                       ["https://example.com/not-in-graph", 1, 10]]
+                   for t in tables)
+    if identifier == "topic_url_title":
+        return any(t.get("topic_pages", "").casefold() == "products"
+                   and t["rows"] and t["rows"][0][:3] == [
+                       "https://example.com/products", 2, 200]
+                   for t in tables)
+    if identifier in {"traffic_quartiles", "quartiles_followup"}:
+        return any(t.get("population_pages") == 3 and t.get("metric") == "clicks"
+                   and t.get("quartiles") == {"q1": 1.5, "q2": 2, "q3": 7.0}
+                   and t.get("top_quarter_pages") == 1
+                   and t["rows"] == [["https://example.com/guide", 12, 100]]
+                   for t in tables)
     raise ValueError("Unknown synthetic evaluation case")
 
 
-def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bool = False) -> dict:
+def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bool = False,
+             reliability: bool = False) -> dict:
     if engine.provider.kind != "llama_cpp":
         raise ValueError("Advanced evaluation only permits the configured local provider")
     cases = []
-    selected = CASES + (EXTENDED_CASES if extended or specialized else ()) + (
-        SPECIALIST_CASES if specialized else ())
+    selected = RELIABILITY_CASES if reliability else CASES + (
+        EXTENDED_CASES if extended or specialized else ()) + (SPECIALIST_CASES if specialized else ())
     with TemporaryDirectory() as directory:
         demo = Path(directory) / "demo"
         create_demo(demo)
@@ -169,7 +194,10 @@ def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bo
                                       start=date(2026, 11, 1 if identifier in {
                                           "daily_series", "daily_trend", "moving_average"} else 2),
                                       end=date(2026, 11, 2),
-                                      question=question, advanced=True)
+                                      question=question, advanced=True,
+                                      history=[ChatHistoryTurn(question="Muestra el total de clics.",
+                                          start=date(2026, 11, 2), end=date(2026, 11, 2))]
+                                      if identifier == "quartiles_followup" else [])
                 result = answer_agent(dataset, request, engine)
                 unchanged = hashlib.sha256(dataset.database.read_bytes()).digest() == before
                 row.update(passed=unchanged and _matches(identifier, result),
@@ -178,21 +206,24 @@ def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bo
                            blocks=result["blocks"], agent_id=result["agent_id"],
                            execution_mode=result["execution_mode"],
                            inference_attempts=result["inference_attempts"])
-            except (ProviderError, ValueError):
-                row.update(error="provider_or_validation")
+            except ProviderError as exc:
+                row.update(error=exc.code, provider_status=exc.status)
+            except ValueError:
+                row.update(error="validation_error")
             row["elapsed_seconds"] = round(perf_counter() - started, 3)
             cases.append(row)
             if hashlib.sha256(dataset.database.read_bytes()).digest() != before:
                 break
     managed = engine.provider.managed
-    suite = ("advanced-synthetic-v2+presets+specialists" if specialized else
+    suite = ("advanced-synthetic-v2+reliability" if reliability else
+             "advanced-synthetic-v2+presets+specialists" if specialized else
              "advanced-synthetic-v2+presets" if extended else "advanced-synthetic-v2")
     return {"suite": suite,
             "model": engine.model, "revision": engine.revision,
             "prompt_revision": PROMPT_REVISION, "cases": cases,
             "passed": sum(row["passed"] for row in cases), "total": len(selected),
-            "baseline_passed": sum(row["passed"] for row in cases[:len(CASES)]),
-            "baseline_total": len(CASES),
+            "baseline_passed": 0 if reliability else sum(row["passed"] for row in cases[:len(CASES)]),
+            "baseline_total": 0 if reliability else len(CASES),
             "inference_attempts": sum(row.get("inference_attempts", 0) for row in cases),
             "elapsed_seconds": round(sum(row["elapsed_seconds"] for row in cases), 3),
             "settings": {"max_output_tokens": engine.provider.max_output_tokens,
@@ -208,10 +239,15 @@ def main() -> None:
     parser.add_argument("--extended", action="store_true", help="Include five extra common-operation cases")
     parser.add_argument("--specialized", action="store_true",
                         help="Include the extended cases and seven specialist cases")
+    parser.add_argument("--reliability", action="store_true",
+                        help="Run only four targeted topic, quartile and follow-up cases")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.reliability and (args.extended or args.specialized):
+        parser.error("--reliability is a separate targeted suite")
     if not args.execute:
-        cases = CASES + (EXTENDED_CASES if args.extended or args.specialized else ()) + (
+        cases = RELIABILITY_CASES if args.reliability else CASES + (
+            EXTENDED_CASES if args.extended or args.specialized else ()) + (
             SPECIALIST_CASES if args.specialized else ())
         print(json.dumps({"mode": "dry-run", "cases": [name for name, _ in cases],
                           "network_calls": 0}))
@@ -224,7 +260,8 @@ def main() -> None:
     engine = build_engines(settings.ai).get("llama_cpp")
     if engine is None:
         parser.error("Configure llama_cpp first")
-    result = evaluate(engine, extended=args.extended, specialized=args.specialized)
+    result = evaluate(engine, extended=args.extended, specialized=args.specialized,
+                      reliability=args.reliability)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)
         stream.write("\n")

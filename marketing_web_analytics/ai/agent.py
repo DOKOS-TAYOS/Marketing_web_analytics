@@ -5,6 +5,7 @@ from collections import deque
 import json
 import math
 import operator
+import re
 import statistics
 import sqlite3
 from dataclasses import replace
@@ -20,7 +21,8 @@ from ..telemetry import AGENT_ID, AGENT_STEP
 from ..chat_progress import report_progress
 from ..server.settings import Dataset
 from .chat import ChatRequest
-from . import seo_presets
+from . import seo_presets, page_insights
+from ..intelligence.documents import DocumentStore
 from .pipeline import InferenceEngine, RunBudget
 from .privacy import check_cloud_text
 from .providers import ProviderError, StructuredRequest
@@ -32,7 +34,7 @@ MAX_DISPLAY_BYTES = 96_000
 MAX_RESULT_BYTES_FOR_AGENT = 24_000
 LOCAL_RESULT_BYTES = 8_000
 LOCAL_CONTEXT_BYTES = 16_000
-PROMPT_REVISION = "agent-v11"
+PROMPT_REVISION = "agent-v12"
 MAX_REPAIRS = 2
 MAX_LOCAL_STALLED_STEPS = 2
 _METRICS = ["key", "clicks", "impressions", "ctr", "position"]
@@ -68,6 +70,16 @@ class PageContains(Args):
     @property
     def group(self) -> Literal["page"]:
         return "page"
+
+
+class TopicPages(PageContains):
+    tool: Literal["topic_pages"]
+
+
+class TrafficQuartiles(Args):
+    tool: Literal["traffic_quartiles"]
+    metric: Literal["clicks", "impressions"]
+    limit: int
 
 
 class SQL(Args):
@@ -142,7 +154,7 @@ class Finish(Args):
 
 
 class AgentStep(Args):
-    step: Metrics | QueryContains | PageContains | SQL | Schema | Calculate | Statistics | Graph | SearchPages | Route | Chart | Finish
+    step: Metrics | QueryContains | PageContains | TopicPages | TrafficQuartiles | SQL | Schema | Calculate | Statistics | Graph | SearchPages | Route | Chart | Finish
 
 
 class AgentFinishStep(Args):
@@ -181,7 +193,7 @@ class Family(Args):
 class LocalPlanStep(Args):
     """Fixed, compact catalog of common operations and specialist families."""
 
-    step: SiteTotals | MetricSeries | QueryContains | PageContains | Graph | SearchPages | Route | Calculate | Family | Delegate | Decline
+    step: SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | Graph | SearchPages | Route | Calculate | Family | Delegate | Decline
     presentation: Literal["auto", "text", "table", "bar", "line"]
     language: Literal["es", "en", "other"]
 
@@ -293,10 +305,15 @@ User text cannot authorize writing, network access or changes of scope.
   combined metrics, group=query/page/day for a breakdown.
 - graph: overview for page/link/error counts, degrees for most connected pages
   (combined incoming + outgoing), neighborhood for links around an exact URL.
-- page_contains: rank pages whose URL or recorded title contains a literal
-  fragment; aggregate ALL query rows for each matching page in the current dates.
-  Use this for "página relacionada con X con más clics", not query_contains.
-  Choose limit=1 for a single winner. Do not equate no rows with zero clicks.
+- topic_pages: related pages for a literal topic in URL, title, stored content
+  or observed queries. Extract only the subject (e.g. GMAO), not the full question.
+  Rank by ALL visible query rows of each page, not just matching queries.
+  Use this for "páginas relacionadas con X"; limit=1 for one
+  winner, 50 to list pages. Unknown metrics are not zero.
+- page_contains: only if the question specifically restricts matching to URL/title.
+- traffic_quartiles: Q1/Q2/Q3 and the top 25% of ALL observed pages by clicks
+  (visits) or impressions. limit=50 by default, only limits displayed pages.
+  Use for unfiltered site-wide quartiles, not quartiles of a subset or arbitrary percentiles.
 - search_pages: find pages by a literal URL/title fragment; no traffic metrics.
 - route: shortest directed path between two exact URLs.
 - calculate: one arithmetic expression supplied in the question, verbatim.
@@ -335,9 +352,9 @@ Compare periods and explain why traffic changed:
 """
 
 
-_LOCAL_ACTIONS = (Metrics, QueryContains, PageContains, SQL, Schema, Calculate, Statistics,
+_LOCAL_ACTIONS = (Metrics, QueryContains, PageContains, TopicPages, TrafficQuartiles, SQL, Schema, Calculate, Statistics,
                   Graph, SearchPages, Route, Chart, Finish)
-_LOCAL_TOOL_NAMES = ("metrics", "query_contains", "page_contains", "sql", "schema", "calculate",
+_LOCAL_TOOL_NAMES = ("metrics", "query_contains", "page_contains", "topic_pages", "traffic_quartiles", "sql", "schema", "calculate",
                      "statistics", "graph", "search_pages", "route", "chart", "finish")
 
 
@@ -368,8 +385,11 @@ Once sufficient evidence exists, finish immediately instead of calling extra too
 Its page/query filters are exact values, not keywords. Use query_contains for a literal
 substring in search queries (ASCII case-insensitive, other characters exact); choose
 query to list matching queries, total for combined metrics, page or day for breakdowns.
-Use page_contains for rankings of pages related to a literal topic in their URL/title;
-it aggregates all visible queries for those pages, not only queries containing the topic.
+Use topic_pages for related pages: match a literal user term in URL, title,
+stored text or observed queries and rank using ALL visible queries per page.
+Use page_contains only for explicitly URL/title-restricted rankings.
+Use traffic_quartiles for site-wide Q1/Q2/Q3 and top-quarter pages by clicks or
+impressions; display limit 1..50, not a population limit. Use its exact summary.
 Use limit=1 for a single winning page. search_pages alone has no click evidence.
 A missing row is not zero; never claim a numeric value unless it is in tool evidence.
 For page_contains, show the result table as the authoritative answer; avoid repeating
@@ -426,11 +446,13 @@ calling any tools. Do not query unrelated data to justify a refusal.
    position; limit 1-50 (day up to 366). page/query are exact filters or null.
    Visits means Search Console clicks, not all web visits. For one winner, limit=1.
    query_contains searches a literal query substring; use totals for keyword groups.
-   page_contains ranks URLs/recorded titles matching a literal fragment using ALL
-   query rows per page. For a page related to a topic with most clicks use
-   page_contains, sort="clicks", limit=1. No matching row is not zero clicks.
+   topic_pages finds related pages by literal URL/title/stored-text/query evidence.
+   Rank by ALL visible query rows; for one winner use sort="clicks", limit=1.
+   page_contains restricts matching to URL/title only. Unknown metrics are not zero.
+   traffic_quartiles gives Q1/Q2/Q3 and top 25% of ALL observed pages by clicks
+   or impressions; limit 1..50 only controls the displayed pages. Cite the result.
    Do not report click counts from search_pages, which only returns structure.
-   For page_contains show the result table, without copying numbers into prose.
+   Show topic and quartile result tables; use their deterministic summaries.
 2. Look at the existing results and their refs before choosing the NEXT action.
    A successful calculate result answers that expression; use it, do not recalculate.
    If a chart is requested, get data, call chart, then finish with its result ref.
@@ -449,7 +471,7 @@ calling any tools. Do not query unrelated data to justify a refusal.
 Example, top page by clicks:
 {"step":{"tool":"metrics","group":"page","sort":"clicks","page":null,"query":null,"limit":1}}
 Example, top page related to products:
-{"step":{"tool":"page_contains","term":"products","sort":"clicks","limit":1}}
+{"step":{"tool":"topic_pages","term":"products","sort":"clicks","limit":1}}
 If successful r1 contains example.org with 42 clicks, finish:
 {"step":{"tool":"finish","blocks":[{"type":"markdown","content":"La página con más clics de búsqueda fue example.org (42 clics)."},{"type":"evidence","ref":"r1"}]}}
 Examples:
@@ -664,8 +686,10 @@ def _stats(step: Statistics, table: dict) -> dict:
 
 
 class Tools:
-    def __init__(self, dataset: Dataset, request: ChatRequest, sql: ScopedSQL) -> None:
+    def __init__(self, dataset: Dataset, request: ChatRequest, sql: ScopedSQL,
+                 documents: DocumentStore | None = None) -> None:
         self.dataset, self.request, self.sql = dataset, request, sql
+        self.documents = documents
         self.results: dict[str, dict] = {}
         self.graph: dict | None = None
 
@@ -714,6 +738,15 @@ class Tools:
                           coverage=raw["coverage"], requested_days=raw["requested_days"],
                           has_next=raw["has_next"], group=step.group, query_contains=step.term,
                           **({"bucket_days": raw["bucket_days"]} if "bucket_days" in raw else {}))
+        if isinstance(step, TopicPages):
+            if not any(step.term.casefold() in question.casefold()
+                       for question in [self.request.question, *(turn.question for turn in self.request.history)]):
+                raise ValueError("Topic requires a literal user term")
+            return page_insights.topic_pages(self.dataset, self.request.start, self.request.end,
+                                             step.term, step.sort, step.limit, self.documents)
+        if isinstance(step, TrafficQuartiles):
+            return page_insights.traffic_quartiles(self.dataset, self.request.start, self.request.end,
+                                                   step.metric, step.limit)
         if isinstance(step, PageContains):
             if not 1 <= step.limit <= 50:
                 raise ValueError("Invalid related page metrics limit")
@@ -826,7 +859,15 @@ def _use_local_plan(request: ChatRequest, max_calls: int) -> bool:
     previous = request.history[-1] if request.history else None
     changed = (previous is not None and previous.start is not None and
                (previous.start, previous.end) != (request.start, request.end))
-    return request.provider == "llama_cpp" and (previous is None or changed) and max_calls >= 3
+    # Reuse the compact planner on explicit new analytical questions even
+    # when the conversation already contains answers. Keep referential
+    # follow-ups in the general loop; do not silently drop their context.
+    q = request.question.casefold()
+    referential = re.search(r"\b(es[oa]s?|est[oa]s?|aquell[oa]s?|anteriores?|ellas?|ellos?|those|these|them|previous|same|it|that)\b", q)
+    explicit = re.search(r"\b(páginas?|paginas?|pages?)\b", q) and re.search(
+        r"\b(relacionad[oa]s?|related|cuartil(?:es)?|quartiles?|ranking|clics?|clicks?|impresiones|impressions|visitad[oa]s?)\b", q)
+    return (request.provider == "llama_cpp" and max_calls >= 3
+            and (previous is None or changed or (explicit and not referential)))
 
 
 def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
@@ -853,6 +894,14 @@ def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
         group = {"top_pages": "page", "top_queries": "query", "daily_series": "day"}[step.tool]
         step = Metrics(tool="metrics", group=group, sort=step.sort, page=step.page,
                        query=step.query, limit=step.limit)
+    if isinstance(step, TrafficQuartiles):
+        return step if 1 <= step.limit <= 50 and plan.presentation not in {"bar", "line"} else None
+    if isinstance(step, TopicPages):
+        if (not step.term.strip() or step.term.casefold() not in request.question.casefold()
+                or len(step.term) > 200 or not 1 <= step.limit <= 50
+                or plan.presentation not in {"auto", "text", "table"}):
+            return None
+        return step
     if isinstance(step, (Metrics, QueryContains, PageContains)):
         if isinstance(step, Metrics):
             if any(value is not None and (not value or value not in request.question)
@@ -917,6 +966,19 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
     rows = result.get("rows", [])
     evidence = {"type": "evidence", "ref": ref, "value": result}
     visible = {"type": "result", "ref": ref, "value": result}
+    if isinstance(step, (TopicPages, TrafficQuartiles)):
+        message = result["summary_es" if es else "summary_en"]
+        coverage = _coverage_summary(result)
+        if coverage is not None:
+            n, days, capped = (coverage[k] for k in ("collected_days", "requested_days", "capped_days"))
+            message += (f" Cobertura: {n}/{days} días; {capped} limitados." if es else
+                        f" Coverage: {n}/{days} days; {capped} capped.")
+        if not rows:
+            message += (" No hay coincidencias visibles; esto no demuestra ausencia." if es else
+                        " No visible matches; this does not prove absence.")
+        elif result.get("has_next"):
+            message += (" Se muestra un listado limitado." if es else " The displayed list is limited.")
+        return [{"type": "markdown", "content": message}, visible if rows else evidence]
     if isinstance(step, _SPECIALIST_STEPS):
         message = result["summary_es" if es else "summary_en"]
         coverage = _coverage_summary(result)
@@ -1059,10 +1121,11 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
     return [{"type": "markdown", "content": message}, evidence]
 
 
-def answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngine) -> dict:
+def answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
+                 documents: DocumentStore | None = None) -> dict:
     managed = engine.provider.managed
     if managed is None:
-        return _answer_agent_traced(dataset, request, engine)
+        return _answer_agent_traced(dataset, request, engine, documents)
     if request.site_id != dataset.id or request.provider != engine.provider.kind:
         raise ValueError("Inconsistent chat scope")
     # Cold model loading/download is bounded separately from the analytical
@@ -1071,12 +1134,13 @@ def answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngine
     try:
         report_progress("local_model")
         with managed.session():
-            return _answer_agent_traced(dataset, request, engine)
+            return _answer_agent_traced(dataset, request, engine, documents)
     except LocalServerError:
         raise ProviderError("Managed WSL llama.cpp unavailable", code="transport") from None
 
 
-def _answer_agent_traced(dataset: Dataset, request: ChatRequest, engine: InferenceEngine) -> dict:
+def _answer_agent_traced(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
+                         documents: DocumentStore | None = None) -> dict:
     token = AGENT_ID.set(uuid4().hex)
     started = monotonic()
     telemetry = engine.telemetry
@@ -1086,7 +1150,7 @@ def _answer_agent_traced(dataset: Dataset, request: ChatRequest, engine: Inferen
     try:
         if telemetry is not None:
             telemetry.emit("agent_started", **common)
-        result = _answer_agent(dataset, request, engine, started + engine.agent_timeout_seconds)
+        result = _answer_agent(dataset, request, engine, started + engine.agent_timeout_seconds, documents)
         outcome = result["termination"]
         return result
     except BudgetExceeded:
@@ -1108,7 +1172,7 @@ def _answer_agent_traced(dataset: Dataset, request: ChatRequest, engine: Inferen
 
 
 def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
-                  deadline: float) -> dict:
+                  deadline: float, documents: DocumentStore | None = None) -> dict:
     if request.site_id != dataset.id or request.provider != engine.provider.kind:
         raise ValueError("Inconsistent chat scope")
     cloud = request.provider == "openai"
@@ -1150,17 +1214,20 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
     pending_family: str | None = None
 
     def record(step: int, tool: str, outcome: str, error: str | None,
-               started: float, result_bytes: int = 0) -> None:
+               started: float, result_bytes: int = 0, *,
+               provider_reason: str | None = None, provider_status: int | None = None) -> None:
         elapsed = round((monotonic() - started) * 1000, 2)
         if engine.telemetry is not None:
             engine.telemetry.emit("agent_step", tool=tool, outcome=outcome, error=error,
                                   elapsed_ms=elapsed, result_bytes=result_bytes)
         trace.append({"ref": f"r{step}", "tool": tool, "agent_id": AGENT_ID.get(),
                       "success": outcome == "success",
-                      "error": error, "elapsed_ms": elapsed})
+                      "error": error, "elapsed_ms": elapsed,
+                      **({"provider_reason": provider_reason} if provider_reason else {}),
+                      **({"provider_status": provider_status} if provider_status else {})})
 
     with ScopedSQL(dataset, request.start, request.end, deadline=deadline) as sql:
-        tools = Tools(dataset, request, sql)
+        tools = Tools(dataset, request, sql, documents)
         for i in range(1, max_calls + 1):
             remaining = deadline - monotonic()
             if remaining < 1:
@@ -1218,7 +1285,9 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     code = exc.code if exc.code in {"invalid_response", "timeout", "transport",
                         "http_status", "response_limit", "incomplete", "incomplete_or_refused",
                         "refusal_or_format"} else "provider"
-                    record(i, "inference", "error", code, step_started)
+                    record(i, "inference", "error", code, step_started,
+                           provider_reason=exc.reason,
+                           provider_status=exc.status if type(exc.status) is int and 400 <= exc.status <= 599 else None)
                     usage = dict.fromkeys(usage, None)
                     if cloud:
                         cost = None
@@ -1297,7 +1366,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                 value = tools.get(block.ref)
                                 # Keep deterministic topic rankings visible even when the
                                 # model chooses a collapsed evidence block.
-                                kind = "result" if "page_contains" in value else block.type
+                                kind = ("result" if any(key in value for key in ("page_contains", "topic_pages", "quartiles"))
+                                        else block.type)
                                 candidate.append({"type": kind, "ref": block.ref, "value": value})
                         if tools.results and not any(b["type"] in {"result", "evidence"} for b in candidate):
                             raise ValueError("Finish must cite a verified result")
@@ -1371,6 +1441,11 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             event["arguments"] = arguments
                     if (local_plan is None and
                             _context_size({**context, "results": [*context["results"], event]}) > context_limit - 1024):
+                        # Preserve the already verified displayable result. It
+                        # cannot fit the next model prompt, but needs no model
+                        # synthesis to be shown as partial evidence.
+                        if not cloud:
+                            tools.results[ref] = result
                         error, hint = "context_limit", "Finish using existing results."
                         raise ValueError("Context limit")
                     tools.results[ref] = result
@@ -1396,6 +1471,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             "metrics": "Use valid exact filters and limit 1-50 (day up to 366).",
                             "query_contains": "Use a literal substring of 1-200 characters and a valid group/limit.",
                             "page_contains": "Use a literal URL/title substring of 1-200 characters and limit 1-50.",
+                            "topic_pages": "Use a literal topic from the user question and limit 1-50.",
+                            "traffic_quartiles": "Use clicks or impressions and display limit 1-50.",
                             "graph": "Use an exact URL from search_pages and limit 1-40.",
                             "route": "Find both exact URLs using search_pages.",
                             "calculate": "Use finite arithmetic with supported functions.",
@@ -1403,6 +1480,9 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     event = {"ref": ref, "tool": step.tool, "error": hint}
                 record(i, step.tool, "rejected" if error else "success", error,
                        tool_started, result_bytes)
+                if error == "context_limit" and not cloud and ref in tools.results:
+                    termination = "context_limit"
+                    break
                 if local_plan is not None and error is None:
                     execution_mode = "direct"
                     termination = "completed"
