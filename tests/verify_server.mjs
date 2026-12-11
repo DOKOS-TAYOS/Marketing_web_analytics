@@ -73,6 +73,7 @@ try{
   return data.days===3&&data.records.length===3&&data.coverage.length===3&&calls.length===5&&data.records.map(r=>r[0]).join(",")==="2026-01-01,2026-01-02,2026-01-03";
  })()`,"retry read-only date windows without truncating the interval");
  await wait("activeAiProvider==='openai'","independent provider discovery");
+ await wait("operatorDiagnosticsAvailable&&!$('diagnostics-toggle').hidden","local operator diagnostic access");
  await check(`(()=>{
   const payload={...analytics,records:analystData.records};
   let freed=0;
@@ -101,6 +102,14 @@ try{
   await send("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
   await check("(()=>{const controls=['server-site','server-reload','diagnostics-toggle','ai-provider-toggle','theme-toggle'].map(id=>$(id).getBoundingClientRect());const sameRow=innerWidth<700||Math.max(...controls.map(r=>r.top))-Math.min(...controls.map(r=>r.top))<2;return sameRow&&Math.max(...controls.map(r=>r.height))-Math.min(...controls.map(r=>r.height))<2&&controls.every(r=>r.left>=0&&r.right<=innerWidth)&&document.documentElement.scrollWidth<=innerWidth+2})()","aligned responsive header "+width);
  }
+ await check(`(()=>{
+  renderChatTurn("Synthetic failure", {answer:"Partial",termination:"provider_error",
+   tools:[{tool:"inference",error:"invalid_response",provider_reason:"reasoning_only"}],
+   _request_id:"a".repeat(32)});
+  const turn=$("chat-results").lastElementChild;
+  const ok=turn.textContent.includes("Motivo del resultado incompleto")&&turn.textContent.includes("razonamiento sin la salida JSON")&&turn.textContent.includes("a".repeat(32))&&!![...turn.querySelectorAll("button")].find(b=>b.textContent.includes("Ver diagnóstico"));
+  turn.remove();return ok;
+ })()`,"current-turn safe diagnostic and direct local trace link");
  await evaluate("$('diagnostics-toggle').click()");
  await check("!$('diagnostics-panel').hidden&&$('diagnostics-panel').getBoundingClientRect().height<=innerHeight*.65+2","bounded diagnostics panel");
  await evaluate("$('diagnostics-toggle').click()");
