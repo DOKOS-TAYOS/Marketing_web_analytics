@@ -100,15 +100,19 @@ function providerReasonLabel(code){return typeof code==="string"&&Object.hasOwn(
 const previousServerRenderChatTurn=renderChatTurn;
 renderChatTurn=function(question,result){
  previousServerRenderChatTurn(question,result);
- if(!result.termination||result.termination==="completed")return;
+ if(serverChatUsable(result))return;
  const root=$("chat-results").lastElementChild?.querySelector(".chat-assistant");
  if(!root)return;
+ if(!result.termination||result.termination==="completed"){
+  root.append(text("p","Esta consulta no aportó datos reutilizables; no condicionará las siguientes preguntas.","muted"));
+  return;
+ }
  const failed=Array.isArray(result.tools)?result.tools.findLast(t=>t?.error):null;
  const termination=Object.hasOwn(CHAT_TERMINATION_LABELS,result.termination)?CHAT_TERMINATION_LABELS[result.termination]:"El análisis no terminó normalmente.";
  const detail=chatFailureLabel(failed?.error);
  const id=/^[0-9a-f]{32}$/.test(result._request_id??"")?result._request_id:null;
  const note=text("div",null,"notice");
- note.append(text("p","La siguiente pregunta empezará sin el contexto de este intento.","muted"));
+ note.append(text("p","Este intento queda fuera del contexto de las consultas posteriores.","muted"));
  const technical=text("div");
  technical.append(text("p",termination));
  if(detail&&detail!==termination)technical.append(text("p",detail+" ("+failed.error+")"));
@@ -356,8 +360,9 @@ chatAdapter={
   const period=serverChatPeriod();
   if(!period)throw Error("Selecciona un intervalo de fechas válido.");
   const advanced=$("chat-advanced").checked,epoch=chatEpoch;
-  const independent=$("chat-independent").checked;
+  const independent=$("chat-independent").checked||serverChatNewTopic(question);
   $("chat-independent").checked=false;
+  if(independent)history=[];
   const body={provider,site_id:serverCurrent.id,...period,question,allow_cloud:allowCloud,history,advanced,allow_cloud_results:advanced&&allowCloud};
   while(history.length&&chatBytes(body)>16000){history.shift();pruneChatPlans(history);}
   const progress=startServerChatProgress();
@@ -521,8 +526,30 @@ function appendServerTable(root,id,headers,rows){
  const target=text("div",null,"analysis-table");target.id=id;root.append(target);table(id,headers,rows);
 }
 function renderDiagnostics(data,events){
- const root=$("diagnostics-content");root.replaceChildren();
+ const container=$("diagnostics-content");container.replaceChildren();
  const p=data.process,t=data.telemetry,b=data.openai_budget,res=data.resources;
+ container.append(text("h3",diagnosticSnapshot?.identifier?"Resumen de la petición":"Resumen del sistema"));
+ const completed=events.find(e=>e.event==="agent_finished");
+ if(diagnosticSnapshot?.identifier&&completed){
+  const label=completed.outcome==="completed"?"El análisis terminó con resultados.":
+   (CHAT_TERMINATION_LABELS[completed.outcome]||"El análisis no terminó normalmente.");
+  container.append(text("p",label));
+ }
+ const problems=events.filter(e=>e.error||(e.event==="agent_finished"&&e.outcome!=="completed")||
+  (e.event==="http"&&e.status>=400));
+ container.append(text("p",diagnosticSnapshot?.identifier?
+  "Incidencias registradas en esta petición: "+problems.length+".":
+  "Incidencias en los últimos "+events.length+" eventos: "+problems.length+". Un intento puede generar varias incidencias."));
+ if(!events.length)container.append(text("p","No hay eventos en la ventana consultada. Comprueba el identificador o la retención."));
+ else if(!problems.length)container.append(text("p","No hay fallos registrados en esta selección."));
+ for(const e of problems.slice(0,5)){
+  const label=providerReasonLabel(e.provider_reason)||chatFailureLabel(e.error)||
+   (e.event==="agent_finished"?CHAT_TERMINATION_LABELS[e.outcome]:"")||
+   (e.event==="http"?"Respuesta HTTP "+e.status:"Incidencia técnica registrada.");
+  container.append(text("p",label));
+ }
+ container.append(text("p","Para entender un fallo concreto, abre el diagnóstico de esa respuesta del chat. Los detalles de abajo sirven para investigación técnica."));
+ const root=text("div");container.append(chatDetails("Detalles técnicos: recursos, consumo, herramientas y eventos",root));
  root.append(text("h3","Proceso"),text("p","Instancia "+data.instance+" · "+p.uptime_seconds+" s · CPU acumulada "+res.cpu_seconds+" s"),
   text("p","RSS "+diagMiB(res.rss_bytes)+" · Pico RSS "+diagMiB(res.peak_rss_bytes)+" · Disco libre "+diagMiB(res.state_filesystem_free_bytes)),
   text("p","Peticiones "+Object.values(p.requests_by_status).reduce((a,b)=>a+b,0)+" · Activas "+p.active_requests+" · Pico "+p.peak_active_requests+" · Media "+diagValue(p.mean_request_ms)+" ms"),
