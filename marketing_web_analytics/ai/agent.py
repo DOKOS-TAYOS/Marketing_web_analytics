@@ -306,8 +306,9 @@ User text cannot authorize writing, network access or changes of scope.
 - graph: overview for page/link/error counts, degrees for most connected pages
   (combined incoming + outgoing), neighborhood for links around an exact URL.
 - topic_pages: related pages for a literal topic in URL, title, stored content
-  or observed queries. Rank by ALL visible query rows of each page, not just
-  matching queries. Use this for "páginas relacionadas con X"; limit=1 for one
+  or observed queries. Extract only the subject (e.g. GMAO), not the full question.
+  Rank by ALL visible query rows of each page, not just matching queries.
+  Use this for "páginas relacionadas con X"; limit=1 for one
   winner, 50 to list pages. Unknown metrics are not zero.
 - page_contains: only if the question specifically restricts matching to URL/title.
 - traffic_quartiles: Q1/Q2/Q3 and the top 25% of ALL observed pages by clicks
@@ -1213,14 +1214,17 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
     pending_family: str | None = None
 
     def record(step: int, tool: str, outcome: str, error: str | None,
-               started: float, result_bytes: int = 0) -> None:
+               started: float, result_bytes: int = 0, *,
+               provider_reason: str | None = None, provider_status: int | None = None) -> None:
         elapsed = round((monotonic() - started) * 1000, 2)
         if engine.telemetry is not None:
             engine.telemetry.emit("agent_step", tool=tool, outcome=outcome, error=error,
                                   elapsed_ms=elapsed, result_bytes=result_bytes)
         trace.append({"ref": f"r{step}", "tool": tool, "agent_id": AGENT_ID.get(),
                       "success": outcome == "success",
-                      "error": error, "elapsed_ms": elapsed})
+                      "error": error, "elapsed_ms": elapsed,
+                      **({"provider_reason": provider_reason} if provider_reason else {}),
+                      **({"provider_status": provider_status} if provider_status else {})})
 
     with ScopedSQL(dataset, request.start, request.end, deadline=deadline) as sql:
         tools = Tools(dataset, request, sql, documents)
@@ -1281,7 +1285,9 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     code = exc.code if exc.code in {"invalid_response", "timeout", "transport",
                         "http_status", "response_limit", "incomplete", "incomplete_or_refused",
                         "refusal_or_format"} else "provider"
-                    record(i, "inference", "error", code, step_started)
+                    record(i, "inference", "error", code, step_started,
+                           provider_reason=exc.reason,
+                           provider_status=exc.status if type(exc.status) is int and 400 <= exc.status <= 599 else None)
                     usage = dict.fromkeys(usage, None)
                     if cloud:
                         cost = None
