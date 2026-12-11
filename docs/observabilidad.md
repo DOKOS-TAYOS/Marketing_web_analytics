@@ -188,3 +188,14 @@ Un cierre distinto de completed indica falta de evidencia, análisis parcial o
 error. Un inicio sin cierre no prueba que una ejecución siga activa.
 No hay nuevas dependencias, migraciones de bases de origen ni envío de logs
 a terceros. No habilites captura de prompts en servidores externos.
+
+## Lectura rápida del diagnóstico
+
+El panel local muestra un resumen antes de las tablas técnicas, con las
+incidencias de la ventana consultada y hasta cinco descripciones de errores
+recientes. El recuento corresponde a eventos, no a consultas únicas ni a
+fallos definitivos (un error puede haber sido recuperado). Si se filtra una
+petición con cierre de agente, también se indica su resultado final. Las
+tablas de recursos, consumo, herramientas y eventos están en un desplegable
+y la exportación JSON conserva los datos originales. Las explicaciones
+del chat utilizan metadatos de ejecución existentes, sin nuevas inferencias.
