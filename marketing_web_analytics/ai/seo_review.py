@@ -80,7 +80,7 @@ _CHECKS = {
 
 
 def _number(value: object) -> bool:
-    return type(value) in {int, float} and math.isfinite(value)
+    return type(value) is int or (type(value) is float and math.isfinite(value))
 
 
 def review_rows(result: dict) -> list[int]:
@@ -94,7 +94,7 @@ def review_rows(result: dict) -> list[int]:
 
 
 def _format(value: int | float, es: bool, *, digits: int = 0) -> str:
-    text = f"{value:,.{digits}f}"
+    text = f"{value:,}" if type(value) is int and digits == 0 else f"{value:,.{digits}f}"
     return text.translate(str.maketrans(",.", ".,")) if es else text
 
 
@@ -105,8 +105,8 @@ def _percentage(value: int | float, es: bool) -> str:
     return _format(rate, es, digits=2) + (" %" if es else "%")
 
 
-def _extreme(result: dict, eligible: list[int], metric: str, *, smallest: bool = False
-             ) -> tuple[list[int], int | float] | None:
+def _extreme(result: dict, eligible: list[int], metric: str, *,
+             smallest: bool = False) -> tuple[list[int], int | float] | None:
     idx = result["columns"].index(metric)
     values = [(i, result["rows"][i - 1][idx]) for i in eligible
               if _number(result["rows"][i - 1][idx])]
