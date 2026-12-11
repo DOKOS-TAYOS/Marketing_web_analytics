@@ -93,14 +93,24 @@ con un catálogo fijo y compacto: totales, rankings de páginas/consultas,
 evolución diaria, métricas por fragmento de consulta, resumen/ranking/vecindario
 del grafo, búsqueda de páginas, rutas y aritmética. No busca herramientas
 externas. Una sola inferencia de hasta 512 tokens elige operación, argumentos
-y presentación en las consultas habituales. Para análisis especializados el
+y presentación en las consultas habituales. La intención page_analysis distingue
+un tema, toda la web, una URL exacta y una coincidencia restringida a URL/título,
+y separa el objetivo (informe, comparación o potencial SEO) de la herramienta.
+Para análisis especializados el
 primer catálogo solo añade tres familias; una segunda inferencia, también
 limitada a 512 tokens, recibe exclusivamente el esquema de la familia elegida.
 No hay descubrimiento recursivo de herramientas.
 Python valida los filtros literales, ejecuta las herramientas autorizadas y
-construye texto, tabla, gráfica o diagrama directamente. Los valores no vuelven
-al modelo en esta vía; se conservan los datos de respaldo y los límites de
-salida. Las preguntas ambiguas, análisis complejos, idiomas no cubiertos y
+construye texto, tabla, gráfica o diagrama directamente. Para informes sencillos
+no devuelve los valores al modelo. Si se pide interpretar, comparar las filas
+obtenidas o recomendar mejoras, el planificador puede solicitar una segunda
+inferencia con un esquema que solo admite texto de interpretación. La aplicación
+adjunta la evidencia verificada sin depender de que el modelo genere referencias.
+La segunda llamada recibe la pregunta, intervalo, operación y resultados acotados,
+no el catálogo de herramientas ni resultados históricos. No se repite
+automáticamente si falla. Si no existen métricas observadas o los resultados
+no caben en el contexto permitido, se omite y se señala el análisis incompleto.
+Se conservan los datos de respaldo y los límites de salida. Las preguntas ambiguas, análisis complejos, idiomas no cubiertos y
 turnos referenciales con historial usan el agente general (la selección inicial, cuando
 se realiza, cuenta dentro de su presupuesto de llamadas). El modelo todavía
 puede interpretar mal una pregunta; comprueba el ámbito y los datos.
@@ -225,8 +235,9 @@ GET /api/v1/sites/{site_id}/metrics directamente.
 El campo opcional `history` admite hasta cuatro objetos `{"question":"…","plan":null}` o un plan completo con el mismo esquema devuelto por la API. Cada objeto admite además `start` y `end` opcionales (ambos o ninguno, ISO YYYY-MM-DD, intervalo ordenado); son metadatos de un turno pasado y nunca cambian el ámbito de la petición actual. Se valida cada pregunta y filtro, se aplica el consentimiento de nube a todo el contexto y no se aceptan resultados anteriores arbitrarios. Los clientes existentes pueden omitirlo.
 
 Para el modo avanzado añade `"advanced":true` y, exclusivamente con consentimiento de transferencia de resultados a OpenAI, `"allow_cloud_results":true`. La respuesta avanzada incluye `blocks` (Markdown, resultados tipados visibles
-`result` y referencias de respaldo `evidence` con los mismos datos verificados), `tools` (traza sin argumentos, con estado, duración, código de error e ID del agente), `agent_id`, `prompt_revision`, `termination` y consumo acumulado; `execution_mode` distingue la vía directa y el agente
-general, e `inference_attempts` cuenta las inferencias (no las herramientas
+`result` y referencias de respaldo `evidence` con los mismos datos verificados), `tools` (traza sin argumentos, con estado, duración, código de error e ID del agente), `agent_id`, `prompt_revision`, `termination` y consumo acumulado; `execution_mode` distingue la vía directa (`direct`), la planificación con
+interpretación (`plan_interpret`) y el agente general (`agent`), e `inference_attempts`
+cuenta los intentos de inferencia (no las herramientas
 deterministas). No contiene un plan básico. Los clientes con un visor anterior pueden ignorar
 los bloques `evidence`; actualiza los recursos del visor de servidor para
 mostrar los datos de respaldo. El visor HTML autónomo no cambia.
@@ -310,5 +321,27 @@ de la última consulta se responden en el navegador usando exclusivamente
 los metadatos de la conversación visible. No envían una petición de chat
 ni se incorporan al contexto analítico. Un fallo sin información suficiente
 se reconoce como tal; no se inventa una causa. Las consultas resueltas
-sin inferencia se identifican en la interfaz. No se añaden llamadas de IA
-ni se modifican los presupuestos.
+sin inferencia se identifican en la interfaz. Estas operaciones no añaden
+llamadas de IA ni modifican los presupuestos.
+
+### Planificación seguida de interpretación local
+
+Por ejemplo, «Compara las tres páginas de un tema con más clics y explica
+cuál tiene mayor potencial SEO» se expresa como una intención de páginas
+temáticas, una métrica, un límite y un objetivo de interpretación. El
+compilador selecciona topic_pages. Una protección conservadora para una
+cohorte explícita corrige filtros exactos incompatibles y el límite
+indicado, sin otra inferencia de planificación. Las preguntas con varias
+cohortes, periodos u operaciones independientes no están cubiertas por
+esa protección; el agente general sigue disponible.
+
+La vía local directa reconocida conserva cero llamadas, los informes
+habituales una y las consultas de interpretación admitidas dos. Las dos
+llamadas consumen el mismo presupuesto de respuesta y plazo que el agente
+general; no aumentan el límite máximo configurado ni cambian de proveedor.
+Los presets especializados y el agente cloud mantienen su comportamiento.
+Las recomendaciones SEO son interpretaciones condicionadas por las
+métricas observadas, no estimaciones de tráfico futuro ni causas comprobadas.
+El código verifica la evidencia, no la veracidad de cada frase del modelo.
+La calidad del razonamiento y la latencia requieren validación con el GGUF
+real; los casos sintéticos verifican ejecución, evidencia y número de llamadas.
