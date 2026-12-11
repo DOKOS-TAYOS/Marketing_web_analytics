@@ -62,3 +62,20 @@ class DocumentStore:
         return [{"url": url, "fetched_at": fetched, "content_hash": digest,
                  "truncated": bool(truncated), "extractor": extractor, "excerpt": excerpt}
                 for url, fetched, digest, truncated, extractor, excerpt in rows]
+
+    def matching_urls(self, site_id: str, crawl_id: str, term: str) -> set[str]:
+        """Return URL evidence only, from the current snapshot; never expose text."""
+        if (not isinstance(term, str) or not 1 <= len(term.strip()) <= 200
+                or len(term) > 200 or any(ord(char) < 32 for char in term)):
+            raise ValueError("Invalid content search")
+        with closing(self._connect()) as db:
+            deadline = monotonic() + 10
+            db.set_progress_handler(lambda: int(monotonic() >= deadline), 10_000)
+            rows = db.execute(
+                "SELECT url FROM document WHERE site_id=? AND crawl_id=? "
+                "AND instr(lower(text),lower(?))>0 LIMIT ?",
+                (site_id, crawl_id, term.strip(), MAX_DOCUMENTS + 1),
+            ).fetchall()
+        if len(rows) > MAX_DOCUMENTS:
+            raise ValueError("Document evidence exceeds store limit")
+        return {url for (url,) in rows}
