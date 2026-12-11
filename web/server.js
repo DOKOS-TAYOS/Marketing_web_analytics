@@ -372,7 +372,7 @@ chatAdapter={
   try{
    const result=await serverJSON("/api/v1/chat",{method:"POST",headers:{"Content-Type":"application/json","X-MWA-Request":"chat",...progress?.headers},body:JSON.stringify(body)});
    if(epoch===chatEpoch)serverChatTransportFailure=null;
-   const stamped={...result,_chat_dates:period,_context_start:independent};
+   const stamped={...result,_chat_dates:period,_context_start:independent||result.context_independent===true};
    stamped._context_usable=serverChatUsable(stamped);
    return stamped;
   }catch(error){
