@@ -1,6 +1,19 @@
 /* Server-only chat identity, period selection and bounded browser persistence.
  * Shared offline viewer and its generated artifact remain unchanged.
  */
+// The chat HTML is also embedded in the portable viewer. Install the
+// server-only controls here to leave the shared template and build unchanged.
+const contextControls=text("div",null,"chat-context-controls");
+const contextLabel=text("label",null,"chat-checkbox");
+contextLabel.title="No enviar preguntas anteriores al modelo en la siguiente consulta";
+const independentInput=document.createElement("input");
+independentInput.type="checkbox";independentInput.id="chat-independent";
+contextLabel.append(independentInput,document.createTextNode(" Consulta independiente"));
+const contextStatus=text("span",null,"muted");
+contextStatus.id="chat-context-status";contextStatus.setAttribute("role","status");
+contextControls.append(contextLabel,contextStatus);
+$("chat-message").before(contextControls);
+
 const SERVER_CHAT_TAG="server-chat-v2";
 let serverChatSiteKey=null,serverChatSlot=1;
 function serverChatKeyParts(key){
