@@ -172,11 +172,12 @@ def _matches(identifier: str, result: dict) -> bool:
                    and t["rows"] == [["https://example.com/guide", 12, 100]]
                    for t in tables)
     if identifier == "topic_interpretation":
-        return (result.get("execution_mode") == "plan_interpret"
+        return (result.get("termination") == "completed"
+                and result.get("execution_mode") == "plan_interpret"
                 and result.get("inference_attempts") == 2
                 and any(b["type"] == "markdown" and b["content"].strip()
                         for b in result["blocks"])
-                and any(t.get("topic_pages", "").casefold() == "example"
+                and any(t.get("review_row_numbers") is True and t.get("topic_pages", "").casefold() == "example"
                         and [row[:3] for row in t["rows"]] == [
                             ["https://example.com/guide", 12, 100],
                             ["https://example.com/products", 2, 200],
@@ -187,7 +188,8 @@ def _matches(identifier: str, result: dict) -> bool:
                 and result.get("execution_mode") == "plan_interpret"
                 and result.get("context_independent") is True
                 and result.get("inference_attempts") == 2
-                and any("topic_pages" not in t and [row[:3] for row in t["rows"]] == [
+                and any(t.get("review_row_numbers") is True and "topic_pages" not in t
+                        and [row[:3] for row in t["rows"]] == [
                     ["https://example.com/products", 2, 200],
                     ["https://example.com/guide", 12, 100],
                     ["https://example.com/not-in-graph", 1, 10]] for t in tables))
