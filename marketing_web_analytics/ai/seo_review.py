@@ -35,6 +35,7 @@ REVIEW_INSTRUCTIONS = """Return only the JSON object matching the schema.
 The user requests SEO analysis or improvement recommendations for these pages.
 Choose a priority_row and one to five useful checks on distinct returned rows.
 Use 1-based row numbers from review_rows only; include priority_row in actions.
+When asked about all pages, normally choose one check per eligible row, up to five.
 Consider impressions, CTR percentage and average position together. High
 impressions may make a page worth investigating, but CTR alone cannot establish
 a cause. A lower position number is better; averages do not identify a SERP page.
@@ -131,7 +132,8 @@ def render_review(review: PageReview, result: dict, *, spanish: bool) -> str:
             or review.priority_row not in ids or any(i not in eligible for i in ids)):
         raise ValueError("Invalid SEO review references")
     es = spanish
-    lines = ["**Observaciones verificadas**" if es else "**Verified observations**"]
+    lines = ["**Observaciones verificadas** (entre las filas con impresiones observadas)" if es else
+             "**Verified observations** (among rows with observed impressions)"]
     for metric, label in (
         ("impressions", "Mayor número de impresiones" if es else "Most impressions"),
         ("ctr", "Mayor CTR observado" if es else "Highest observed CTR"),
