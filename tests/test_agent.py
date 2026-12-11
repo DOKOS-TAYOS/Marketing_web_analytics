@@ -235,6 +235,7 @@ class AgentTests(unittest.TestCase):
                          question="Cual es la página del GMAO más visitada?")
         self.assertEqual(result["termination"], "completed")
         self.assertEqual(result["inference_attempts"], 0)
+        self.assertTrue(result["context_independent"])
         self.assertFalse(captured)
         self.assertEqual(result["tools"][0]["tool"], "topic_pages")
         value = result["blocks"][1]["value"]
