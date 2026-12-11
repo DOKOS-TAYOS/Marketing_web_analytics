@@ -16,6 +16,8 @@ chatResultTable=function(value){
   if(value.columns[i]==="position")return v.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2});
   return v;
  }):row);
+ if(value.review_row_numbers===true)return sharedChatResultTable({...value,
+  columns:["Fila",...columns],rows:rows.map((row,i)=>Array.isArray(row)?[i+1,...row]:row)});
  return sharedChatResultTable({...value,columns,rows});
 };
 const sharedChatRichBlocks=chatRichBlocks;
