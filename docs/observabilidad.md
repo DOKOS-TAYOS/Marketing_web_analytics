@@ -123,6 +123,18 @@ Contrasta el gasto con la factura y los controles del proveedor.
 
 ## Diagnosticar incidencias
 
+El panel completo y sus exportaciones son solo del operador local. El
+gateway Sites deniega status, diagnostics, diagnostics/events y ai/usage;
+la interfaz remota conserva únicamente los detalles de la propia operación.
+El chat distingue presupuesto de inferencia ocupada, timeout del proveedor
+de timeout del túnel y, cuando se conoce, el estado HTTP del proveedor.
+Los subtipos cerrados de salida inválida son token_limit, empty_content,
+reasoning_only, invalid_json, schema_mismatch y unexpected_envelope.
+No se incluyen mensajes, cuerpos, pensamientos ni argumentos originales.
+Un análisis incompleto muestra el motivo, último fallo y su ID de petición
+(si el transporte lo entregó); desde el visor local puede abrirse su traza
+filtrada. Un fallo de transporte no implica que la operación se cancelara.
+
 1. Anota el ID de petición visible en el error y abre Diagnóstico.
 2. Pega el ID en el filtro de trazabilidad, actualiza y exporta el JSON
    si necesitas conservar la evidencia. La búsqueda recorre toda la
