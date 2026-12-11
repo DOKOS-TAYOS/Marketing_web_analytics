@@ -71,6 +71,21 @@ class SitesGatewayTests(unittest.TestCase):
                              ("GET", "/openapi.json"), ("PUT", "/api/v1/jobs")):
             self.assertIsNone(route_operation(method, path))
 
+    def test_operator_diagnostics_never_forwarded_to_sites(self) -> None:
+        from fastapi.testclient import TestClient
+        from marketing_web_analytics.server.sites_gateway import Gateway, create_gateway, route_operation
+
+        private_paths = ("/api/v1/status", "/api/v1/diagnostics",
+                         "/api/v1/diagnostics/events", "/api/v1/ai/usage")
+        for actions in (False, True):
+            with TestClient(create_gateway(self.config(actions=actions))) as client, patch.object(Gateway, "forward") as forward:
+                for path in private_paths:
+                    self.assertIsNone(route_operation("GET", path))
+                    self.assertEqual(client.get(path, headers=AUTH).status_code, 404)
+                    self.assertEqual(client.get(path + "?identifier=" + ACTOR,
+                                                headers=CHAT).status_code, 404)
+                forward.assert_not_called()
+
     def test_exact_local_frontend_and_read_api(self) -> None:
         import httpx
         from fastapi.testclient import TestClient
@@ -94,6 +109,10 @@ class SitesGatewayTests(unittest.TestCase):
                              "/api/v1/sites/demo/reconciliation",
                              "/api/v1/sites/demo/viewer-records?start=2026-11-01&end=2026-11-02",
                              "/api/v1/ai/providers", "/api/v1/analysis/config")
+                    for path in ("/api/v1/status", "/api/v1/diagnostics",
+                                 "/api/v1/diagnostics/events", "/api/v1/ai/usage"):
+                        self.assertEqual(local.get(path).status_code, 200)
+                        self.assertEqual(remote.get(path, headers=AUTH).status_code, 404)
                     for path in paths:
                         with self.subTest(path=path):
                             original = local.get(path)
@@ -150,7 +169,7 @@ class SitesGatewayTests(unittest.TestCase):
                 "Retry-After": "3", "X-MWA-Request-ID": "b" * 32,
                 "Set-Cookie": "synthetic=private"})
 
-        @stub.get("/api/v1/status")
+        @stub.get("/ready")
         def status() -> RedirectResponse:
             return RedirectResponse("http://127.0.0.1:1/should-not-be-requested")
 
@@ -175,7 +194,7 @@ class SitesGatewayTests(unittest.TestCase):
             self.assertIn(ACTOR, logs.output[0])
             self.assertNotIn(PASSWORD, logs.output[0])
             self.assertNotIn(TOKEN, logs.output[0])
-            self.assertEqual(client.get("/api/v1/status", headers=AUTH).status_code, 502)
+            self.assertEqual(client.get("/ready", headers=AUTH).status_code, 502)
 
     def test_chat_progress_real_backend_and_gateway(self) -> None:
         """Poll live metadata through both transports without changing inference."""
@@ -353,18 +372,18 @@ class SitesGatewayTests(unittest.TestCase):
 
         stub = FastAPI()
 
-        @stub.get("/api/v1/status")
+        @stub.get("/ready")
         def status() -> dict:
             return {"synthetic": "x" * 64}
 
         with running_server(stub) as port, TestClient(create_gateway(self.config(port))) as client:
             with patch("marketing_web_analytics.server.sites_gateway.MAX_RESPONSE", 32):
-                self.assertEqual(client.get("/api/v1/status", headers=AUTH).status_code, 502)
+                self.assertEqual(client.get("/ready", headers=AUTH).status_code, 502)
         with patch("marketing_web_analytics.server.sites_gateway.http.client.HTTPConnection") as factory:
             connection = factory.return_value
             connection.request.side_effect = TimeoutError
             result = Gateway(self.config()).forward("POST", "/api/v1/chat", "", b"{}", "chat", ACTOR)
-            self.assertEqual(result.status_code, 502)
+            self.assertEqual(result.status_code, 504)
             connection.request.assert_called_once()
             connection.close.assert_called_once()
 
