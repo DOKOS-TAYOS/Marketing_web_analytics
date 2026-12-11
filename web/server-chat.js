@@ -68,7 +68,7 @@ function serverChatFailureReply(question,period){
  }else if(!previous){
   message="No hay una consulta anterior en esta conversación cuyo fallo pueda explicar.";
  }else if(serverChatUsable(previous)){
-  message="La consulta anterior devolvió resultados. No hay un fallo registrado en ese turno; eso no garantiza que el resultado responda a toda la intención de tu pregunta. Indica qué parte no coincide con lo que esperabas.";
+  message="La consulta anterior devolvió resultados. "+(previous.tools?.some(t=>t.error)?"Se registraron incidencias durante el análisis, pero no un fallo final.":"No hay un fallo registrado en ese turno.")+" Eso no garantiza que el resultado responda a toda la intención de tu pregunta. Indica qué parte no coincide con lo que esperabas.";
  }else{
   const values=Array.isArray(previous.blocks)?previous.blocks.filter(b=>b?.type==="evidence"||b?.type==="result").map(b=>b.value).filter(Boolean):[];
   const empty=values.find(v=>Array.isArray(v.rows)&&v.rows.length===0)||
