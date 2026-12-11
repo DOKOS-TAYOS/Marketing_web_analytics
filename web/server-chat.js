@@ -67,6 +67,8 @@ function serverChatFailureReply(question,period){
   message="La última petición no se completó correctamente a través del servidor. No puedo confirmar si llegó a terminar; comprueba el proveedor o el diagnóstico antes de repetirla.";
  }else if(!previous){
   message="No hay una consulta anterior en esta conversación cuyo fallo pueda explicar.";
+ }else if(previous.decline_reason==="personal_age"){
+  message="No fue un error de ejecución: la pregunta sobre tu edad queda fuera de la analítica web. No se consultaron datos ni se llamó al modelo.";
  }else if(serverChatUsable(previous)){
   message="La consulta anterior devolvió resultados. "+(previous.tools?.some(t=>t.error)?"Se registraron incidencias durante el análisis, pero no un fallo final.":"No hay un fallo registrado en ese turno.")+" Eso no garantiza que el resultado responda a toda la intención de tu pregunta. Indica qué parte no coincide con lo que esperabas.";
  }else{
@@ -115,6 +117,7 @@ function serverChatSummary(result){
   model:String(result.model||"").slice(0,100),_chat_dates:serverChatStamp(result),
   termination:result.termination,_context_usable:serverChatUsable(result),_diagnostic_reply:result._diagnostic_reply===true,
   inference_attempts:result.inference_attempts,execution_mode:result.execution_mode,
+  decline_reason:result.decline_reason==="personal_age"?"personal_age":undefined,
   _context_start:result._context_start===true,_context_end:result._context_end===true,
   warnings:["Resultado extenso: se conserva el resumen, no los datos de respaldo."]};
 }
