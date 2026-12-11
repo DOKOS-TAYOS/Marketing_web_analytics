@@ -158,6 +158,16 @@ Collect remoto requiere una cuenta de servicio de Google configurada en el host;
 
 ## Contrato de rutas
 
+El diagnóstico completo es **solo para el operador local**. El gateway
+rechaza con 404 GET /api/v1/status, /api/v1/diagnostics,
+/api/v1/diagnostics/events y /api/v1/ai/usage, incluso con acciones
+habilitadas y actor autenticado. No debe existir un acceso remoto alternativo
+a estas rutas. El visor oculta Diagnóstico y el presupuesto global en Sites.
+Cada visitante puede ver los códigos sanitizados, motivo de cierre y el
+ID de su propia petición de chat; no puede consultar eventos de otros
+usuarios, recursos del host ni el ledger. Un 504 del gateway indica plazo
+de espera de transporte, no cancelación garantizada de la acción original.
+
 Requieren token **todas** las rutas, incluida /health. La API y sus
 parámetros son los de [api-servidor.md](api-servidor.md), con esta lista
 explícita de acceso remoto:
@@ -166,10 +176,9 @@ explícita de acceso remoto:
 | --- | --- |
 | GET | /, /assets/portable.css, /assets/server.css, /assets/viewer.js |
 | GET | /health, /ready |
-| GET | /api/v1/status, /api/v1/diagnostics, /api/v1/diagnostics/events |
 | GET | /api/v1/sites |
 | GET | /api/v1/sites/{site_id}/{graph,reconciliation,dates,viewer-data,viewer-records,metrics} |
-| GET | /api/v1/ai/providers, /api/v1/ai/usage, /api/v1/analysis/config |
+| GET | /api/v1/ai/providers, /api/v1/analysis/config |
 | GET | /api/v1/jobs, /api/v1/jobs/{id} |
 | GET | /api/v1/acquisition |
 | POST | /api/v1/acquisition (X-MWA-Request: acquisition; requires --allow-acquisition) |
