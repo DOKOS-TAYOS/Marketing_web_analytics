@@ -859,13 +859,22 @@ class Tools:
         raise ValueError("Unsupported tool")
 
 
-def _literal_topic_rank(dataset: Dataset, request: ChatRequest) -> LocalPlanStep | None:
+def _literal_topic_rank(dataset: Dataset, request: ChatRequest,
+                        term_hint: str | None = None) -> LocalPlanStep | None:
     """Recognize only explicit, self-contained Spanish topic rankings."""
     if request.provider != "llama_cpp":
         return None
+    subject = r'[^\W_][\w-]{1,79}|«[^\n\r«»"]{2,120}»|"[^\n\r«»"]{2,120}"'
+    # A model-proposed multiword filter is only a hint: the whole request
+    # must still match the topic grammar, with no compound/filter clauses.
+    if (term_hint and len(term_hint) <= 120
+            and re.fullmatch(r"[^\W_][\w-]*(?: [^\W_][\w-]*){1,3}", term_hint)
+            and not re.search(r"\b(?:y|o|sin|con|excepto|entre|solo|s[oó]lo|que|estas|esas)\b",
+                              term_hint, re.I)):
+        subject += "|" + re.escape(term_hint)
     match = re.fullmatch(
         r"\s*¿?\s*(cu[aá]l\s+es\s+la\s+p[aá]gina|cu[aá]les\s+son\s+las\s+p[aá]ginas)"
-        r"\s+(?:del?|sobre)\s+([^\W_][\w-]{1,79}|[«\"][^\n\r«»\"]{2,120}[»\"])"
+        r"\s+(?:del?|sobre)\s+(" + subject + r")"
         r"\s+(m[aá]s\s+visitad[as]+|con\s+m[aá]s\s+(?:clics?|clicks?|impresiones))\s*\??\s*",
         request.question, re.IGNORECASE,
     )
@@ -873,7 +882,7 @@ def _literal_topic_rank(dataset: Dataset, request: ChatRequest) -> LocalPlanStep
     if related:
         match = re.fullmatch(
             r"\s*¿?\s*(qu[eé]\s+p[aá]ginas(?:\s+est[aá]n)?\s+relacionadas)"
-            r"\s+con\s+([^\W_][\w-]{1,79}|[«\"][^\n\r«»\"]{2,120}[»\"])\s*\??\s*",
+            r"\s+con\s+(?:el tema\s+)?(" + subject + r")\s*\??\s*",
             request.question, re.IGNORECASE,
         )
     if match is None:
@@ -882,7 +891,9 @@ def _literal_topic_rank(dataset: Dataset, request: ChatRequest) -> LocalPlanStep
     if (not term or term.casefold() in {
             dataset.id.casefold(), dataset.label.casefold(), "sitio", "web", "periodo",
             "período", "total", "todas", "todas las páginas", "anterior", "actual",
-            "grupo", "ranking", "resto", "resultado", "listado"}
+            "grupo", "ranking", "resto", "resultado", "listado", "portal", "dominio",
+            "empresa", "conjunto", "histórico", "selección", "esta", "esa", "misma",
+            "las anteriores", "las anteriores páginas", "este periodo", "la web", "el sitio"}
             or any(ord(char) < 32 for char in term)
             or re.search(r"https?://|[/=?#]", term, re.I)):
         return None
@@ -1022,6 +1033,17 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
             else:
                 message += (" Selecciona un intervalo con páginas observadas." if es else
                             " Select a period with observed pages.")
+        elif isinstance(step, TopicPages) and step.limit == 1 and step.sort in {"clicks", "impressions"}:
+            value = rows[0][1 if step.sort == "clicks" else 2]
+            if value is not None:
+                label = ("clics de búsqueda" if step.sort == "clicks" else "impresiones") if es else (
+                    "search clicks" if step.sort == "clicks" else "impressions")
+                headline = (f"La primera página de la tabla tiene el máximo observado: **{_number_text(value, es)} {label}**."
+                            if es else f"The first page in the table has the observed maximum: **{_number_text(value, es)} {label}**.")
+                message = headline + "\n\n" + message
+            else:
+                message += (" No hay métricas observadas para identificar un máximo." if es else
+                            " No observed metrics are available to identify a maximum.")
         elif result.get("has_next"):
             message += (" Se muestra un listado limitado." if es else " The displayed list is limited.")
         return [{"type": "markdown", "content": message}, visible if rows else evidence]
@@ -1376,6 +1398,15 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     record(i, step.tool, "error", "deadline", step_started)
                     termination = "deadline"
                     break
+                if i == 1 and not cloud and isinstance(step, (SiteTotals, MetricSeries, Metrics)):
+                    filters = [value for value in (step.page, step.query) if value is not None]
+                    if len(filters) == 1:
+                        recovered = _literal_topic_rank(dataset, request, filters[0])
+                        if recovered is not None:
+                            # Compile the explicit topic intent instead of the
+                            # incompatible exact filter; no inference retry.
+                            local_plan = literal_plan = recovered
+                            step = recovered.step
                 if local_plan is not None:
                     if isinstance(step, Family):
                         # One specialization call only, and reserve enough
