@@ -100,9 +100,10 @@ function providerReasonLabel(code){return typeof code==="string"&&Object.hasOwn(
 const previousServerRenderChatTurn=renderChatTurn;
 renderChatTurn=function(question,result){
  previousServerRenderChatTurn(question,result);
- if(result._diagnostic_reply===true||serverChatUsable(result))return;
  const root=$("chat-results").lastElementChild?.querySelector(".chat-assistant");
  if(!root)return;
+ if(result.inference_attempts===0)root.append(text("small","Resuelto sin llamadas al modelo de IA.","muted"));
+ if(result._diagnostic_reply===true||serverChatUsable(result))return;
  if(!result.termination||result.termination==="completed"){
   root.append(text("p","Esta consulta no aportó datos reutilizables; no condicionará las siguientes preguntas.","muted"));
   return;
@@ -377,7 +378,7 @@ chatAdapter={
   }catch(error){
    // A transport/HTTP failure has no saved assistant turn. Mark the previous
    // turn as the end of its context, without deleting its visible answer.
-   if(epoch===chatEpoch)serverChatTransportFailure={scope:chatScopeKey};
+   if(epoch===chatEpoch)serverChatTransportFailure={scope:chatScopeKey,epoch:chatEpoch};
    if(epoch===chatEpoch&&chatTurns.length){
     const previous=chatTurns.at(-1);
     previous.result={...previous.result,_context_end:true};
