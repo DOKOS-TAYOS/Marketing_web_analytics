@@ -44,22 +44,25 @@ def chat_router(engines: dict[str, InferenceEngine], authenticate: Callable,
     def execute(chat: ChatRequest, key: ProgressKey | None = None) -> dict:
         engine = engines.get(chat.provider)
         if engine is None:
-            raise HTTPException(400, "Selected provider is not configured")
+            raise HTTPException(400, {"message": "Selected provider is not configured", "code": "provider_not_configured"})
         selected = dataset(chat.site_id)
         if not gate.acquire(blocking=False):
-            raise HTTPException(429, "Another inference is in progress")
+            raise HTTPException(429, {"message": "Another inference is in progress", "code": "inference_busy"})
         try:
             with progress.track(key):
                 if chat.advanced:
-                    return answer_agent(selected, chat, engine)
+                    return answer_agent(selected, chat, engine, documents)
                 return answer(selected, chat, engine, documents)
         except BudgetExceeded:
-            raise HTTPException(429, "AI budget exhausted") from None
+            raise HTTPException(429, {"message": "AI budget exhausted", "code": "budget_denied"}) from None
         except ProviderError as exc:
             code = exc.code if exc.code in {"timeout", "transport", "http_status",
                 "invalid_response", "incomplete", "response_limit", "incomplete_or_refused",
                 "refusal_or_format"} else "provider"
-            raise HTTPException(502, {"message": "Provider failed", "code": code}) from None
+            detail = {"message": "Provider failed", "code": code}
+            if code == "http_status" and type(exc.status) is int and 400 <= exc.status <= 599:
+                detail["provider_status"] = exc.status
+            raise HTTPException(502, detail) from None
         finally:
             gate.release()
 
