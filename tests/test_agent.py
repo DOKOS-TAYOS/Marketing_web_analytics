@@ -444,6 +444,7 @@ class AgentTests(unittest.TestCase):
                 self.assertEqual(result["inference_attempts"], 0)
                 self.assertEqual(result["termination"], "no_evidence")
                 self.assertTrue(result["context_independent"])
+                self.assertEqual(result["decline_reason"], "personal_age")
                 self.assertIn("analítica web", result["blocks"][0]["content"])
                 self.assertFalse(any("value" in block for block in result["blocks"]))
 
