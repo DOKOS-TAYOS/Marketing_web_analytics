@@ -219,6 +219,77 @@ class AgentTests(unittest.TestCase):
             result = answer_agent(self.dataset, request, engine)
         return result, telemetry, captured
 
+    def test_explicit_topic_rank_never_needs_model_or_stale_history(self) -> None:
+        from marketing_web_analytics.server.data import aggregate
+        root = "https://example.com/"
+        store_day(self.dataset.database, SearchDay(self.dataset.property, self.start, (
+            SearchRow(root + "guide", "gmao maintenance", 3, 10, 2.0),
+            SearchRow(root + "guide", "other term", 9, 20, 2.0),
+            SearchRow(root + "products", "gmao products", 5, 40, 3.0),
+        ), 1, "visible_exhausted"))
+        self.assertEqual(aggregate(self.dataset, self.start, self.end, "page",
+                                   page="GMAO")["items"], [])
+        self.assertEqual(aggregate(self.dataset, self.start, self.end, "page",
+                                   query="GMAO")["items"], [])
+        result, _, captured = self._run_steps([], local_plan=True, history=True,
+                         question="Cual es la página del GMAO más visitada?")
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(result["inference_attempts"], 0)
+        self.assertFalse(captured)
+        self.assertEqual(result["tools"][0]["tool"], "topic_pages")
+        value = result["blocks"][1]["value"]
+        self.assertEqual(value["rows"][0][:3], [root + "guide", 12, 30])
+        self.assertTrue(value["has_next"])
+        self.assertIn("máximo observado", result["blocks"][0]["content"])
+        self.assertIn("12 clics", result["blocks"][0]["content"])
+        result, _, captured = self._run_steps([], local_plan=True,
+                         question="¿Qué páginas están relacionadas con el tema GMAO?")
+        self.assertFalse(captured)
+        self.assertEqual([row[0] for row in result["blocks"][1]["value"]["rows"]],
+                         [root + "guide", root + "products"])
+
+    def test_topic_filter_recovery_uses_existing_inference_only(self) -> None:
+        root = "https://example.com/"
+        store_day(self.dataset.database, SearchDay(self.dataset.property, self.start, (
+            SearchRow(root + "guide", "mantenimiento industrial avanzado", 6, 10, 2.0),
+            SearchRow(root + "products", "mantenimiento industrial software", 2, 20, 3.0),
+        ), 1, "visible_exhausted"))
+        bad_plan = {"step": {"tool": "top_pages", "sort": "clicks",
+                             "page": "mantenimiento industrial", "query": None, "limit": 1},
+                    "presentation": "auto", "language": "es"}
+        result, _, captured = self._run_steps([bad_plan], local_plan=True,
+                         question="¿Cuál es la página de mantenimiento industrial más visitada?")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["inference_attempts"], 1)
+        self.assertEqual(result["tools"][0]["tool"], "topic_pages")
+        self.assertEqual(result["blocks"][1]["value"]["rows"][0][:2], [root + "guide", 6])
+        # Exact-filter questions are not silently expanded.
+        result, _, captured = self._run_steps([bad_plan], local_plan=True,
+                         question="Métricas de URL exacta mantenimiento industrial")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["tools"][0]["tool"], "metrics")
+        self.assertEqual(result["blocks"][1]["value"]["rows"], [])
+        self.assertEqual(result["blocks"][1]["value"]["match_mode"], "exact_page")
+        self.assertIn("filtro exacto", result["blocks"][0]["content"])
+
+    def test_topic_recognizer_does_not_override_other_analytical_intents(self) -> None:
+        from marketing_web_analytics.ai.agent import _literal_topic_rank
+        from marketing_web_analytics.ai.chat import ChatRequest
+        for question in (
+            "¿Cuál es la página de Demo más visitada?",
+            "¿Cuál es la página del sitio más visitada?",
+            "¿Cuál es la página de GMAO más visitada y compara periodos?",
+            "¿Cuál es la página de GMAO más visitada en noviembre?",
+            "¿Cuál es la página de https://example.com/guide más visitada?",
+            "¿Cuál es la página de las anteriores más visitada?",
+            "¿Cuál es la página de GMAO con menos clics?",
+            "¿Cuál es la página de GMAO más visitada o la de ERP?",
+        ):
+            with self.subTest(question=question):
+                request = ChatRequest(provider="llama_cpp", site_id="demo", start=self.start,
+                                      end=self.end, question=question, advanced=True)
+                self.assertIsNone(_literal_topic_rank(self.dataset, request))
+
     def test_specialist_only_loads_selected_family_and_uses_two_inferences(self) -> None:
         result, _, captured = self._run_steps([
             {"step":{"tool":"specialized","family":"seo"},"presentation":"table","language":"es"},
