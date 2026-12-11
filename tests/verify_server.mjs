@@ -277,6 +277,16 @@ try{
    !root.querySelector(".chat-markdown").textContent.includes(summary)&&root.querySelector(".chat-markdown").textContent.includes("No more matches.")&&
    !!root.querySelector("table");
  })()`,"collapse only deterministic topic methodology, retain answer and evidence");
+ await check(`(()=>{
+  const saved=chatTurns,transport=serverChatTransportFailure;
+  try{
+   serverChatTransportFailure=null;
+   const result={termination:"no_evidence",decline_reason:"personal_age",inference_attempts:0};
+   chatTurns=[{question:"Cuántos años tengo?",result:serverChatSummary(result)}];
+   const reply=serverChatFailureReply("¿Por qué has fallado?",serverChatPeriod());
+   return reply.inference_attempts===0&&reply.answer.includes("fuera de la analítica web");
+  }finally{chatTurns=saved;serverChatTransportFailure=transport;}
+ })()`,"scope decline diagnosis survives compact history without inference");
  await check("chatMarkdown('[Link](https://example.com/)').querySelector('a').href==='https://example.com/'&&!chatMarkdown('[bad](javascript:alert(1))').querySelector('a')","safe Markdown links");
   await check("(()=>{const root=chatRichBlocks([{type:'markdown',content:'12 clicks'},{type:'evidence',ref:'r1',value:{kind:'table',columns:['key','clicks'],rows:[['example',12]]}}]);const details=root.querySelector('details');return root.querySelector('.chat-markdown').textContent==='12 clicks'&&details&&!details.open&&!!details.querySelector('table')&&!root.querySelector(':scope > table');})()","text-only answer retains collapsed evidence");
  await evaluate("globalThis.secondConversationKey=chatScopeKey;$('chat-clear').click();$('chat-advanced').click();$('start').value='2026-11-01';$('end').value='2026-11-01';$('end').dispatchEvent(new Event('input'));$('chat-question').value='Third conversation';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
