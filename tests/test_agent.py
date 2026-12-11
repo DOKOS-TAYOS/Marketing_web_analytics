@@ -311,12 +311,13 @@ class AgentTests(unittest.TestCase):
             {"step": {"tool": "page_analysis", "subject": "topic", "term": "GMAO",
                       "metric": "clicks", "limit": 3, "goal": "seo"},
              "presentation": "auto", "language": "es", "interpret": True},
-            {"content": "Products tiene muchas impresiones y CTR bajo; revisaría su snippet."}],
+            {"priority_row": 2, "actions": [{"row": 2, "check": "snippet"}, {"row": 1, "check": "content"}]}],
             local_plan=True, history=True,
             question="Compara las tres páginas de GMAO con más clics y explica cuál tiene mayor potencial SEO.")
-        self.assertEqual([p["_schema"] for p in captured], ["LocalPlanStep", "InterpretationStep"])
+        self.assertEqual([p["_schema"] for p in captured], ["LocalPlanStep", "PageReviewStep"])
         self.assertNotIn("SQL", captured[0]["_definitions"])
-        self.assertEqual(captured[1]["_definitions"], ["Interpretation"])
+        self.assertEqual(set(captured[1]["_definitions"]), {"PageReview", "ReviewAction"})
+        self.assertEqual(captured[1]["review_rows"], [1, 2, 3])
         self.assertNotIn("history", captured[1])
         self.assertNotIn("Previous question", str(captured[1]))
         self.assertNotIn("SECRET OTHER PROPERTY", str(captured[1]))
@@ -329,7 +330,10 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["usage"]["output_tokens"], 10)
         self.assertEqual(result["termination"], "completed")
         self.assertEqual([t["tool"] for t in result["tools"]], ["topic_pages", "interpretation"])
-        self.assertIn("snippet", result["blocks"][0]["content"])
+        self.assertIn("Prioridad sugerida para revisar:** fila 2", result["blocks"][0]["content"])
+        self.assertIn("500 impresiones", result["blocks"][0]["content"])
+        self.assertIn("fragmento mostrado", result["blocks"][0]["content"])
+        self.assertTrue(result["blocks"][1]["value"]["review_row_numbers"])
         self.assertEqual([row[:3] for row in result["blocks"][1]["value"]["rows"]], expected)
         self.assertEqual(hashlib.sha256(self.dataset.database.read_bytes()).digest(), before)
 
@@ -342,7 +346,7 @@ class AgentTests(unittest.TestCase):
                 result, _, captured = self._run_steps([
                     {"step": {"tool": "top_pages", "sort": "clicks", **filters, "limit": 1},
                      "presentation": "auto", "language": "es"},
-                    {"content": "Comparación de las tres páginas observadas."}],
+                    {"priority_row": 2, "actions": [{"row": 2, "check": "query_intent"}]}],
                     local_plan=True, history=True,
                     question="Compara las tres páginas de GMAO con más clics y explica cuál tiene mayor potencial de mejora SEO.")
                 self.assertEqual(len(captured), 2)
@@ -387,7 +391,7 @@ class AgentTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 result, _, captured = self._run_steps([
                     {"step": bad, "presentation": "auto", "language": "es"},
-                    {"content": "Revisaría la visibilidad y el CTR de las páginas."}],
+                    {"priority_row": 1, "actions": [{"row": 1, "check": "snippet"}]}],
                     local_plan=True, history=True,
                     question="Muestra las cinco páginas con más impresiones y recomienda mejoras.")
                 self.assertEqual(len(captured), 2)
@@ -403,6 +407,7 @@ class AgentTests(unittest.TestCase):
                 self.assertIsNone(operation["query"])
                 value = result["blocks"][1]["value"]
                 self.assertNotIn("topic_pages", value)
+                self.assertTrue(value["review_row_numbers"])
                 self.assertEqual(len(value["rows"]), 4)
                 self.assertEqual(value["rows"][0][:3], ["https://example.com/products", 5, 500])
                 self.assertEqual(result["inference_attempts"], 2)
@@ -448,6 +453,55 @@ class AgentTests(unittest.TestCase):
                 self.assertIn("analítica web", result["blocks"][0]["content"])
                 self.assertFalse(any("value" in block for block in result["blocks"]))
 
+    def test_invalid_seo_review_reference_keeps_verified_data_without_retry(self) -> None:
+        expected = self._topic_comparison_data()
+        for bad in (
+            {"priority_row": 99, "actions": [{"row": 99, "check": "snippet"}]},
+            {"priority_row": 2, "actions": [{"row": 1, "check": "content"}]},
+            {"priority_row": 1, "actions": [{"row": 1, "check": "snippet"},
+                                             {"row": 1, "check": "content"}]},
+        ):
+            with self.subTest(bad=bad):
+                result, _, captured = self._run_steps([
+                    {"step": {"tool": "page_analysis", "subject": "topic", "term": "GMAO",
+                              "metric": "clicks", "limit": 3, "goal": "seo"},
+                     "presentation": "auto", "language": "es"}, bad],
+                    local_plan=True, question="Evalúa el potencial SEO de las páginas sobre GMAO")
+                self.assertEqual(len(captured), 2)
+                self.assertEqual(result["inference_attempts"], 2)
+                self.assertEqual(result["termination"], "repair_limit")
+                self.assertIn("pendiente su interpretación", result["blocks"][0]["content"])
+                evidence = next(b["value"] for b in result["blocks"] if "value" in b)
+                self.assertEqual([row[:3] for row in evidence["rows"]], expected)
+                self.assertEqual(result["tools"][-1]["error"], "invalid_finish")
+
+    def test_review_renders_computed_comparisons_and_no_unverified_text(self) -> None:
+        from pydantic import ValidationError
+        from marketing_web_analytics.ai.seo_review import PageReviewStep, render_review, review_rows
+        value = {"columns": ["page", "clicks", "impressions", "ctr", "position"],
+                 "rows": [["a", 3, 1000, .003, 18.5],
+                          ["b", 6, 2000, .003, 6.0],
+                          ["c", 1, 100, .01, 12.0],
+                          ["d", None, None, None, None]]}
+        self.assertEqual(review_rows(value), [1, 2, 3])
+        review = PageReviewStep.model_validate({"step": {
+            "priority_row": 2, "actions": [{"row": 2, "check": "snippet"}]}}).step
+        rendered = render_review(review, value, spanish=True)
+        self.assertIn("Mayor número de impresiones: fila 2 (2.000)", rendered)
+        self.assertIn("Mayor CTR observado: fila 3 (1,00 %)", rendered)
+        self.assertIn("Mejor posición media (menor valor): fila 2 (6,00)", rendered)
+        self.assertIn("no defectos comprobados", rendered)
+        with self.assertRaises(ValidationError):
+            PageReviewStep.model_validate({"step": {"priority_row": 2, "actions": [
+                {"row": 2, "check": "snippet", "claim": "False numeric claim 999"}]}})
+        invalid = PageReviewStep.model_validate({"step": {
+            "priority_row": 4, "actions": [{"row": 4, "check": "snippet"}]}}).step
+        with self.assertRaises(ValueError):
+            render_review(invalid, value, spanish=True)
+        value["rows"][2][3] = .003
+        rendered = render_review(review, value, spanish=True)
+        self.assertIn("Mayor CTR observado: filas 1, 2, 3 (0,30 %)", rendered)
+
     def test_missing_topic_evidence_does_not_spend_second_call(self) -> None:
         result, _, captured = self._run_steps([
             {"step": {"tool": "page_analysis", "subject": "topic", "term": "unmatched-xyz",
@@ -471,7 +525,8 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(evidence["rows"][0][:3], ["https://example.com/unlinked", None, None])
 
     def test_compound_evaluation_oracle_checks_evidence_and_call_count(self) -> None:
-        from marketing_web_analytics.ai.agent import LocalPlanStep, InterpretationStep
+        from marketing_web_analytics.ai.agent import LocalPlanStep
+        from marketing_web_analytics.ai.seo_review import PageReviewStep
         from marketing_web_analytics.ai.evaluate_agent import RELIABILITY_CASES, evaluate
         from marketing_web_analytics.ai.pipeline import InferenceEngine
         from marketing_web_analytics.ai.providers import StructuredProvider, Usage
@@ -482,7 +537,8 @@ class AgentTests(unittest.TestCase):
             (LocalPlanStep.model_validate({"step": {"tool": "page_analysis", "subject": "topic",
                 "term": "example", "metric": "clicks", "limit": 3, "goal": "seo"},
                 "presentation": "auto", "language": "es"}), Usage(10, 5)),
-            (InterpretationStep.model_validate({"step": {"content": "Products tiene más impresiones y CTR bajo."}}),
+            (PageReviewStep.model_validate({"step": {"priority_row": 2,
+                "actions": [{"row": 2, "check": "snippet"}]}}),
              Usage(10, 5)),
         ]
         engine = InferenceEngine(StructuredProvider("llama_cpp", "http://127.0.0.1:8080/v1", ""),
