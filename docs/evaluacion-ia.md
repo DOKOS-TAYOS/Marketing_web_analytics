@@ -70,7 +70,7 @@ El informe incluye los aciertos del conjunto original por separado, la vía
 de ejecución, intentos de inferencia, duración y los límites configurados.
 Usa un nombre de salida nuevo. Utiliza datos sintéticos, no los datos de
 las webs configuradas. Para una comprobación corta centrada en los fallos de búsqueda temática,
-cuartiles, seguimiento e interpretación, ejecuta la suite independiente de cinco casos:
+cuartiles, seguimiento e interpretación, ejecuta la suite independiente de seis casos:
 
     python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --reliability --execute --output eval-reliability.json
 
@@ -81,7 +81,8 @@ historial. El informe conserva el código de proveedor cuando una llamada
 falla, sin registrar su cuerpo. El objetivo es que los casos directos
 usen como máximo una inferencia. El caso compuesto compara las tres páginas
 de un tema con más clics, solicita una interpretación SEO y exige exactamente
-dos inferencias, con las tres filas verificadas y la vía plan_interpret. El
+dos inferencias, con las tres filas verificadas y la vía plan_interpret. El caso global_after_topic exige además un ranking global por impresiones,
+sin arrastrar el tema anterior, en dos inferencias. El
 oráculo no certifica el razonamiento en texto libre. Las pruebas simuladas no demuestran la calidad
 del modelo instalado.
 
