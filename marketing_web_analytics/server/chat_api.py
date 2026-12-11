@@ -59,7 +59,9 @@ def chat_router(engines: dict[str, InferenceEngine], authenticate: Callable,
             code = exc.code if exc.code in {"timeout", "transport", "http_status",
                 "invalid_response", "incomplete", "response_limit", "incomplete_or_refused",
                 "refusal_or_format"} else "provider"
-            detail = {"message": "Provider failed", "code": code}
+            detail: dict[str, str | int] = {"message": "Provider failed", "code": code}
+            if exc.reason is not None:
+                detail["reason"] = exc.reason
             if code == "http_status" and type(exc.status) is int and 400 <= exc.status <= 599:
                 detail["provider_status"] = exc.status
             raise HTTPException(502, detail) from None
