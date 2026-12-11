@@ -385,6 +385,42 @@ class AgentTests(unittest.TestCase):
         self.assertIn("No hay datos suficientes", result["blocks"][0]["content"])
         self.assertFalse(any(t["tool"] == "interpretation" for t in result["tools"]))
 
+    def test_unobserved_topic_pages_are_not_interpreted_as_zero(self) -> None:
+        result, _, captured = self._run_steps([
+            {"step": {"tool": "page_analysis", "subject": "topic", "term": "unlinked",
+                      "metric": "clicks", "limit": 3, "goal": "seo"},
+             "presentation": "auto", "language": "es"}],
+            local_plan=True, question="Evalúa el potencial SEO de las páginas sobre unlinked")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["termination"], "no_evidence")
+        evidence = next(b["value"] for b in result["blocks"] if "value" in b)
+        self.assertEqual(evidence["rows"][0][:3], ["https://example.com/unlinked", None, None])
+
+    def test_compound_evaluation_oracle_checks_evidence_and_call_count(self) -> None:
+        from marketing_web_analytics.ai.agent import LocalPlanStep, InterpretationStep
+        from marketing_web_analytics.ai.evaluate_agent import RELIABILITY_CASES, evaluate
+        from marketing_web_analytics.ai.pipeline import InferenceEngine
+        from marketing_web_analytics.ai.providers import StructuredProvider, Usage
+
+        selected = tuple(case for case in RELIABILITY_CASES if case[0] == "topic_interpretation")
+        self.assertEqual(len(selected), 1)
+        responses = [
+            (LocalPlanStep.model_validate({"step": {"tool": "page_analysis", "subject": "topic",
+                "term": "example", "metric": "clicks", "limit": 3, "goal": "seo"},
+                "presentation": "auto", "language": "es"}), Usage(10, 5)),
+            (InterpretationStep.model_validate({"step": {"content": "Products tiene más impresiones y CTR bajo."}}),
+             Usage(10, 5)),
+        ]
+        engine = InferenceEngine(StructuredProvider("llama_cpp", "http://127.0.0.1:8080/v1", ""),
+                                 "synthetic", "v2")
+        with patch("marketing_web_analytics.ai.evaluate_agent.RELIABILITY_CASES", selected), patch.object(
+                StructuredProvider, "generate", side_effect=responses) as generate:
+            result = evaluate(engine, reliability=True)
+        self.assertEqual(result["passed"], 1, result)
+        self.assertEqual(result["inference_attempts"], 2)
+        self.assertEqual(generate.call_count, 2)
+        self.assertTrue(result["cases"][0]["source_unchanged"])
+
     def test_interpretation_failure_does_not_retry_or_discard_evidence(self) -> None:
         from marketing_web_analytics.ai.providers import ProviderError
         expected = self._topic_comparison_data()
