@@ -981,8 +981,8 @@ def _interpret_requested(question: str) -> bool:
                r"explanation|explain|recommendations|recommend)\b", "", question, flags=re.I)
     return re.search(
         r"\b(?:explica(?:me|r)?|expl[ií]came|interpreta(?:r)?|recomienda(?:me|r)?|"
-        r"recomendaciones|potencial|prop[oó]n|sugiere|compara(?:r)?|explain|interpret|"
-        r"recommend(?:ations?)?|potential|suggest|compare)\b", q, re.I) is not None
+        r"recomendaciones|potencial|prop[oó]n|sugiere|compara(?:r)?|analiza(?:r)?|eval[uú]a|explain|interpret|"
+        r"recommend(?:ations?)?|potential|suggest|compare|analy[sz]e|assess|evaluate)\b", q, re.I) is not None
 
 
 def _topic_cohort(question: str) -> tuple[str, str, int | None] | None:
@@ -1433,9 +1433,15 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                        else engine.agent_budget_nanos)
     max_calls = engine.agent_max_calls
     literal_plan = _literal_topic_rank(dataset, request)
+    cohort = _topic_cohort(request.question) if not cloud else None
+    independent = literal_plan is not None or (
+        cohort is not None and cohort[0].casefold() not in {
+            dataset.id.casefold(), dataset.label.casefold(),
+            "sitio", "web", "portal", "dominio", "site", "website"})
     context = {"question": request.question, "start": request.start.isoformat(),
                "end": request.end.isoformat(),
-               "history": [turn.context() for turn in request.history], "results": []}
+               "history": [] if independent else [turn.context() for turn in request.history],
+               "results": []}
     if cloud:
         _cloud_check(context)
     instructions = _INSTRUCTIONS if cloud else _LOCAL_INSTRUCTIONS
@@ -1933,7 +1939,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
             "cost_nanos": cost, "usage": usage, "tools": trace, "agent_id": AGENT_ID.get(),
             "termination": termination, "prompt_revision": PROMPT_REVISION,
             "execution_mode": execution_mode, "inference_attempts": inference_attempts,
-            "context_independent": literal_plan is not None,
+            "context_independent": independent or literal_plan is not None,
             "warnings": ["Resultados del ámbito autorizado; métricas de filas visibles. "
                          "Comprueba cobertura y límites de cada resultado. El grafo es el último snapshot."]
                         + (["Se omitieron los turnos más antiguos por el límite de contexto del modelo."]
