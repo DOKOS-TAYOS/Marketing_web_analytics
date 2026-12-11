@@ -171,7 +171,7 @@ def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
     label_es = "clics de búsqueda" if metric == "clicks" else "impresiones"
     label_en = "search clicks" if metric == "clicks" else "impressions"
     if n:
-        q = ", ".join(f"Q{k}={v:g}" for k, v in enumerate(quartiles, 1))
+        q = ", ".join(f"Q{k}={v}" for k, v in enumerate(quartiles, 1))
         summary_es = (f"Cuartiles de {label_es} sobre las {n} páginas con filas visibles: {q}. "
                       f"Cuarto superior: {top_count} páginas; se muestran {len(rows)}.")
         summary_en = (f"Quartiles of {label_en} across all {n} pages with visible rows: {q}. "
