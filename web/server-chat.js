@@ -63,7 +63,7 @@ function serverChatFailureReply(question,period){
  if(!serverChatIsFailureQuestion(question))return null;
  const previous=chatTurns.filter(t=>!t.result?._diagnostic_reply).at(-1)?.result;
  let message;
- if(serverChatTransportFailure?.scope===chatScopeKey||previous?._context_end===true){
+ if((serverChatTransportFailure?.scope===chatScopeKey&&serverChatTransportFailure?.epoch===chatEpoch)||previous?._context_end===true){
   message="La última petición no se completó correctamente a través del servidor. No puedo confirmar si llegó a terminar; comprueba el proveedor o el diagnóstico antes de repetirla.";
  }else if(!previous){
   message="No hay una consulta anterior en esta conversación cuyo fallo pueda explicar.";
@@ -71,7 +71,8 @@ function serverChatFailureReply(question,period){
   message="La consulta anterior devolvió resultados. No hay un fallo registrado en ese turno; eso no garantiza que el resultado responda a toda la intención de tu pregunta. Indica qué parte no coincide con lo que esperabas.";
  }else{
   const values=Array.isArray(previous.blocks)?previous.blocks.filter(b=>b?.type==="evidence"||b?.type==="result").map(b=>b.value).filter(Boolean):[];
-  const empty=values.find(v=>Array.isArray(v.rows)&&v.rows.length===0);
+  const empty=values.find(v=>Array.isArray(v.rows)&&v.rows.length===0)||
+   (Array.isArray(previous.data?.items)&&previous.data.items.length===0?previous.data:null);
   const failed=Array.isArray(previous.tools)?previous.tools.findLast(t=>t?.error):null;
   const detail=failed?chatFailureLabel(failed.error):"",subtype=failed?providerReasonLabel(failed.provider_reason):"";
   if(previous.termination&&previous.termination!=="completed"){
@@ -113,6 +114,7 @@ function serverChatSummary(result){
  return {answer,plan:compactChatPlan(result.plan),provider:String(result.provider||"").slice(0,100),
   model:String(result.model||"").slice(0,100),_chat_dates:serverChatStamp(result),
   termination:result.termination,_context_usable:serverChatUsable(result),_diagnostic_reply:result._diagnostic_reply===true,
+  inference_attempts:result.inference_attempts,
   _context_start:result._context_start===true,_context_end:result._context_end===true,
   warnings:["Resultado extenso: se conserva el resumen, no los datos de respaldo."]};
 }
