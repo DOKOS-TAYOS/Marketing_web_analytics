@@ -39,6 +39,11 @@ Do not rotate the token just because the temporary hostname changes.
 
 Use a fixed server-side route/method allowlist matching docs/SITES.md
 including /, the three assets, health/readiness and the documented v1 API.
+Remove GET /api/v1/status, /api/v1/diagnostics, /api/v1/diagnostics/events
+and /api/v1/ai/usage from the Site allowlist. Reject them with 404, never
+proxy them or expose host resource metrics, global budgets or other users'
+events. Keep per-chat sanitized error code/reason, status and request ID.
+Do not add a diagnostic dashboard or a privileged bypass.
 Do not implement an unrestricted reverse proxy. Before every route,
 authenticate and authorize the visitor on the server; verify named
 private access, including an invited non-editor and unauthorized/revoked
@@ -95,8 +100,11 @@ GET /health and /ready, incorrect/missing token, unauthorized visitor
 denial and actual page/asset bytes. Test the original interface on desktop
 and mobile, comparing against the local server with the same viewport,
 theme and data. Exercise catalog, graph, dates, metrics, tables, export,
-chat/provider switch, commercial intelligence, jobs, diagnostics, review
-and cancellation where available. Do not use paid inference or real data.
+chat/provider switch, commercial intelligence, jobs, review
+and cancellation where available. Verify the four operator-only routes
+are denied for all Site visitors, the diagnostics button stays hidden and
+an individual chat error still shows its own safe cause and request ID.
+Do not use paid inference or real data.
 For chat progress, verify with a delayed synthetic inference that the
 original page shows actual stage changes, only the submitting session can
 read its progress, and the indicator disappears on success or error.
