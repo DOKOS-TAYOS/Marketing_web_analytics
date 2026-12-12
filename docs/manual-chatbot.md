@@ -377,6 +377,19 @@ dos decimales (solo presentación). La metodología repetida de búsqueda
 temática queda en un desplegable, manteniendo las limitaciones básicas y
 los datos de respaldo. El visor portátil no cambia.
 
+### Cuartiles con filtro de clics positivos
+
+En ambos proveedores, «Calcula los cuartiles de clics de las páginas con
+clics positivos» se puede resolver sin inferencia. También se admite «Vale,
+hazlo solo de las que sí tienen clics» si la última pregunta del contexto
+activo pide inequívocamente cuartiles de todas las páginas del sitio por
+clics o impresiones. Se conserva esa métrica, se recalcula con el intervalo
+actual y se filtra por clics totales por página mayores que cero antes de
+calcular Q1/Q2/Q3 y el cuarto superior. No se filtran las filas individuales
+ni únicamente las páginas mostradas. No se extrapola esta regla a cohortes
+temáticas o seguimientos ambiguos: mantienen la vía general. Las páginas
+sin observaciones no se convierten en ceros.
+
 ### Revisión SEO estructurada
 
 En las peticiones admitidas de recomendaciones SEO para una cohorte de
@@ -393,9 +406,14 @@ Las comprobaciones son propuestas de investigación, no causas demostradas.
 La tabla muestra los números de fila a los que se refiere la respuesta,
 sin modificar las mediciones originales.
 
-Si la salida no cumple el esquema o las referencias no son válidas, se
-conservan los datos obtenidos y se informa de la interpretación incompleta,
-sin reintento ni tercera llamada. Se mantiene la interpretación en texto
+Si la salida no cumple el esquema, está incompleta o las referencias no son
+válidas, se conserva el diagnóstico original y, si hay tiempo y evidencia
+suficiente, se genera una revisión automática de respaldo, sin reintento
+ni tercera llamada. Prioriza las mayores impresiones observadas y propone
+comprobar la intención de las consultas; no estima el potencial real ni
+inventa causas. Se identifica expresamente como respaldo, mantiene el
+estado de interpretación incompleta y no contamina el contexto posterior.
+Los errores de transporte, presupuesto o plazo conservan sus avisos. Se mantiene la interpretación en texto
 libre para otras operaciones admitidas y el agente general para análisis
 que no cubre esta vía. El límite de salida de la revisión SEO es de 768
 tokens en Local y 2048 en Cloud (incluido razonamiento), o el máximo
