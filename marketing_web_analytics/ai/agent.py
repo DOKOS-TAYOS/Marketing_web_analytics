@@ -1504,10 +1504,11 @@ def _direct_blocks(plan: LocalPlan, step: Args, result: dict, ref: str,
 
 
 def answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
-                 documents: DocumentStore | None = None) -> dict:
+                 documents: DocumentStore | None = None, *,
+                 run_budget: RunBudget | None = None) -> dict:
     managed = engine.provider.managed
     if managed is None or _literal_topic_rank(dataset, request) is not None or _personal_age_question(request):
-        return _answer_agent_traced(dataset, request, engine, documents)
+        return _answer_agent_traced(dataset, request, engine, documents, run_budget=run_budget)
     if request.site_id != dataset.id or request.provider != engine.provider.kind:
         raise ValueError("Inconsistent chat scope")
     # Cold model loading/download is bounded separately from the analytical
@@ -1516,13 +1517,14 @@ def answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngine
     try:
         report_progress("local_model")
         with managed.session():
-            return _answer_agent_traced(dataset, request, engine, documents)
+            return _answer_agent_traced(dataset, request, engine, documents, run_budget=run_budget)
     except LocalServerError:
         raise ProviderError("Managed WSL llama.cpp unavailable", code="transport") from None
 
 
 def _answer_agent_traced(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
-                         documents: DocumentStore | None = None) -> dict:
+                         documents: DocumentStore | None = None, *,
+                         run_budget: RunBudget | None = None) -> dict:
     token = AGENT_ID.set(uuid4().hex)
     started = monotonic()
     telemetry = engine.telemetry
@@ -1532,7 +1534,8 @@ def _answer_agent_traced(dataset: Dataset, request: ChatRequest, engine: Inferen
     try:
         if telemetry is not None:
             telemetry.emit("agent_started", **common)
-        result = _answer_agent(dataset, request, engine, started + engine.agent_timeout_seconds, documents)
+        result = _answer_agent(dataset, request, engine, started + engine.agent_timeout_seconds,
+                               documents, run_budget=run_budget)
         outcome = result["termination"]
         return result
     except BudgetExceeded:
@@ -1554,7 +1557,8 @@ def _answer_agent_traced(dataset: Dataset, request: ChatRequest, engine: Inferen
 
 
 def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
-                  deadline: float, documents: DocumentStore | None = None) -> dict:
+                  deadline: float, documents: DocumentStore | None = None, *,
+                  run_budget: RunBudget | None = None) -> dict:
     if request.site_id != dataset.id or request.provider != engine.provider.kind:
         raise ValueError("Inconsistent chat scope")
     cloud = request.provider == "openai"
@@ -1562,7 +1566,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
         raise ValueError("Advanced cloud analysis requires consent to transfer scoped results")
     engine = replace(engine, cache=None)
     budget = RunBudget(engine.per_call_limit if engine.agent_budget_nanos is None
-                       else engine.agent_budget_nanos)
+                       else engine.agent_budget_nanos, parent=run_budget)
     max_calls = engine.agent_max_calls
     literal_plan = _literal_topic_rank(dataset, request)
     personal_age = _personal_age_question(request)
