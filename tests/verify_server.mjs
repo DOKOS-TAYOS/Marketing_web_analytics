@@ -294,6 +294,12 @@ try{
    return reply.inference_attempts===0&&reply.answer.includes("fuera de la analítica web");
   }finally{chatTurns=saved;serverChatTransportFailure=transport;}
  })()`,"scope decline diagnosis survives compact history without inference");
+ await check(`(()=>{
+  const values=[{kind:"table",columns:["key","clicks"],rows:[["total",24]]},
+   {kind:"table",columns:["key","clicks"],rows:[["https://example.com/service",9]]}];
+  const before=JSON.stringify(values),root=chatRichBlocks(values.map((value,i)=>({type:"result",ref:"r1."+(i+1),value})));
+  return root.querySelectorAll("table").length===2&&root.textContent.includes("24")&&root.textContent.includes("https://example.com/service")&&JSON.stringify(values)===before;
+ })()`,"display every table in a composed analytical response without mutating data");
  await check("chatMarkdown('[Link](https://example.com/)').querySelector('a').href==='https://example.com/'&&!chatMarkdown('[bad](javascript:alert(1))').querySelector('a')","safe Markdown links");
   await check("(()=>{const root=chatRichBlocks([{type:'markdown',content:'12 clicks'},{type:'evidence',ref:'r1',value:{kind:'table',columns:['key','clicks'],rows:[['example',12]]}}]);const details=root.querySelector('details');return root.querySelector('.chat-markdown').textContent==='12 clicks'&&details&&!details.open&&!!details.querySelector('table')&&!root.querySelector(':scope > table');})()","text-only answer retains collapsed evidence");
  await evaluate("globalThis.secondConversationKey=chatScopeKey;$('chat-clear').click();$('chat-advanced').click();$('start').value='2026-11-01';$('end').value='2026-11-01';$('end').dispatchEvent(new Event('input'));$('chat-question').value='Third conversation';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
