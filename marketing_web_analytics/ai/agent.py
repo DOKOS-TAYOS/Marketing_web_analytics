@@ -1219,7 +1219,11 @@ def _specialist_hint(question: str) -> tuple[str, str] | None:
                if re.search(pattern, question, re.I)]
     # Negation and simultaneous requests are not a basis for a repair.
     if len(matches) != 1 or re.search(
-            r"\b(?:sin|no|without|except|excepto|adem[aá]s|also|versus|vs)\b", question, re.I):
+            r"\b(?:except|excepto|adem[aá]s|also|versus|vs)\b|"
+            r"\b(?:sin|no|without)\s+(?:calcular\s+|mostrar\s+)?"
+            r"(?:media\s+m[oó]vil|moving average|tendencia\s+lineal|linear trend|"
+            r"enlaces?\s+(?:internos?\s+)?rotos?|broken links?|p[aá]ginas?\s+hu[eé]rfanas?)\b",
+            question, re.I):
         return None
     return matches[0]
 
