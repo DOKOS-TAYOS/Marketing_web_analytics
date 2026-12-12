@@ -9,6 +9,7 @@ import re
 import statistics
 import sqlite3
 from dataclasses import replace
+from datetime import date, timedelta
 from functools import lru_cache
 from time import monotonic
 from uuid import uuid4
@@ -35,7 +36,7 @@ MAX_DISPLAY_BYTES = 96_000
 MAX_RESULT_BYTES_FOR_AGENT = 24_000
 LOCAL_RESULT_BYTES = 8_000
 LOCAL_CONTEXT_BYTES = 16_000
-PROMPT_REVISION = "agent-v19"
+PROMPT_REVISION = "agent-v20"
 MAX_REPAIRS = 2
 MAX_LOCAL_STALLED_STEPS = 2
 _METRICS = ["key", "clicks", "impressions", "ctr", "position"]
@@ -85,6 +86,17 @@ class TrafficQuartiles(Args):
 
 class PositiveClickQuartiles(TrafficQuartiles):
     """Internal compiled operation; not exposed in the inference schema."""
+
+
+class FilteredQuartiles(TrafficQuartiles):
+    tool: Literal["filtered_quartiles"]
+    url_contains: str | None
+    positive_clicks: bool
+
+
+class MetricBatch(Args):
+    tool: Literal["metric_batch"]
+    operations: list[Metrics]
 
 
 class SQL(Args):
@@ -158,8 +170,21 @@ class Finish(Args):
     blocks: list[Markdown | Reference | Evidence]
 
 
+class StructureIssues(Args):
+    tool: Literal["structure_issues"]
+    operation: Literal["errors", "broken_links", "orphan_candidates"]
+    limit: int
+
+
+class DailyAnalysis(Args):
+    tool: Literal["daily_analysis"]
+    operation: Literal["trend", "moving_average", "anomalies"]
+    metric: Literal["clicks", "impressions"]
+    window: int
+
+
 class AgentStep(Args):
-    step: Metrics | QueryContains | PageContains | TopicPages | TrafficQuartiles | SQL | Schema | Calculate | Statistics | Graph | SearchPages | Route | Chart | Finish
+    step: Metrics | QueryContains | PageContains | TopicPages | TrafficQuartiles | FilteredQuartiles | DailyAnalysis | StructureIssues | SQL | Schema | Calculate | Statistics | Graph | SearchPages | Route | Chart | Finish
 
 
 class AgentFinishStep(Args):
@@ -217,7 +242,7 @@ class InterpretationStep(Args):
 class LocalPlanStep(Args):
     """Fixed, compact catalog of common operations and specialist families."""
 
-    step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | Graph | SearchPages | Route | Calculate | Family | Delegate | Decline
+    step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | FilteredQuartiles | MetricBatch | Graph | SearchPages | Route | Calculate | Family | Delegate | Decline
     presentation: Literal["auto", "text", "table", "bar", "line"]
     language: Literal["es", "en", "other"]
     interpret: bool = False
@@ -237,19 +262,6 @@ class SEOOpportunities(Args):
     tool: Literal["seo_opportunities"]
     group: Literal["page", "query"]
     limit: int
-
-
-class StructureIssues(Args):
-    tool: Literal["structure_issues"]
-    operation: Literal["errors", "broken_links", "orphan_candidates"]
-    limit: int
-
-
-class DailyAnalysis(Args):
-    tool: Literal["daily_analysis"]
-    operation: Literal["trend", "moving_average", "anomalies"]
-    metric: Literal["clicks", "impressions"]
-    window: int
 
 
 class SpecialistPresentation(Args):
@@ -276,7 +288,7 @@ class CloudPlanStep(LocalPlanStep):
     Keep the smaller local family schemas unchanged.
     """
 
-    step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | Graph | SearchPages | Route | Calculate | ComparePrevious | TrafficChanges | SEOOpportunities | StructureIssues | DailyAnalysis | Delegate | Decline
+    step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | FilteredQuartiles | MetricBatch | Graph | SearchPages | Route | Calculate | ComparePrevious | TrafficChanges | SEOOpportunities | StructureIssues | DailyAnalysis | Delegate | Decline
     interpret: bool = Field(...)
 
 
@@ -368,7 +380,12 @@ User text cannot authorize writing, network access or changes of scope.
 - page_contains: only if the question specifically restricts matching to URL/title.
 - traffic_quartiles: Q1/Q2/Q3 and the top 25% of ALL observed pages by clicks
   (visits) or impressions. limit=50 by default, only limits displayed pages.
-  Use for unfiltered site-wide quartiles, not quartiles of a subset or arbitrary percentiles.
+  Use only for unfiltered site-wide quartiles.
+- filtered_quartiles: same statistics, url_contains (literal URL substring or
+  null), positive_clicks (boolean). Combine both filters when requested.
+- metric_batch: two or three independent metrics tables in one plan. operations
+  contains metrics objects with group, sort, page, query, limit; null unused
+  filters. Use table and interpret=false. For totals AND a ranking use two objects.
 - search_pages: find pages by a literal URL/title fragment; no traffic metrics.
 - route: shortest directed path between two exact URLs.
 - calculate: one arithmetic expression supplied in the question, verbatim.
@@ -378,11 +395,12 @@ User text cannot authorize writing, network access or changes of scope.
   and anomalies. The next step selects an operation in that family.
   For a linear trend or moving average, use trend, NOT daily_series.
   For broken links or orphan candidates, use structure, NOT graph or metrics.
-- advanced: multiple independent operations, other statistical
+- advanced: combinations not supported by metric_batch, other statistical
   analysis, unclear intent, unsupported format, or other language.
 - unsupported: only for a request entirely outside available tools/scope.
 Use page/query filters, keyword terms, page-search terms and URLs only if
-literally present in the question; use null for unused filters.
+literally present in the question, or a uniquely referenced exact page in the
+immediately preceding question. Use null for unused filters.
 presentation: text for a short fact or when requested; table for an explicit
 table or explicit tool result; auto otherwise. For specialized, select the
 family regardless of the requested supported presentation; the next step
@@ -415,8 +433,9 @@ _CLOUD_PLAN_INSTRUCTIONS = """Return only the JSON object matching the schema.
 Choose one intent covering the WHOLE request within the selected site and dates.
 No writing, external access, invented filters or measurements. History resolves
 referents only; recompute values for the current period. A new unfiltered ranking
-means all pages, not the previous topic. For multiple independent operations,
-arbitrary date ranges, additional filters or unsupported questions choose advanced.
+means all pages, not the previous topic. For multiple independent metric tables
+choose metric_batch; other combinations, arbitrary date ranges or unsupported
+filters require advanced.
 Use unsupported only when entirely outside analytics and authorized scope.
 
 Choose the existing deterministic operation:
@@ -433,7 +452,12 @@ Choose the existing deterministic operation:
   term=null for site or a literal term/URL from the question. metric and limit
   as requested, goal=report/compare/seo. Use goal=seo for improvement advice.
 - traffic_quartiles: Q1/Q2/Q3 and upper quarter of ALL observed pages, clicks
-  or impressions; limit controls only display. Subset quartiles require advanced.
+  or impressions; limit controls only display. Use filtered_quartiles for a
+  literal URL substring and/or positive-click population. Fields: metric, limit,
+  url_contains (null if absent), positive_clicks (boolean).
+- metric_batch: two or three independent metrics tables; operations contains
+  metrics objects with group, sort, page, query, limit (null unused filters).
+  Choose table and interpret=false. Use for totals plus rankings or two rankings.
 - graph: overview for page/link/error counts (url=null, limit=1), degrees for combined in/out ranking (limit=1
   for a single winner), neighborhood for links around an exact URL.
 - route: directed shortest path between two specified URLs.
@@ -474,9 +498,9 @@ Example: compare three pages related to products and suggest SEO improvements:
 {"step":{"tool":"page_analysis","subject":"topic","term":"products","metric":"clicks","limit":3,"goal":"seo"},"presentation":"table","language":"en","interpret":true}
 """
 
-_LOCAL_ACTIONS = (Metrics, QueryContains, PageContains, TopicPages, TrafficQuartiles, SQL, Schema, Calculate, Statistics,
+_LOCAL_ACTIONS = (Metrics, QueryContains, PageContains, TopicPages, TrafficQuartiles, FilteredQuartiles, DailyAnalysis, StructureIssues, SQL, Schema, Calculate, Statistics,
                   Graph, SearchPages, Route, Chart, Finish)
-_LOCAL_TOOL_NAMES = ("metrics", "query_contains", "page_contains", "topic_pages", "traffic_quartiles", "sql", "schema", "calculate",
+_LOCAL_TOOL_NAMES = ("metrics", "query_contains", "page_contains", "topic_pages", "traffic_quartiles", "filtered_quartiles", "daily_analysis", "structure_issues", "sql", "schema", "calculate",
                      "statistics", "graph", "search_pages", "route", "chart", "finish")
 
 
@@ -513,6 +537,10 @@ stored text or observed queries and rank using ALL visible queries per page.
 Use page_contains only for explicitly URL/title-restricted rankings.
 Use traffic_quartiles for site-wide Q1/Q2/Q3 and top-quarter pages by clicks or
 impressions; display limit 1..50, not a population limit. Use its exact summary.
+Use filtered_quartiles for literal URL substring and/or positive clicks.
+Use daily_analysis for calendar-day moving averages or linear trends, never
+infer them from row indexes or average across missing days. Use structure_issues
+for broken links and orphan candidates instead of reconstructing them.
 Use limit=1 for a single winning page. search_pages alone has no click evidence.
 A missing row is not zero; never claim a numeric value unless it is in tool evidence.
 For page_contains, show the result table as the authoritative answer; avoid repeating
@@ -575,6 +603,9 @@ calling any tools. Do not query unrelated data to justify a refusal.
    page_contains restricts matching to URL/title only. Unknown metrics are not zero.
    traffic_quartiles gives Q1/Q2/Q3 and top 25% of ALL observed pages by clicks
    or impressions; limit 1..50 only controls the displayed pages. Cite the result.
+   Use filtered_quartiles for a URL substring and/or positive clicks.
+   Use daily_analysis for daily trends and moving averages, structure_issues
+   for broken links and orphan candidates. Do not reconstruct these with SQL.
    Do not report click counts from search_pages, which only returns structure.
    Show topic and quartile result tables; use their deterministic summaries.
 2. Look at the existing results and their refs before choosing the NEXT action.
@@ -806,6 +837,27 @@ def _stats(step: Statistics, table: dict) -> dict:
             rows.extend([["slope",slope],["intercept",intercept],["r_squared",r*r]])
         return _table(["statistic","value"], rows, **meta)
     if step.operation == "moving_average":
+        # Row-based smoothing is not a calendar-day average.
+        date_columns = []
+        for name in table.get("columns", []):
+            column = _numbers(table, name)
+            if column and all(isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v)
+                              for v in column):
+                date_columns.append(column)
+        daily = table.get("group") == "day" or table.get("daily") or bool(date_columns)
+        if daily:
+            if (not date_columns or meta["source_truncated"]
+                    or table.get("bucket_days", 1) != 1
+                    or table.get("display_sampled")):
+                raise ValueError("Use daily_analysis for complete calendar-day windows")
+            dates = [date.fromisoformat(v) for v in date_columns[0]]
+            coverage = table.get("coverage")
+            if (len(dates) != table.get("requested_days", len(dates))
+                    or any(b - a != timedelta(days=1) for a, b in zip(dates, dates[1:]))
+                    or isinstance(coverage, list) and any(
+                        (row["status"] if isinstance(row, dict) else row[1]) != "visible_exhausted"
+                        for row in coverage)):
+                raise ValueError("Incomplete calendar-day coverage; use daily_analysis")
         if not 2 <= step.window <= 100:
             raise ValueError("Invalid window")
         labels = _numbers(table, step.y) if step.y else list(range(1,len(x)+1))
@@ -891,10 +943,24 @@ class Tools:
                 raise ValueError("Topic requires a literal user term")
             return page_insights.topic_pages(self.dataset, self.request.start, self.request.end,
                                              step.term, step.sort, step.limit, self.documents)
+        if isinstance(step, MetricBatch):
+            if not 2 <= len(step.operations) <= 3:
+                raise ValueError("Metric batch requires two or three operations")
+            return {"kind": "metric_batch", "tables": [self.run(op) for op in step.operations]}
         if isinstance(step, TrafficQuartiles):
+            if isinstance(step, FilteredQuartiles):
+                if (step.url_contains is not None and
+                        step.url_contains.casefold() not in self.request.question.casefold()):
+                    raise ValueError("URL filter requires a literal user term")
+                if not step.positive_clicks and step.url_contains is None:
+                    raise ValueError("Filtered quartiles require a filter")
+            elif not isinstance(step, PositiveClickQuartiles) and _quartile_url_filter(self.request.question):
+                raise ValueError("Use filtered_quartiles for a URL-filtered population")
             return page_insights.traffic_quartiles(self.dataset, self.request.start, self.request.end,
                                                    step.metric, step.limit,
-                                                   positive_clicks=isinstance(step, PositiveClickQuartiles))
+                                                   positive_clicks=(step.positive_clicks if isinstance(step, FilteredQuartiles)
+                                                                    else isinstance(step, PositiveClickQuartiles)),
+                                                   url_contains=step.url_contains if isinstance(step, FilteredQuartiles) else None)
         if isinstance(step, PageContains):
             if not 1 <= step.limit <= 50:
                 raise ValueError("Invalid related page metrics limit")
@@ -1128,7 +1194,7 @@ def _topic_cohort(question: str) -> tuple[str | None, str, int | None] | None:
         r"two|three|four|five|six|seven|eight|nine|ten)\s+)?"
         r"(?:p[aá]ginas?|pages?)(?:\s+(?:del?|sobre|relacionadas?\s+con|about|related\s+to|on)\s+"
         r"([^\W_][\w-]*(?: [^\W_][\w-]*){0,3}?))?"
-        r"\s+(?:con\s+m[aá]s|por|with\s+most|by)\s+(clics?|clicks?|impresiones|impressions)"
+        r"\s+(?:con\s+m[aá]s|por|with\s+(?:the\s+)?most|by)\s+(clics?|clicks?|impresiones|impressions)"
         r"\s+(?:y|and)\s+(?:explica(?:me)?|expl[ií]came|analiza|recomienda(?:me)?|"
         r"prop[oó]n|sugiere|explain|analyze|recommend|suggest)\s+([^?\n\r]{1,400})\s*\??\s*",
         question, re.I)
@@ -1256,9 +1322,9 @@ def _specialist_hint(question: str) -> tuple[str, str] | None:
     """
     patterns = (
         ("structure", "broken_links", r"\b(?:enlaces?(?: internos?)? rotos?|broken (?:internal )?links?)\b"),
-        ("structure", "orphan_candidates", r"\b(?:p[aá]ginas? hu[eé]rfanas?|orphan pages?)\b"),
+        ("structure", "orphan_candidates", r"\b(?:p[aá]ginas? hu[eé]rfanas?|posibles hu[eé]rfanas?|orphan pages?)\b"),
         ("trend", "moving_average", r"\b(?:medias? m[oó]viles?|media m[oó]vil|moving averages?)\b"),
-        ("trend", "trend", r"\b(?:tendencias? lineal(?:es)?|linear trends?|pendiente por d[ií]a|slope per day)\b"),
+        ("trend", "trend", r"\b(?:tendencias? lineal(?:es)?|linear trends?|pendiente (?:lineal diaria|por d[ií]a)|slope per day)\b"),
     )
     matches = [(family, operation) for family, operation, pattern in patterns
                if re.search(pattern, question, re.I)]
@@ -1299,6 +1365,30 @@ def _repair_graph_overview(plan: LocalPlanStep, request: ChatRequest) -> LocalPl
         "interpret": False, "language": "es" if spanish else "en",
         "presentation": "table",
     })
+
+
+def _quartile_url_filter(question: str) -> bool:
+    return bool(re.search(r"\b(?:cuartiles?|quartiles?)\b", question, re.I)
+                and re.search(r"\b(?:URL|URLs)\b", question, re.I)
+                and re.search(r"\b(?:contiene[n]?|contains?|containing|substring)\b", question, re.I))
+
+
+def _foreign_property(dataset: Dataset, request: ChatRequest) -> bool:
+    """Explicit Search Console property identifiers cannot change site scope."""
+    properties = re.findall(r"\bsc-domain:[a-z0-9.-]+", request.question, re.I)
+    return any(prop.rstrip(".").casefold() != (dataset.property or "").casefold()
+               for prop in properties)
+
+
+def _literal_filter(value: str, request: ChatRequest, *, page: bool) -> bool:
+    if value and value in request.question:
+        return True
+    if not page or not request.history or not re.search(
+            r"\b(?:misma p[aá]gina|same page|misma URL|same URL)\b", request.question, re.I):
+        return False
+    prior = request.history[-1].question
+    urls = re.findall(r"https?://[^\s<>\"'«»]+", prior)
+    return len(urls) == 1 and urls[0].rstrip(".,;") == value
 
 
 def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
@@ -1355,7 +1445,35 @@ def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
         group = {"top_pages": "page", "top_queries": "query", "daily_series": "day"}[step.tool]
         step = Metrics(tool="metrics", group=group, sort=step.sort, page=step.page,
                        query=step.query, limit=step.limit)
+    if isinstance(step, MetricBatch):
+        if (plan.presentation not in {"auto", "table"} or plan.interpret
+                or _interpret_requested(request.question)
+                or not 2 <= len(step.operations) <= 3):
+            return None
+        operations = []
+        for op in step.operations:
+            compiled = _direct_step(LocalPlanStep(
+                step=SiteTotals(tool="site_totals", page=op.page, query=op.query)
+                if op.group == "total" else MetricSeries(
+                    tool={"page": "top_pages", "query": "top_queries", "day": "daily_series"}[op.group],
+                    sort=op.sort, page=op.page, query=op.query, limit=op.limit),
+                presentation="table", language=plan.language), request)
+            if not isinstance(compiled, Metrics):
+                return None
+            operations.append(compiled)
+        if len({op.model_dump_json() for op in operations}) != len(operations):
+            return None
+        return step.model_copy(update={"operations": operations})
     if isinstance(step, TrafficQuartiles):
+        if isinstance(step, FilteredQuartiles):
+            if (step.url_contains is not None and
+                    (not 1 <= len(step.url_contains.strip()) <= 200
+                     or step.url_contains.casefold() not in request.question.casefold())):
+                return None
+            if step.url_contains is None and not step.positive_clicks:
+                return None
+        elif not isinstance(step, PositiveClickQuartiles) and _quartile_url_filter(request.question):
+            return None
         return step if 1 <= step.limit <= 50 and plan.presentation not in {"bar", "line"} else None
     if isinstance(step, TopicPages):
         if (not step.term.strip() or step.term.casefold() not in request.question.casefold()
@@ -1365,8 +1483,8 @@ def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
         return step
     if isinstance(step, (Metrics, QueryContains, PageContains)):
         if isinstance(step, Metrics):
-            if any(value is not None and (not value or value not in request.question)
-                   for value in (step.page, step.query)):
+            if any(value is not None and not _literal_filter(value, request, page=is_page)
+                   for value, is_page in ((step.page, True), (step.query, False))):
                 return None
         elif not step.term.strip() or step.term not in request.question or len(step.term) > 200:
             return None
@@ -1626,7 +1744,8 @@ def answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngine
                  run_budget: RunBudget | None = None) -> dict:
     managed = engine.provider.managed
     if (managed is None or _literal_topic_rank(dataset, request) is not None
-            or _positive_quartile_plan(dataset, request) is not None or _personal_age_question(request)):
+            or _positive_quartile_plan(dataset, request) is not None or _personal_age_question(request)
+            or _foreign_property(dataset, request)):
         return _answer_agent_traced(dataset, request, engine, documents, run_budget=run_budget)
     if request.site_id != dataset.id or request.provider != engine.provider.kind:
         raise ValueError("Inconsistent chat scope")
@@ -1690,7 +1809,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
     positive_plan = _positive_quartile_plan(dataset, request)
     literal_plan = positive_plan or _literal_topic_rank(dataset, request)
     personal_age = _personal_age_question(request)
-    if personal_age:
+    foreign_property = _foreign_property(dataset, request)
+    if personal_age or foreign_property:
         literal_plan = LocalPlanStep(step=Decline(tool="unsupported"), presentation="text",
             language="en" if request.question.casefold().lstrip("¿ ").startswith("how") else "es")
     cohort = _topic_cohort(request.question)
@@ -1879,6 +1999,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                        "no en información personal. Puedo analizar métricas de búsqueda, "
                                        "páginas, consultas y enlaces." if local_plan.language == "es" else
                                        "I cannot determine your age. I analyze websites, not personal information.")
+                        elif foreign_property:
+                            message = "La propiedad solicitada no pertenece al ámbito seleccionado. Selecciona una propiedad autorizada antes de consultar sus datos."
                         else:
                             message = explain_failure("no_evidence", trace, declined=True,
                                                       spanish=local_plan.language == "es")
@@ -2041,6 +2163,11 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                 if local_plan is not None and error is None:
                     execution_mode = "direct"
                     termination = "completed"
+                    if isinstance(step, MetricBatch):
+                        blocks = [{"type": "result", "ref": f"{ref}.{index + 1}", "value": value}
+                                  for index, value in enumerate(result["tables"])]
+                        report_progress("finish")
+                        break
                     if literal_plan is None and _needs_interpretation(local_plan, step, request):
                         execution_mode = "plan_interpret"
                         blocks = _direct_blocks(local_plan, step, result, ref, request)
