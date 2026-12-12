@@ -35,7 +35,7 @@ MAX_DISPLAY_BYTES = 96_000
 MAX_RESULT_BYTES_FOR_AGENT = 24_000
 LOCAL_RESULT_BYTES = 8_000
 LOCAL_CONTEXT_BYTES = 16_000
-PROMPT_REVISION = "agent-v17"
+PROMPT_REVISION = "agent-v18"
 MAX_REPAIRS = 2
 MAX_LOCAL_STALLED_STEPS = 2
 _METRICS = ["key", "clicks", "impressions", "ctr", "position"]
@@ -81,6 +81,10 @@ class TrafficQuartiles(Args):
     tool: Literal["traffic_quartiles"]
     metric: Literal["clicks", "impressions"]
     limit: int
+
+
+class PositiveClickQuartiles(TrafficQuartiles):
+    """Internal compiled operation; not exposed in the inference schema."""
 
 
 class SQL(Args):
@@ -885,7 +889,8 @@ class Tools:
                                              step.term, step.sort, step.limit, self.documents)
         if isinstance(step, TrafficQuartiles):
             return page_insights.traffic_quartiles(self.dataset, self.request.start, self.request.end,
-                                                   step.metric, step.limit)
+                                                   step.metric, step.limit,
+                                                   positive_clicks=isinstance(step, PositiveClickQuartiles))
         if isinstance(step, PageContains):
             if not 1 <= step.limit <= 50:
                 raise ValueError("Invalid related page metrics limit")
@@ -1034,6 +1039,42 @@ def _literal_topic_rank(dataset: Dataset, request: ChatRequest,
     return LocalPlanStep(step=TopicPages(tool="topic_pages", term=term,
                                         sort=metric, limit=limit),
                          presentation="auto", language="es")
+
+
+def _positive_quartile_plan(dataset: Dataset, request: ChatRequest) -> LocalPlanStep | None:
+    """Compile explicit positive-click quartiles or an unambiguous refinement.
+
+    Only the immediately preceding self-contained site-wide quartile request
+    is eligible as a referent. Never search older questions for a topic or
+    reuse old numerical results, and never broaden a filtered cohort.
+    """
+    prefix = r"(?:calcula|calcular|hazme|haz|dame|muestra)\s+(?:los\s+|un\s+)?cuartil(?:es)?\s+"
+    suffix = r"(?:\s+y\s+muestra\s+(?:las\s+del\s+|el\s+)?cuarto\s+superior)?"
+    direct = re.fullmatch(
+        prefix + r"(?:de\s+clics\s+)?de\s+las\s+p[aá]ginas\s+"
+        r"(?:con\s+clics\s+positivos|que\s+(?:s[ií]\s+)?tienen\s+clics)"
+        + suffix + r"[?.]?", request.question.strip().lstrip("¿"), re.I)
+    followup = re.fullmatch(
+        r"(?:vale[,\s]+)?(?:hazlo\s+|calcula(?:lo)?\s+)?s[oó]lo\s+"
+        r"(?:de\s+)?las\s+(?:p[aá]ginas\s+)?que\s+(?:s[ií]\s+)?tienen\s+clics[?.]?",
+        request.question.strip().lstrip("¿"), re.I)
+    metric = "clicks"
+    if direct is None:
+        if followup is None or not request.history:
+            return None
+        previous = request.history[-1].question.strip().lstrip("¿")
+        site_names = [re.escape(name) for name in (dataset.id, dataset.label) if name]
+        site = r"(?:\s+(?:de|del)\s+(?:" + "|".join([*site_names, "sitio", "web"]) + r"))?"
+        match = re.fullmatch(
+            prefix + r"(?:(?:de\s+(clics|impresiones)\s+)?de\s+(?:todas\s+)?las\s+p[aá]ginas"
+            + site + r"|de\s+las\s+p[aá]ginas\s+m[aá]s\s+visitadas" + site + r")"
+            + suffix + r"[?.]?", previous, re.I)
+        if match is None:
+            return None
+        if (match.group(1) or "").casefold() == "impresiones":
+            metric = "impressions"
+    return LocalPlanStep(step=PositiveClickQuartiles(tool="traffic_quartiles", metric=metric, limit=50),
+                         presentation="table", language="es")
 
 
 def _use_local_plan(request: ChatRequest, max_calls: int) -> bool:
@@ -1558,7 +1599,8 @@ def answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngine
                  documents: DocumentStore | None = None, *,
                  run_budget: RunBudget | None = None) -> dict:
     managed = engine.provider.managed
-    if managed is None or _literal_topic_rank(dataset, request) is not None or _personal_age_question(request):
+    if (managed is None or _literal_topic_rank(dataset, request) is not None
+            or _positive_quartile_plan(dataset, request) is not None or _personal_age_question(request)):
         return _answer_agent_traced(dataset, request, engine, documents, run_budget=run_budget)
     if request.site_id != dataset.id or request.provider != engine.provider.kind:
         raise ValueError("Inconsistent chat scope")
@@ -1619,13 +1661,17 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
     budget = RunBudget(engine.per_call_limit if engine.agent_budget_nanos is None
                        else engine.agent_budget_nanos, parent=run_budget)
     max_calls = engine.agent_max_calls
-    literal_plan = _literal_topic_rank(dataset, request)
+    positive_plan = _positive_quartile_plan(dataset, request)
+    literal_plan = positive_plan or _literal_topic_rank(dataset, request)
     personal_age = _personal_age_question(request)
     if personal_age:
         literal_plan = LocalPlanStep(step=Decline(tool="unsupported"), presentation="text",
             language="en" if request.question.casefold().lstrip("¿ ").startswith("how") else "es")
     cohort = _topic_cohort(request.question)
     independent = literal_plan is not None or cohort is not None
+    if positive_plan is not None and request.history:
+        # Preserve the preceding user question for referential continuations.
+        independent = False
     context = {"question": request.question, "start": request.start.isoformat(),
                "end": request.end.isoformat(),
                "history": [] if independent else [turn.context() for turn in request.history],
@@ -2160,7 +2206,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
             "cost_nanos": cost, "usage": usage, "tools": trace, "agent_id": AGENT_ID.get(),
             "termination": termination, "prompt_revision": PROMPT_REVISION,
             "execution_mode": execution_mode, "inference_attempts": inference_attempts,
-            "context_independent": independent or literal_plan is not None,
+            "context_independent": independent or (literal_plan is not None and positive_plan is None),
             **({"decline_reason": "personal_age"} if personal_age else {}),
             "warnings": ["Resultados del ámbito autorizado; métricas de filas visibles. "
                          "Comprueba cobertura y límites de cada resultado. El grafo es el último snapshot."]
