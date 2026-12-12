@@ -602,6 +602,23 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["blocks"][1]["value"]["rows"],
                          [["https://example.com/products",1,2,1,100.0]])
 
+    def test_explicit_keyword_total_and_single_graph_winner_are_normalized(self) -> None:
+        plan = {"step": {"tool": "query_contains", "term": "product", "group": "query",
+                         "sort": "clicks", "limit": 10}, "presentation": "table", "language": "es"}
+        result, _, captured = self._run_steps([plan], local_plan=True,
+            question="Muestra en una tabla el total de clics e impresiones de consultas que contienen literalmente product.")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["blocks"][0]["value"]["rows"][0][:3], ["total", 2, 200])
+        result, _, _ = self._run_steps([plan], local_plan=True,
+            question="Muestra el total de clics por consulta que contiene product, desglosado por consulta.")
+        self.assertEqual(result["blocks"][0]["value"]["group"], "query")
+        result, _, captured = self._run_steps([{
+            "step": {"tool": "graph", "operation": "degrees", "url": None, "limit": 10},
+            "presentation": "table", "language": "es"}], local_plan=True,
+            question="Muestra una tabla con la página más conectada según la suma de enlaces entrantes y salientes.")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["blocks"][0]["value"]["rows"], [["https://example.com/products", 2, 1]])
+
     def test_explicit_structural_request_repairs_wrong_family_without_extra_retry(self) -> None:
         for question, operation, expected in (
             ("Muestra una tabla de enlaces internos rotos del último rastreo.", "broken_links",
