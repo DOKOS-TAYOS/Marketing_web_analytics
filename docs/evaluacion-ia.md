@@ -107,12 +107,13 @@ oráculos examinan resultados estructurados y la huella de la base original.
 El JSON incluye resultado, motivo de cierre, latencias, uso y traza por
 caso, modelo, revisión y versión de prompt. Los análisis parciales no
 aprueban casos de exactitud. La evaluación es deliberadamente estricta
-respecto a la forma de salida. La revisión de oráculos structured-v3
+respecto a la forma de salida. La revisión de oráculos structured-v4
 admite tanto la búsqueda de URL/título sin métricas como el resultado
 estructurado de page_contains cuando coincide exactamente el ámbito y la
 URL. El campo evidence_passed distingue datos de respaldo compatibles del
 cumplimiento del contrato estricto (passed), que incluye presentación o
 ruta de ejecución en determinados casos. Una respuesta en texto libre
 sin respaldo estructurado no se califica automáticamente como correcta. No certifica la corrección del texto libre
-ni inmunidad a prompt injection. Las pruebas simuladas se ejecutan en
+ni inmunidad a prompt injection. La revisión structured-v4 acepta además el
+resultado aritmético en texto determinista exacto con su evidencia correcta. Las pruebas simuladas se ejecutan en
 `tests/test_agent.py` y `tests/test_seo_presets.py`; no equivalen a validar el GGUF real.
