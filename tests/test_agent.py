@@ -1178,6 +1178,65 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["termination"], "provider_error")
         self.assertEqual(result["blocks"][1]["value"]["rows"], [["2+2", 4]])
 
+    def test_graph_overview_repair_keeps_requested_counts_and_rejects_extra_filters(self) -> None:
+        from marketing_web_analytics.ai.agent import LocalPlanStep, _repair_graph_overview
+        from marketing_web_analytics.ai.chat import ChatRequest
+
+        bad = {"step": {"tool": "graph", "operation": "overview",
+                        "url": "https://example.org", "limit": 50},
+               "presentation": "auto", "language": "es", "interpret": True}
+        question = "Muestra una tabla con el número de páginas, enlaces y páginas con error del último grafo."
+        result, _, captured = self._run_steps([bad], local_plan=True, question=question)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["execution_mode"], "direct")
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(result["blocks"][0]["value"]["rows"],
+                         [["pages", 6], ["links", 4], ["error_pages", 1]])
+        self.assertNotIn("example.org", str(result))
+        plan = LocalPlanStep.model_validate(bad)
+        request = ChatRequest(provider="llama_cpp", site_id="demo", start=self.start,
+                              end=self.end, question=question + " Solo páginas de productos.", advanced=True)
+        self.assertEqual(_repair_graph_overview(plan, request), plan)
+
+    def test_seo_priority_and_partial_salvage_do_not_need_a_third_call(self) -> None:
+        self._topic_comparison_data()
+        plan = {"step": {"tool": "page_analysis", "subject": "topic", "term": "GMAO",
+                         "metric": "clicks", "limit": 3, "goal": "seo"},
+                "presentation": "table", "language": "es"}
+        question = "Compara las tres páginas de GMAO con más clics y explica su potencial SEO."
+        good = {"priority_row": 1, "actions": [{"row": 1, "check": "snippet"}]}
+        result, _, captured = self._run_steps([plan, good], local_plan=True, question=question)
+        self.assertEqual(captured[1]["priority_row"], 2)
+        self.assertEqual(result["termination"], "completed")
+        self.assertEqual(result["inference_attempts"], 2)
+        self.assertIn("Prioridad sugerida para revisar:** fila 2", result["blocks"][0]["content"])
+        self.assertIn("Fila 1: Revisar el título", result["blocks"][0]["content"])
+        bad = {"priority_row": 99, "actions": [{"row": 99, "check": "monitor"},
+                {"row": 2, "check": "internal_links"}, {"row": 2, "check": "indexing"}]}
+        result, _, captured = self._run_steps([plan, bad], local_plan=True, question=question)
+        self.assertEqual(len(captured), 2)
+        self.assertEqual(result["termination"], "repair_limit")
+        self.assertEqual(result["tools"][-1]["error"], "invalid_finish")
+        content = result["blocks"][0]["content"]
+        self.assertIn("revisión automática de respaldo", content)
+        self.assertIn("Fila 2: Comprobar los enlaces internos", content)
+        self.assertNotIn("Fila 99", content)
+        self.assertNotIn("Fila 2: Comprobar la indexación", content)
+
+    def test_arithmetic_oracle_accepts_exact_deterministic_text_but_not_false_prose(self) -> None:
+        from marketing_web_analytics.ai.evaluate_agent import _matches, _evidence_matches
+        result, _, captured = self._run_steps([{
+            "step": {"tool": "calculate", "expression": "sqrt(16)+2**3/4"},
+            "presentation": "text", "language": "es"}], local_plan=True,
+            question="Calcula sqrt(16)+2**3/4 y muestra el resultado de la herramienta.")
+        self.assertEqual(len(captured), 1)
+        self.assertTrue(_matches("calculation", result))
+        result["blocks"][0]["content"] = "El resultado es 99."
+        self.assertFalse(_matches("calculation", result))
+        self.assertTrue(_evidence_matches("calculation", result))
+        result["blocks"][1]["value"]["rows"][0][0] = "3+3"
+        self.assertFalse(_evidence_matches("calculation", result))
+
     def test_extended_evaluation_presets_preserve_all_strict_oracles(self) -> None:
         from marketing_web_analytics.ai.agent import LocalPlanStep
         from marketing_web_analytics.ai.evaluate_agent import CASES, EXTENDED_CASES, evaluate
