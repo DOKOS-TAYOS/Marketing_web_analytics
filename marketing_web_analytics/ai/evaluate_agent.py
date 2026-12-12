@@ -113,8 +113,19 @@ def _matches(identifier: str, result: dict) -> bool:
             [2, "https://example.com/guide"],
         ] for t in tables)
     if identifier == "calculation":
-        return any(t["columns"] == ["expression", "value"] and len(t["rows"]) == 1
-                   and t["rows"][0][1] == 6 for t in tables)
+        def correct(value: dict) -> bool:
+            return (value.get("columns") == ["expression", "value"]
+                    and value.get("rows") == [["sqrt(16)+2**3/4", 6]])
+        if any(correct(t) for t in tables):
+            return True
+        # The deterministic text presentation is an equally valid answer;
+        # do not accept arbitrary prose merely because an evidence row exists.
+        return (result.get("execution_mode") == "direct"
+                and any(b["type"] == "evidence" and correct(b["value"]) for b in result["blocks"])
+                and any(b["type"] == "markdown" and b["content"] in {
+                    "El resultado de sqrt(16)+2**3/4 es **6**.",
+                    "The result of sqrt(16)+2**3/4 is **6**.",
+                } for b in result["blocks"]))
     if identifier == "keyword_total":
         return any(t.get("group") == "total" and t.get("query_contains") == "product"
                    and t["rows"] and t["rows"][0][:3] == ["total", 2, 200] for t in tables)
@@ -284,7 +295,7 @@ def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bo
     suite = ("advanced-synthetic-v2+reliability" if reliability else
              "advanced-synthetic-v2+presets+specialists" if specialized else
              "advanced-synthetic-v2+presets" if extended else "advanced-synthetic-v2")
-    return {"suite": suite, "oracle_revision": "structured-v3", "provider": engine.provider.kind,
+    return {"suite": suite, "oracle_revision": "structured-v4", "provider": engine.provider.kind,
             "evaluation_budget_nanos": budget.limit if budget else None,
             "evaluation_committed_nanos": budget.committed if budget else None,
             "model": engine.model, "revision": engine.revision,
@@ -313,11 +324,19 @@ def main() -> None:
                         help="Include the extended cases and seven specialist cases")
     parser.add_argument("--reliability", action="store_true",
                         help="Run six targeted topic, quartile, follow-up, scope and interpretation cases")
+    parser.add_argument("--varied", action="store_true", help="Run the independent varied synthetic suite")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.varied and (args.reliability or args.extended or args.specialized):
+        parser.error("--varied is a separate suite")
     if args.reliability and (args.extended or args.specialized):
         parser.error("--reliability is a separate targeted suite")
     if not args.execute:
+        if args.varied:
+            from .evaluate_varied import VARIED_CASES
+            print(json.dumps({"mode": "dry-run", "provider": args.provider,
+                              "cases": [case.id for case in VARIED_CASES], "network_calls": 0}))
+            return
         cases = RELIABILITY_CASES if args.reliability else CASES + (
             EXTENDED_CASES if args.extended or args.specialized else ()) + (
             SPECIALIST_CASES if args.specialized else ())
@@ -334,9 +353,13 @@ def main() -> None:
     engine = build_engines(settings.ai).get(args.provider)
     if engine is None:
         parser.error("Selected provider not configured")
-    result = evaluate(engine, extended=args.extended, specialized=args.specialized,
-                      reliability=args.reliability, allow_cloud=args.allow_paid_api,
-                      max_cost_nanos=args.max_cost_nanos)
+    if args.varied:
+        from .evaluate_varied import evaluate_varied
+        result = evaluate_varied(engine, allow_cloud=args.allow_paid_api, max_cost_nanos=args.max_cost_nanos)
+    else:
+        result = evaluate(engine, extended=args.extended, specialized=args.specialized,
+                          reliability=args.reliability, allow_cloud=args.allow_paid_api,
+                          max_cost_nanos=args.max_cost_nanos)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)
         stream.write("\n")
