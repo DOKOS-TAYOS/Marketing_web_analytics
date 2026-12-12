@@ -1029,7 +1029,7 @@ class Tools:
                     "source":step.source,"has_next":source.get("has_next",False) or source.get("source_truncated",False),
                     "daily":source.get("group")=="day" and source.get("bucket_days", 1) == 1,
                     **{k:source[k] for k in ("coverage","coverage_summary","requested_days","bucket_days",
-                                            "display_sampled") if k in source}}
+                                            "display_sampled", "analysis_available") if k in source}}
         if isinstance(step, (SearchPages, Route, Graph)) and self.graph is None:
             self.graph = graph_data(self.dataset)
         if isinstance(step, SearchPages):
@@ -2207,6 +2207,17 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                 b["value"].get("analysis_available") is not None
                                 for b in candidate)):
                             raise ValueError("Daily analysis requires verified calendar-day evidence")
+                        if hint is not None and hint[0] == "trend":
+                            unavailable = next((b for b in candidate
+                                if b["type"] in {"result", "evidence"}
+                                and b["value"].get("analysis_available") is False
+                                and "summary_es" in b["value"]), None)
+                            if unavailable is not None and not any(
+                                    b["type"] in {"result", "evidence"} and
+                                    b["value"].get("analysis_available") is True for b in candidate):
+                                summary = unavailable["value"]["summary_es"]
+                                candidate = [{"type": "markdown", "content": summary},
+                                             {**unavailable, "type": "result"}]
                         required_tables = _requested_table_count(request.question)
                         if required_tables is not None and len({
                                 b["ref"] for b in candidate if b["type"] == "result"
