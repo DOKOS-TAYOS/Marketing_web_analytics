@@ -107,6 +107,41 @@ class PageInsightsTests(unittest.TestCase):
         self.assertFalse(impressions["has_next"])
         self.assertEqual(hashlib.sha256(self.dataset.database.read_bytes()).digest(), before)
 
+    def test_positive_click_quartiles_filter_after_aggregating_full_pages(self) -> None:
+        from marketing_web_analytics.ai.page_insights import traffic_quartiles
+        root = "https://example.com/"
+        self.store((
+            SearchRow(root + "a", "first", 1, 10, 2.0),
+            SearchRow(root + "a", "second", 0, 100, 2.0),
+            SearchRow(root + "b", "first", 4, 20, 2.0),
+            SearchRow(root + "c", "first", 8, 40, 2.0),
+            SearchRow(root + "d", "first", 0, 1000, 2.0),
+            SearchRow(root + "e", "first", 0, 2000, 2.0),
+        ))
+        self.store((SearchRow("https://other.example/", "first", 999, 1000, 1.0),),
+                   property_id="sc-domain:other.example")
+        before = hashlib.sha256(self.dataset.database.read_bytes()).digest()
+        result = traffic_quartiles(self.dataset, self.day, self.day, "clicks", 1,
+                                   positive_clicks=True)
+        self.assertEqual(result["population_filter"], "positive_clicks")
+        self.assertEqual(result["population_pages"], 3)
+        self.assertEqual(result["quartiles"], {"q1": 2.5, "q2": 4, "q3": 6.0})
+        self.assertEqual(result["rows"], [[root + "c", 8, 40]])
+        impressions = traffic_quartiles(self.dataset, self.day, self.day, "impressions", 50,
+                                        positive_clicks=True)
+        self.assertEqual(impressions["quartiles"], {"q1": 30.0, "q2": 40, "q3": 75.0})
+        self.assertEqual(impressions["rows"], [[root + "a", 1, 110]])
+        ordinary = traffic_quartiles(self.dataset, self.day, self.day, "clicks", 50)
+        self.assertEqual(ordinary["population_pages"], 5)
+        self.assertNotIn("population_filter", ordinary)
+        self.assertEqual(hashlib.sha256(self.dataset.database.read_bytes()).digest(), before)
+        self.store((SearchRow(root + "a", "first", 0, 10, 2.0),))
+        empty = traffic_quartiles(self.dataset, self.day, self.day, "clicks", 50,
+                                  positive_clicks=True)
+        self.assertEqual(empty["quartiles"], {})
+        self.assertEqual(empty["population_pages"], 0)
+        self.assertIn("positivos", empty["summary_es"])
+
     def test_quartiles_empty_singleton_and_ties(self) -> None:
         from marketing_web_analytics.ai.page_insights import traffic_quartiles
         empty = traffic_quartiles(self.dataset, self.day, self.day, "clicks", 10)
