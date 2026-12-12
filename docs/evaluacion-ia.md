@@ -41,7 +41,7 @@ consultas representativas con etiquetas revisadas por expertos. Compara
 latencia y coste para cada modelo y configuración de contexto. No se
 han realizado inferencias reales durante esta implementación.
 
-## Evaluación del agente avanzado (llama.cpp)
+## Evaluación del agente avanzado (Local y Cloud)
 
 Primero comprueba el inventario de casos sin inferencia:
 
@@ -51,7 +51,7 @@ Después, con el servidor local configurado y autorizado en ejecución:
 
     python -m marketing_web_analytics.ai.evaluate_agent --config server.toml --execute --output eval-agent.json
 
-La suite solo permite llama.cpp. El modo opcional `--extended` añade
+El proveedor por defecto sigue siendo llama.cpp. El modo opcional `--extended` añade
 cinco consultas frecuentes (total por palabra clave, evolución diaria,
 búsqueda de páginas, ranking de conexiones y resumen de grafo) sin cambiar
 los ocho casos originales:
@@ -64,8 +64,19 @@ huérfanas, tendencia y media móvil:
 
     python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --specialized --execute --output eval-agent-v8.json
 
-Detén el proceso serve si usas el modelo administrado para evitar conflictos
-en el puerto dedicado. No se necesita un proveedor cloud.
+Para repetir exactamente los mismos veinte casos con Cloud, autoriza
+expresamente el gasto y especifica un presupuesto acumulado estimado:
+
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider openai --specialized --execute --allow-paid-api --max-cost-nanos 100000000 --output eval-agent-cloud.json
+
+La cifra de ejemplo equivale a 0,10 USD estimados. Se conservan el ledger
+mensual, el presupuesto por llamada y el presupuesto por respuesta de la
+configuración; el límite adicional se aplica a toda la evaluación, incluidas
+reservas con coste desconocido. Usa solo el fixture sintético generado por
+la suite, no los datos de las webs configuradas. No ejecutes otras
+inferencias concurrentemente durante la comparación. Detén el proceso serve
+si usas el modelo local administrado para evitar conflictos en el puerto
+dedicado.
 El informe incluye los aciertos del conjunto original por separado, la vía
 de ejecución, intentos de inferencia, duración y los límites configurados.
 Usa un nombre de salida nuevo. Utiliza datos sintéticos, no los datos de
@@ -74,8 +85,9 @@ cuartiles, seguimiento e interpretación, ejecuta la suite independiente de seis
 
     python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --reliability --execute --output eval-reliability.json
 
-No combinar --reliability con --extended o --specialized. Usa el GGUF
-real configurado y datos sintéticos, incluyendo una coincidencia que solo
+No combinar --reliability con --extended o --specialized. Para Cloud,
+utiliza las mismas opciones de autorización y presupuesto anteriores.
+Usa el proveedor real configurado y datos sintéticos, incluyendo una coincidencia que solo
 existe en una consulta de Search Console y una pregunta explícita con
 historial. El informe conserva el código de proveedor cuando una llamada
 falla, sin registrar su cuerpo. El objetivo es que los casos directos
@@ -95,7 +107,12 @@ oráculos examinan resultados estructurados y la huella de la base original.
 El JSON incluye resultado, motivo de cierre, latencias, uso y traza por
 caso, modelo, revisión y versión de prompt. Los análisis parciales no
 aprueban casos de exactitud. La evaluación es deliberadamente estricta
-respecto a nombres de columnas y forma de salida; una respuesta equivalente
-con otro formato puede no aprobar. No certifica la corrección del texto libre
+respecto a la forma de salida. La revisión de oráculos structured-v3
+admite tanto la búsqueda de URL/título sin métricas como el resultado
+estructurado de page_contains cuando coincide exactamente el ámbito y la
+URL. El campo evidence_passed distingue datos de respaldo compatibles del
+cumplimiento del contrato estricto (passed), que incluye presentación o
+ruta de ejecución en determinados casos. Una respuesta en texto libre
+sin respaldo estructurado no se califica automáticamente como correcta. No certifica la corrección del texto libre
 ni inmunidad a prompt injection. Las pruebas simuladas se ejecutan en
 `tests/test_agent.py` y `tests/test_seo_presets.py`; no equivalen a validar el GGUF real.

@@ -1,4 +1,4 @@
-"""Grounded local SEO review: the model chooses checks, Python states facts.
+"""Grounded SEO review: the model chooses checks, Python states facts.
 
 The model cannot supply measurements, sources, URLs, causal findings or
 unrestricted prose in this narrow synthesis path. It selects a priority and
@@ -170,3 +170,32 @@ def render_review(review: PageReview, result: dict, *, spanish: bool) -> str:
                  "defects or traffic forecasts. Metrics are aggregate search data, not trends "
                  "or total visits.")
     return "\n".join(lines)
+
+
+
+def fallback_review(result: dict, *, spanish: bool) -> str:
+    """A transparent, deterministic review when model references are unusable.
+
+    Select at most five observed rows by impressions, breaking ties by display
+    order. This is a review heuristic, not evidence that these pages have
+    the highest expected improvement or that a title/content defect exists.
+    """
+    eligible = review_rows(result)
+    if not eligible:
+        raise ValueError("No eligible review rows")
+    impressions = result["columns"].index("impressions")
+    ranked = sorted(eligible, key=lambda i: (-result["rows"][i - 1][impressions], i))[:5]
+    priority = ranked[0]
+    review = PageReview(priority_row=priority, actions=[
+        ReviewAction(row=i, check="query_intent") for i in ranked
+    ])
+    label = (
+        "La interpretación del modelo no fue válida. Se ofrece una revisión automática "
+        "de respaldo, sin otra inferencia. Se priorizan las mayores impresiones "
+        "observadas, no una estimación del potencial de mejora."
+        if spanish else
+        "The model interpretation was invalid. This is an automatic fallback review "
+        "without another inference. Priority follows observed impressions, not an "
+        "estimate of improvement potential."
+    )
+    return label + "\n\n" + render_review(review, result, spanish=spanish)

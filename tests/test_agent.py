@@ -470,10 +470,30 @@ class AgentTests(unittest.TestCase):
                 self.assertEqual(len(captured), 2)
                 self.assertEqual(result["inference_attempts"], 2)
                 self.assertEqual(result["termination"], "repair_limit")
-                self.assertIn("pendiente su interpretación", result["blocks"][0]["content"])
+                self.assertIn("revisión automática de respaldo", result["blocks"][0]["content"])
+                self.assertIn("Observaciones verificadas", result["blocks"][0]["content"])
+                self.assertIn("no una estimación del potencial", result["blocks"][0]["content"])
                 evidence = next(b["value"] for b in result["blocks"] if "value" in b)
                 self.assertEqual([row[:3] for row in evidence["rows"]], expected)
+                self.assertTrue(evidence["review_row_numbers"])
                 self.assertEqual(result["tools"][-1]["error"], "invalid_finish")
+
+    def test_invalid_provider_synthesis_has_deterministic_review_without_retry(self) -> None:
+        from marketing_web_analytics.ai.providers import ProviderError
+        self._topic_comparison_data()
+        result, _, captured = self._run_steps([
+            {"step": {"tool": "page_analysis", "subject": "topic", "term": "GMAO",
+                      "metric": "clicks", "limit": 3, "goal": "seo"},
+             "presentation": "auto", "language": "es"},
+            ProviderError("PRIVATE", code="invalid_response")],
+            local_plan=True, question="Evalúa el potencial SEO de las páginas sobre GMAO")
+        self.assertEqual(len(captured), 2)
+        self.assertEqual(result["inference_attempts"], 2)
+        self.assertEqual(result["termination"], "provider_error")
+        self.assertIn("revisión automática de respaldo", result["blocks"][0]["content"])
+        self.assertIn("fila 2 (500", result["blocks"][0]["content"])
+        self.assertNotIn("PRIVATE", str(result))
+        self.assertEqual(result["tools"][-1]["error"], "invalid_response")
 
     def test_review_renders_computed_comparisons_and_no_unverified_text(self) -> None:
         from pydantic import ValidationError
@@ -601,6 +621,61 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["execution_mode"], "direct")
         self.assertEqual(result["blocks"][1]["value"]["rows"],
                          [["https://example.com/products",1,2,1,100.0]])
+
+    def test_explicit_keyword_total_and_single_graph_winner_are_normalized(self) -> None:
+        plan = {"step": {"tool": "query_contains", "term": "product", "group": "query",
+                         "sort": "clicks", "limit": 10}, "presentation": "table", "language": "es"}
+        result, _, captured = self._run_steps([plan], local_plan=True,
+            question="Muestra en una tabla el total de clics e impresiones de consultas que contienen literalmente product.")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["blocks"][0]["value"]["rows"][0][:3], ["total", 2, 200])
+        result, _, _ = self._run_steps([plan], local_plan=True,
+            question="Muestra el total de clics por consulta que contiene product, desglosado por consulta.")
+        self.assertEqual(result["blocks"][0]["value"]["group"], "query")
+        result, _, captured = self._run_steps([{
+            "step": {"tool": "graph", "operation": "degrees", "url": None, "limit": 10},
+            "presentation": "table", "language": "es"}], local_plan=True,
+            question="Muestra una tabla con la página más conectada según la suma de enlaces entrantes y salientes.")
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(result["blocks"][0]["value"]["rows"], [["https://example.com/products", 2, 1]])
+
+    def test_explicit_structural_request_repairs_wrong_family_without_extra_retry(self) -> None:
+        for question, operation, expected in (
+            ("Muestra una tabla de enlaces internos rotos del último rastreo.", "broken_links",
+             [["https://example.com/", "https://example.com/gone", 404]]),
+            ("Muestra una tabla de páginas huérfanas sin enlaces entrantes.", "orphan_candidates", None),
+        ):
+            with self.subTest(operation=operation):
+                result, _, captured = self._run_steps([
+                    {"step": {"tool": "specialized", "family": "seo"},
+                     "presentation": "table", "language": "es"},
+                    {"step": {"tool": "structure_issues", "operation": operation, "limit": 10},
+                     "presentation": "table", "language": "es"}],
+                    local_plan=True, question=question)
+                self.assertEqual([p["_schema"] for p in captured], ["LocalPlanStep", "StructurePlanStep"])
+                self.assertEqual(result["inference_attempts"], 2)
+                self.assertEqual(result["termination"], "completed")
+                rows = result["blocks"][1]["value"]["rows"]
+                if expected is not None:
+                    self.assertEqual(rows, expected)
+                else:
+                    self.assertEqual({row[0] for row in rows},
+                                     {"https://example.com/pending", "https://example.com/unlinked"})
+
+    def test_moving_average_is_not_silently_replaced_by_plain_series(self) -> None:
+        from marketing_web_analytics.ai.agent import LocalPlanStep, _direct_step, _specialist_hint
+        from marketing_web_analytics.ai.chat import ChatRequest
+
+        plan = LocalPlanStep.model_validate({
+            "step": {"tool": "daily_series", "sort": "clicks", "page": None,
+                     "query": None, "limit": 366}, "presentation": "line", "language": "es"})
+        question = "Muestra los clics diarios y su media móvil de 2 días."
+        request = ChatRequest(provider="llama_cpp", site_id="demo", start=self.start,
+                              end=self.end, question=question, advanced=True)
+        self.assertEqual(_specialist_hint(question), ("trend", "moving_average"))
+        self.assertIsNone(_direct_step(plan, request))
+        self.assertIsNone(_specialist_hint("Muestra los clics diarios sin media móvil."))
+        self.assertIsNone(_specialist_hint("Muestra una tendencia lineal y una media móvil."))
 
     def test_specialist_chart_and_evidence_preserve_format(self) -> None:
         result, _, captured = self._run_steps([
