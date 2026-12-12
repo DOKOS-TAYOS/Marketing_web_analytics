@@ -201,6 +201,34 @@ def _matches(identifier: str, result: dict) -> bool:
     raise ValueError("Unknown synthetic evaluation case")
 
 
+def _evidence_matches(identifier: str, result: dict) -> bool:
+    """Check structured supporting data separately from presentation and execution mode.
+
+    This does not grade the truth or completeness of free-text interpretations.
+    A matching evidence block does not make an otherwise incomplete answer pass.
+    """
+    if identifier == "text_winner":
+        return _matches(identifier, result)
+    if identifier in {"topic_interpretation", "global_after_topic"}:
+        tables = [b["value"] for b in result["blocks"]
+                  if b["type"] in {"result", "evidence"} and b["value"].get("kind") == "table"]
+        if identifier == "topic_interpretation":
+            return any(t.get("topic_pages", "").casefold() == "example" and
+                       [row[:3] for row in t["rows"]] == [
+                           ["https://example.com/guide", 12, 100],
+                           ["https://example.com/products", 2, 200],
+                           ["https://example.com/not-in-graph", 1, 10]] for t in tables)
+        return any(t.get("group") == "page" and "topic_pages" not in t
+                   and "match_mode" not in t and "page_contains" not in t
+                   and [row[:3] for row in t["rows"]] == [
+                       ["https://example.com/products", 2, 200],
+                       ["https://example.com/guide", 12, 100],
+                       ["https://example.com/not-in-graph", 1, 10]] for t in tables)
+    promoted = {**result, "blocks": [
+        {**b, "type": "result"} if b["type"] == "evidence" else b for b in result["blocks"]]}
+    return _matches(identifier, promoted)
+
+
 def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bool = False,
              reliability: bool = False, allow_cloud: bool = False,
              max_cost_nanos: int = 0) -> dict:
@@ -235,6 +263,7 @@ def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bo
                 result = answer_agent(dataset, request, engine, run_budget=budget)
                 unchanged = hashlib.sha256(dataset.database.read_bytes()).digest() == before
                 row.update(passed=unchanged and _matches(identifier, result),
+                           evidence_passed=unchanged and _evidence_matches(identifier, result),
                            source_unchanged=unchanged, termination=result["termination"],
                            usage=result["usage"], cost_nanos=result["cost_nanos"], tools=result["tools"],
                            blocks=result["blocks"], agent_id=result["agent_id"],
@@ -255,12 +284,13 @@ def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bo
     suite = ("advanced-synthetic-v2+reliability" if reliability else
              "advanced-synthetic-v2+presets+specialists" if specialized else
              "advanced-synthetic-v2+presets" if extended else "advanced-synthetic-v2")
-    return {"suite": suite, "provider": engine.provider.kind,
+    return {"suite": suite, "oracle_revision": "structured-v3", "provider": engine.provider.kind,
             "evaluation_budget_nanos": budget.limit if budget else None,
             "evaluation_committed_nanos": budget.committed if budget else None,
             "model": engine.model, "revision": engine.revision,
             "prompt_revision": PROMPT_REVISION, "cases": cases,
             "passed": sum(row["passed"] for row in cases), "total": len(selected),
+            "evidence_passed": sum(row.get("evidence_passed", False) for row in cases),
             "baseline_passed": 0 if reliability else sum(row["passed"] for row in cases[:len(CASES)]),
             "baseline_total": 0 if reliability else len(CASES),
             "inference_attempts": sum(row.get("inference_attempts", 0) for row in cases),
@@ -268,7 +298,7 @@ def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bo
             "settings": {"max_output_tokens": engine.provider.max_output_tokens,
                          "context_size": managed.config.context_size if managed else None,
                          "gpu_layers": managed.config.gpu_layers if managed else None},
-            "warning": "Strict structured-output acceptance; not a general semantic quality benchmark."}
+            "warning": "Strict acceptance and supporting evidence scores; neither grades free-text quality."}
 
 
 def main() -> None:
