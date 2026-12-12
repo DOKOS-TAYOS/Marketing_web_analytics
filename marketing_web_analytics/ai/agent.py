@@ -1066,7 +1066,7 @@ def _positive_quartile_plan(dataset: Dataset, request: ChatRequest) -> LocalPlan
         site_names = [re.escape(name) for name in (dataset.id, dataset.label) if name]
         site = r"(?:\s+(?:de|del)\s+(?:" + "|".join([*site_names, "sitio", "web"]) + r"))?"
         match = re.fullmatch(
-            prefix + r"(?:(?:de\s+(clics|impresiones)\s+)?de\s+(?:todas\s+)?las\s+p[aá]ginas"
+            prefix + r"(?:de\s+(clics|impresiones)\s+de\s+(?:todas\s+)?las\s+p[aá]ginas"
             + site + r"|de\s+las\s+p[aá]ginas\s+m[aá]s\s+visitadas" + site + r")"
             + suffix + r"[?.]?", previous, re.I)
         if match is None:
@@ -2109,7 +2109,22 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                 record(i + 1, "interpretation", "rejected", "invalid_finish", interpretation_started)
                             finally:
                                 AGENT_STEP.reset(interpretation_token)
-                        if termination != "completed":
+                        fallback_used = False
+                        if (structured_review and termination in {"repair_limit", "provider_error"}
+                                and trace[-1]["tool"] == "interpretation"
+                                and trace[-1]["error"] in {"invalid_finish", "invalid_response", "incomplete"}
+                                and monotonic() < deadline):
+                            # Do not retry failed synthesis or conceal its original
+                            # termination. Render a clearly labelled, bounded review
+                            # from the already verified rows, without calling AI.
+                            content = seo_review.fallback_review(result, spanish=local_plan.language == "es")
+                            candidate = [{"type": "markdown", "content": content},
+                                         {"type": "evidence" if local_plan.presentation == "text" else "result",
+                                          "ref": ref, "value": {**result, "review_row_numbers": True}}]
+                            if _json_size(candidate) <= MAX_DISPLAY_BYTES:
+                                blocks = candidate
+                                fallback_used = True
+                        if termination != "completed" and not fallback_used:
                             prefix = ("Se obtuvieron los datos, pero quedó pendiente su interpretación. "
                                       if local_plan.language == "es" else
                                       "Data was retrieved, but the interpretation is incomplete. ")
