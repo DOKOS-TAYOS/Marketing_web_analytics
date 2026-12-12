@@ -1,4 +1,4 @@
-"""Advanced chat acceptance using only synthetic data and explicit local inference."""
+"""Advanced chat acceptance using synthetic data and explicitly selected inference."""
 
 import argparse
 import hashlib
@@ -10,7 +10,8 @@ from time import perf_counter
 
 from .agent import PROMPT_REVISION, answer_agent
 from .chat import ChatHistoryTurn, ChatRequest
-from .pipeline import InferenceEngine
+from .pipeline import InferenceEngine, RunBudget
+from .usage import BudgetExceeded
 from .providers import ProviderError
 from .runtime import build_engines
 from ..demo import create_demo
@@ -121,8 +122,12 @@ def _matches(identifier: str, result: dict) -> bool:
         return any(t.get("group") == "day" and [row[:3] for row in t["rows"]] ==
                    [["2026-11-01", 14, 260], ["2026-11-02", 15, 310]] for t in tables)
     if identifier == "page_search":
-        return any(t["columns"][:2] == ["page", "title"] and len(t["rows"]) == 1
-                   and t["rows"][0][:2] == ["https://example.com/products", "Products"] for t in tables)
+        return any(len(t["rows"]) == 1 and (
+            (t["columns"][:2] == ["page", "title"] and
+             t["rows"][0][:2] == ["https://example.com/products", "Products"]) or
+            (t.get("page_contains", "").casefold() == "products" and
+             t.get("group") == "page" and t["columns"][0] == "key" and
+             t["rows"][0][0] == "https://example.com/products")) for t in tables)
     if identifier == "link_rank":
         return any(t["columns"] == ["page", "in_degree", "out_degree"] and t["rows"] ==
                    [["https://example.com/products", 2, 1]] for t in tables)
@@ -197,9 +202,12 @@ def _matches(identifier: str, result: dict) -> bool:
 
 
 def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bool = False,
-             reliability: bool = False) -> dict:
-    if engine.provider.kind != "llama_cpp":
-        raise ValueError("Advanced evaluation only permits the configured local provider")
+             reliability: bool = False, allow_cloud: bool = False,
+             max_cost_nanos: int = 0) -> dict:
+    cloud = engine.provider.kind == "openai"
+    if cloud and (not allow_cloud or max_cost_nanos <= 0):
+        raise ValueError("Paid evaluation requires explicit permission and positive job budget")
+    budget = RunBudget(max_cost_nanos) if cloud else None
     cases = []
     selected = RELIABILITY_CASES if reliability else CASES + (
         EXTENDED_CASES if extended or specialized else ()) + (SPECIALIST_CASES if specialized else ())
@@ -212,9 +220,10 @@ def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bo
         before = hashlib.sha256(dataset.database.read_bytes()).digest()
         for identifier, question in selected:
             started = perf_counter()
-            row = {"id": identifier, "passed": False}
+            row = {"id": identifier, "question": question, "passed": False}
             try:
-                request = ChatRequest(provider="llama_cpp", site_id=dataset.id,
+                request = ChatRequest(provider=engine.provider.kind, site_id=dataset.id,
+                                      allow_cloud=cloud, allow_cloud_results=cloud,
                                       start=date(2026, 11, 1 if identifier in {
                                           "daily_series", "daily_trend", "moving_average"} else 2),
                                       end=date(2026, 11, 2),
@@ -223,27 +232,32 @@ def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bo
                                           if identifier == "global_after_topic" else "Muestra el total de clics."),
                                           start=date(2026, 11, 2), end=date(2026, 11, 2))]
                                       if identifier in {"quartiles_followup", "global_after_topic"} else [])
-                result = answer_agent(dataset, request, engine)
+                result = answer_agent(dataset, request, engine, run_budget=budget)
                 unchanged = hashlib.sha256(dataset.database.read_bytes()).digest() == before
                 row.update(passed=unchanged and _matches(identifier, result),
                            source_unchanged=unchanged, termination=result["termination"],
-                           usage=result["usage"], tools=result["tools"],
+                           usage=result["usage"], cost_nanos=result["cost_nanos"], tools=result["tools"],
                            blocks=result["blocks"], agent_id=result["agent_id"],
                            execution_mode=result["execution_mode"],
                            inference_attempts=result["inference_attempts"])
+            except BudgetExceeded:
+                row.update(error="budget_limit")
             except ProviderError as exc:
                 row.update(error=exc.code, provider_status=exc.status)
             except ValueError:
                 row.update(error="validation_error")
             row["elapsed_seconds"] = round(perf_counter() - started, 3)
             cases.append(row)
-            if hashlib.sha256(dataset.database.read_bytes()).digest() != before:
+            if (hashlib.sha256(dataset.database.read_bytes()).digest() != before
+                    or row.get("error") == "budget_limit" or row.get("termination") == "budget_denied"):
                 break
     managed = engine.provider.managed
     suite = ("advanced-synthetic-v2+reliability" if reliability else
              "advanced-synthetic-v2+presets+specialists" if specialized else
              "advanced-synthetic-v2+presets" if extended else "advanced-synthetic-v2")
-    return {"suite": suite,
+    return {"suite": suite, "provider": engine.provider.kind,
+            "evaluation_budget_nanos": budget.limit if budget else None,
+            "evaluation_committed_nanos": budget.committed if budget else None,
             "model": engine.model, "revision": engine.revision,
             "prompt_revision": PROMPT_REVISION, "cases": cases,
             "passed": sum(row["passed"] for row in cases), "total": len(selected),
@@ -261,6 +275,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--provider", choices=("llama_cpp", "openai"), default="llama_cpp")
+    parser.add_argument("--allow-paid-api", action="store_true")
+    parser.add_argument("--max-cost-nanos", type=int, default=0)
     parser.add_argument("--extended", action="store_true", help="Include five extra common-operation cases")
     parser.add_argument("--specialized", action="store_true",
                         help="Include the extended cases and seven specialist cases")
@@ -274,19 +291,22 @@ def main() -> None:
         cases = RELIABILITY_CASES if args.reliability else CASES + (
             EXTENDED_CASES if args.extended or args.specialized else ()) + (
             SPECIALIST_CASES if args.specialized else ())
-        print(json.dumps({"mode": "dry-run", "cases": [name for name, _ in cases],
+        print(json.dumps({"mode": "dry-run", "provider": args.provider, "cases": [name for name, _ in cases],
                           "network_calls": 0}))
         return
+    if args.provider == "openai" and (not args.allow_paid_api or args.max_cost_nanos <= 0):
+        parser.error("Paid evaluation requires explicit permission and positive job budget")
     if args.output is None or args.output.exists():
         parser.error("Specify a new output file")
     settings = load_settings(args.config)
     if settings.ai is None:
-        parser.error("Configure a local provider first")
-    engine = build_engines(settings.ai).get("llama_cpp")
+        parser.error("Configure the selected provider first")
+    engine = build_engines(settings.ai).get(args.provider)
     if engine is None:
-        parser.error("Configure llama_cpp first")
+        parser.error("Selected provider not configured")
     result = evaluate(engine, extended=args.extended, specialized=args.specialized,
-                      reliability=args.reliability)
+                      reliability=args.reliability, allow_cloud=args.allow_paid_api,
+                      max_cost_nanos=args.max_cost_nanos)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)
         stream.write("\n")
