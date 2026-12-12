@@ -1417,9 +1417,15 @@ def _prior_page(request: ChatRequest) -> str | None:
         return None
     if re.search(r"https?://", request.question):
         return None
-    prior = request.history[-1].question
-    urls = re.findall(r"https?://[^\s<>\"'«»]+", prior)
-    return urls[0].rstrip(".,;") if len(urls) == 1 else None
+    # Traverse only a contiguous chain of explicit same-page references.
+    # An intervening independent or ambiguous question is a hard barrier.
+    for turn in reversed(request.history):
+        urls = re.findall(r"https?://[^\s<>\"'«»]+", turn.question)
+        if urls:
+            return urls[0].rstrip(".,;") if len(urls) == 1 else None
+        if not re.search(r"\b(?:misma p[aá]gina|same page|misma URL|same URL)\b", turn.question, re.I):
+            return None
+    return None
 
 
 def _literal_filter(value: str, request: ChatRequest, *, page: bool) -> bool:
