@@ -470,10 +470,30 @@ class AgentTests(unittest.TestCase):
                 self.assertEqual(len(captured), 2)
                 self.assertEqual(result["inference_attempts"], 2)
                 self.assertEqual(result["termination"], "repair_limit")
-                self.assertIn("pendiente su interpretación", result["blocks"][0]["content"])
+                self.assertIn("revisión automática de respaldo", result["blocks"][0]["content"])
+                self.assertIn("Observaciones verificadas", result["blocks"][0]["content"])
+                self.assertIn("no una estimación del potencial", result["blocks"][0]["content"])
                 evidence = next(b["value"] for b in result["blocks"] if "value" in b)
                 self.assertEqual([row[:3] for row in evidence["rows"]], expected)
+                self.assertTrue(evidence["review_row_numbers"])
                 self.assertEqual(result["tools"][-1]["error"], "invalid_finish")
+
+    def test_invalid_provider_synthesis_has_deterministic_review_without_retry(self) -> None:
+        from marketing_web_analytics.ai.providers import ProviderError
+        self._topic_comparison_data()
+        result, _, captured = self._run_steps([
+            {"step": {"tool": "page_analysis", "subject": "topic", "term": "GMAO",
+                      "metric": "clicks", "limit": 3, "goal": "seo"},
+             "presentation": "auto", "language": "es"},
+            ProviderError("PRIVATE", code="invalid_response")],
+            local_plan=True, question="Evalúa el potencial SEO de las páginas sobre GMAO")
+        self.assertEqual(len(captured), 2)
+        self.assertEqual(result["inference_attempts"], 2)
+        self.assertEqual(result["termination"], "provider_error")
+        self.assertIn("revisión automática de respaldo", result["blocks"][0]["content"])
+        self.assertIn("fila 2 (500", result["blocks"][0]["content"])
+        self.assertNotIn("PRIVATE", str(result))
+        self.assertEqual(result["tools"][-1]["error"], "invalid_response")
 
     def test_review_renders_computed_comparisons_and_no_unverified_text(self) -> None:
         from pydantic import ValidationError
