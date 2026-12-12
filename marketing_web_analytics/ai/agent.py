@@ -1202,10 +1202,41 @@ def _personal_age_question(request: ChatRequest) -> bool:
         request.question, re.I) is not None
 
 
+def _specialist_hint(question: str) -> tuple[str, str] | None:
+    """Identify an explicitly named analysis, not a complete executable plan.
+
+    Do not silently substitute an ordinary ranking/series for a requested
+    structural or statistical operation. The specialist still interprets
+    filters, presentation and parameters; multiple operations delegate.
+    """
+    patterns = (
+        ("structure", "broken_links", r"\b(?:enlaces?(?: internos?)? rotos?|broken (?:internal )?links?)\b"),
+        ("structure", "orphan_candidates", r"\b(?:p[aá]ginas? hu[eé]rfanas?|orphan pages?)\b"),
+        ("trend", "moving_average", r"\b(?:medias? m[oó]viles?|media m[oó]vil|moving averages?)\b"),
+        ("trend", "trend", r"\b(?:tendencias? lineal(?:es)?|linear trends?|pendiente por d[ií]a|slope per day)\b"),
+    )
+    matches = [(family, operation) for family, operation, pattern in patterns
+               if re.search(pattern, question, re.I)]
+    # Negation and simultaneous requests are not a basis for a repair.
+    if len(matches) != 1 or re.search(
+            r"\b(?:sin|no|without|except|excepto|adem[aá]s|also|versus|vs)\b", question, re.I):
+        return None
+    return matches[0]
+
+
+def _specialist_matches(step: Args, hint: tuple[str, str]) -> bool:
+    family, operation = hint
+    return ((family == "structure" and isinstance(step, StructureIssues))
+            or (family == "trend" and isinstance(step, DailyAnalysis))) and step.operation == operation
+
+
 def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
     """Compile a preset to an existing scoped, validated read-only tool."""
     step = plan.step
     if plan.language == "other" or isinstance(step, (Family, Delegate, Decline)):
+        return None
+    hint = _specialist_hint(request.question)
+    if hint is not None and not _specialist_matches(step, hint):
         return None
     if isinstance(step, _SPECIALIST_STEPS):
         if (request.provider == "openai" and isinstance(step, (ComparePrevious, TrafficChanges))
@@ -1731,6 +1762,13 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                 if isinstance(local_plan, LocalPlanStep) and literal_plan is None:
                     local_plan = _repair_topic_intent(local_plan, request, dataset)
                     step = local_plan.step
+                    hint = _specialist_hint(request.question)
+                    if (hint is not None and local_plan.language != "other"
+                            and not isinstance(step, (Delegate, Decline))
+                            and not _specialist_matches(step, hint)):
+                        # Give the appropriate specialist one bounded planning
+                        # step, instead of completing an unrelated direct report.
+                        step = Family(tool="specialized", family=hint[0])
                 if local_plan is not None:
                     if isinstance(step, Family):
                         # One specialization call only, and reserve enough
