@@ -148,6 +148,59 @@ class SharedPlannerTests(unittest.TestCase):
         self.assertEqual(parent.committed, 8)
         self.assertEqual(second.committed, 2)
 
+    def test_positive_click_followup_uses_current_dates_and_no_model(self) -> None:
+        from marketing_web_analytics.ai.agent import answer_agent, _positive_quartile_plan
+        from marketing_web_analytics.ai.chat import ChatHistoryTurn, ChatRequest
+        from marketing_web_analytics.ai.pipeline import InferenceEngine
+        from marketing_web_analytics.ai.providers import StructuredProvider
+        from marketing_web_analytics.analytics import store_day
+        from marketing_web_analytics.demo import create_demo
+        from marketing_web_analytics.gsc import SearchDay, SearchRow
+        from marketing_web_analytics.server.settings import Dataset
+
+        root = Path(self.temp.name) / "demo"
+        create_demo(root)
+        dataset = Dataset("demo", "Demo", root / "graph.json",
+                          root / "analytics.sqlite", "sc-domain:example.com")
+        day = date(2026, 11, 3)
+        store_day(dataset.database, SearchDay(dataset.property, day, (
+            SearchRow("https://example.com/a", "first", 1, 10, 2.0),
+            SearchRow("https://example.com/b", "first", 4, 20, 2.0),
+            SearchRow("https://example.com/c", "first", 8, 40, 2.0),
+            SearchRow("https://example.com/d", "first", 0, 100, 2.0),
+        ), 1, "visible_exhausted"))
+        prior = ChatHistoryTurn(question="Hazme un cuartil de las páginas más visitadas de Demo",
+                                start=date(2026, 11, 2), end=date(2026, 11, 2))
+        local = InferenceEngine(StructuredProvider("llama_cpp", "http://127.0.0.1:8080/v1", ""),
+                                "synthetic", "v1")
+        for engine in (local, self.engine):
+            cloud = engine.provider.kind == "openai"
+            request = ChatRequest(provider=engine.provider.kind, site_id=dataset.id,
+                                  start=day, end=day, question="Vale, hazlo solo de las que sí tienen clics",
+                                  advanced=True, allow_cloud=cloud, allow_cloud_results=cloud,
+                                  history=[ChatHistoryTurn(question="Páginas relacionadas con Products"), prior])
+            with self.subTest(provider=engine.provider.kind), patch.object(
+                    StructuredProvider, "generate") as generate:
+                result = answer_agent(dataset, request, engine)
+                generate.assert_not_called()
+            self.assertEqual(result["termination"], "completed")
+            self.assertEqual(result["inference_attempts"], 0)
+            self.assertFalse(result["context_independent"])
+            value = result["blocks"][1]["value"]
+            self.assertEqual(value["population_filter"], "positive_clicks")
+            self.assertEqual(value["population_pages"], 3)
+            self.assertEqual(value["quartiles"], {"q1": 2.5, "q2": 4, "q3": 6.0})
+            self.assertEqual(value["rows"], [["https://example.com/c", 8, 40]])
+            for history in ([], [prior, ChatHistoryTurn(question="Páginas relacionadas con Products")],
+                            [ChatHistoryTurn(question="Hazme un cuartil de las páginas más visitadas de Products")]):
+                self.assertIsNone(_positive_quartile_plan(dataset, request.model_copy(update={"history": history})))
+            explicit = request.model_copy(update={
+                "question": "Calcula los cuartiles de clics de las páginas con clics positivos", "history": []})
+            with patch.object(StructuredProvider, "generate") as generate:
+                self.assertEqual(answer_agent(dataset, explicit, engine)["blocks"][1]["value"], value)
+                generate.assert_not_called()
+        self.assertEqual(self.engine.ledger.summary()["requests"], 0)
+
     def test_cloud_specialist_cannot_invent_previous_period(self) -> None:
         from marketing_web_analytics.ai.agent import CloudPlanStep, _direct_step
         from marketing_web_analytics.ai.chat import ChatRequest
