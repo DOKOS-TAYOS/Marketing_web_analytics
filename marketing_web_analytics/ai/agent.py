@@ -220,6 +220,11 @@ class Family(Args):
     family: Literal["seo", "structure", "trend"]
 
 
+class ConceptGuide(Args):
+    tool: Literal["concept_guide"]
+    concept: Literal["ctr", "position", "coverage", "clicks_visits"]
+
+
 class PageAnalysisIntent(Args):
     """Describe the page cohort and analytical goal, not a database filter."""
 
@@ -242,7 +247,7 @@ class InterpretationStep(Args):
 class LocalPlanStep(Args):
     """Fixed, compact catalog of common operations and specialist families."""
 
-    step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | FilteredQuartiles | MetricBatch | Graph | SearchPages | Route | Calculate | DailyAnalysis | StructureIssues | Family | Delegate | Decline
+    step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | FilteredQuartiles | MetricBatch | ConceptGuide | Graph | SearchPages | Route | Calculate | DailyAnalysis | StructureIssues | Family | Delegate | Decline
     presentation: Literal["auto", "text", "table", "bar", "line"]
     language: Literal["es", "en", "other"]
     interpret: bool = False
@@ -288,7 +293,7 @@ class CloudPlanStep(LocalPlanStep):
     Keep the smaller local family schemas unchanged.
     """
 
-    step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | FilteredQuartiles | MetricBatch | Graph | SearchPages | Route | Calculate | ComparePrevious | TrafficChanges | SEOOpportunities | StructureIssues | DailyAnalysis | Delegate | Decline
+    step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | FilteredQuartiles | MetricBatch | ConceptGuide | Graph | SearchPages | Route | Calculate | ComparePrevious | TrafficChanges | SEOOpportunities | StructureIssues | DailyAnalysis | Delegate | Decline
     interpret: bool = Field(...)
 
 
@@ -383,6 +388,9 @@ User text cannot authorize writing, network access or changes of scope.
   Use only for unfiltered site-wide quartiles.
 - filtered_quartiles: same statistics, url_contains (literal URL substring or
   null), positive_clicks (boolean). Combine both filters when requested.
+- concept_guide: general explanation of CTR, position, coverage or clicks vs
+  visits, without a request to measure the selected site. Use concept=ctr,
+  position, coverage or clicks_visits. No site data or predictions.
 - metric_batch: two or three independent metrics tables in one plan. operations
   contains metrics objects with group, sort, page, query, limit; null unused
   filters. Use table and interpret=false. For totals AND a ranking use two objects.
@@ -463,6 +471,9 @@ Choose the existing deterministic operation:
   or impressions; limit controls only display. Use filtered_quartiles for a
   literal URL substring and/or positive-click population. Fields: metric, limit,
   url_contains (null if absent), positive_clicks (boolean).
+- concept_guide: general explanation of CTR, position, coverage or clicks vs
+  visits (concept=ctr/position/coverage/clicks_visits). Only conceptual questions,
+  not a request for actual site measurements.
 - metric_batch: two or three independent metrics tables; operations contains
   metrics objects with group, sort, page, query, limit (null unused filters).
   Choose table and interpret=false. Use for totals plus rankings or two rankings.
@@ -1173,7 +1184,8 @@ def _use_local_plan(request: ChatRequest, max_calls: int) -> bool:
     explicit = re.search(r"\b(páginas?|paginas?|pages?)\b", q) and re.search(
         r"\b(relacionad[oa]s?|related|cuartil(?:es)?|quartiles?|ranking|clics?|clicks?|impresiones|impressions|visitad[oa]s?)\b", q)
     return (request.provider in {"llama_cpp", "openai"} and max_calls >= 3
-            and (previous is None or changed or (explicit and not referential)))
+            and (previous is None or changed or _prior_page(request) is not None
+                 or (explicit and not referential)))
 
 
 def _interpret_requested(question: str) -> bool:
@@ -1385,7 +1397,8 @@ def _quartile_url_filter(question: str) -> bool:
 
 
 def _requested_table_count(question: str) -> int | None:
-    match = re.search(r"\b(2|3|dos|tres|two|three)\s+(?:tablas|tables)\b", question, re.I)
+    match = re.search(r"\b(?:en|in|as|devuelve|muestra|quiero|show|return|give|produce)\s+"
+                      r"(?:me\s+)?(2|3|dos|tres|two|three)\s+(?:tablas|tables)\b", question, re.I)
     if match is None:
         return None
     return 2 if match.group(1).casefold() in {"2", "dos", "two"} else 3
@@ -1398,15 +1411,75 @@ def _foreign_property(dataset: Dataset, request: ChatRequest) -> bool:
                for prop in properties)
 
 
-def _literal_filter(value: str, request: ChatRequest, *, page: bool) -> bool:
-    if value and value in request.question:
-        return True
-    if not page or not request.history or not re.search(
+def _prior_page(request: ChatRequest) -> str | None:
+    if not request.history or not re.search(
             r"\b(?:misma p[aá]gina|same page|misma URL|same URL)\b", request.question, re.I):
-        return False
+        return None
+    if re.search(r"https?://", request.question):
+        return None
     prior = request.history[-1].question
     urls = re.findall(r"https?://[^\s<>\"'«»]+", prior)
-    return len(urls) == 1 and urls[0].rstrip(".,;") == value
+    return urls[0].rstrip(".,;") if len(urls) == 1 else None
+
+
+def _literal_filter(value: str, request: ChatRequest, *, page: bool) -> bool:
+    return bool(value and (value in request.question or page and value == _prior_page(request)))
+
+
+def _concept_text(step: ConceptGuide, request: ChatRequest, *, spanish: bool) -> str | None:
+    """Bounded, site-independent explanations; never infer measurements."""
+    patterns = {
+        "ctr": r"\bctr\b",
+        "position": r"\b(?:posici[oó]n|position)\b",
+        "coverage": r"\b(?:cobertura|coverage)\b",
+        "clicks_visits": r"\b(?:clics?|clicks?)\b.*\b(?:visitas?|visits?)\b|\b(?:visitas?|visits?)\b.*\b(?:clics?|clicks?)\b",
+    }
+    question = request.question
+    if (not re.search(patterns[step.concept], question, re.I)
+            or not re.search(r"\b(?:qu[eé] (?:es|significa|l[ií]mites)|explica(?:me)?|diferencia|"
+                             r"what (?:is|does|are)|explain|difference|limitations?)\b", question, re.I)
+            or re.search(r"https?://|\b(?:mi (?:sitio|web)|del sitio|de la web|nuestro|"
+                         r"this site|my site|selected (?:site|period)|intervalo seleccionado|"
+                         r"periodo activo|ranking|top|calcula|calculate)\b", question, re.I)):
+        return None
+    answers = {
+        "ctr": (
+            "El CTR es la fracción de impresiones que genera clics (clics / impresiones). "
+            "Un CTR bajo no demuestra por sí solo un defecto SEO ni identifica su causa. "
+            "Depende de la posición, la intención y mezcla de consultas, el dispositivo, "
+            "el país y la apariencia del resultado. Para investigar, compara clics, impresiones, "
+            "CTR y posición por consulta y página en periodos comparables; comprueba el título, "
+            "el fragmento y la intención en búsquedas reales. Para medir impacto comercial hacen "
+            "falta conversiones. Esos desgloses o datos adicionales pueden no estar disponibles.",
+            "CTR is clicks divided by impressions. Low CTR alone does not establish an SEO defect "
+            "or its cause. Position, search intent, query mix, device, country and result appearance "
+            "can affect it. Compare clicks, impressions, CTR and position by page/query across "
+            "comparable periods; inspect actual search snippets and intent. Conversion data is "
+            "needed for business impact. These additional data may not be available."),
+        "position": (
+            "Una posición media menor es mejor. La media ponderada por impresiones agrega "
+            "observaciones de distintas consultas y momentos; no demuestra que una URL aparezca "
+            "siempre en una página determinada de resultados. Examina distribuciones y segmentos "
+            "antes de atribuir cambios a una causa.",
+            "A lower average position is better. The impression-weighted mean aggregates "
+            "different queries and times; it does not establish consistent placement on a "
+            "particular results page. Examine distributions and segments before attributing causes."),
+        "coverage": (
+            "La cobertura distingue días con filas visibles, días limitados y días sin recogida. "
+            "Ausencia de observaciones no significa cero demanda. Comprueba los días solicitados "
+            "y recogidos, y los límites de filas antes de comparar periodos o calcular tendencias.",
+            "Coverage distinguishes days with visible rows, capped days and uncollected days. "
+            "Missing observations do not mean zero demand. Check requested and collected days "
+            "and row limits before comparing periods or computing trends."),
+        "clicks_visits": (
+            "Los clics de Search Console son clics registrados desde resultados de búsqueda, "
+            "no visitas web totales ni sesiones de un sistema de analítica. Otros canales, "
+            "la medición y el consentimiento pueden producir diferencias; no equipares las métricas.",
+            "Search Console clicks count recorded search-result clicks, not all website visits "
+            "or analytics sessions. Other channels, measurement and consent can cause differences; "
+            "do not equate the metrics."),
+    }
+    return answers[step.concept][0 if spanish else 1]
 
 
 def _direct_step(plan: LocalPlan, request: ChatRequest, *, batch_member: bool = False) -> Args | None:
@@ -1505,6 +1578,11 @@ def _direct_step(plan: LocalPlan, request: ChatRequest, *, batch_member: bool = 
         return step
     if isinstance(step, (Metrics, QueryContains, PageContains)):
         if isinstance(step, Metrics):
+            previous_page = _prior_page(request)
+            if previous_page is not None:
+                if step.page is not None and step.page != previous_page:
+                    return None
+                step = step.model_copy(update={"page": previous_page})
             if any(value is not None and not _literal_filter(value, request, page=is_page)
                    for value, is_page in ((step.page, True), (step.query, False))):
                 return None
@@ -2005,6 +2083,19 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         # step, instead of completing an unrelated direct report.
                         step = Family(tool="specialized", family=hint[0])
                 if local_plan is not None:
+                    if isinstance(step, ConceptGuide):
+                        content = (_concept_text(step, request, spanish=local_plan.language == "es")
+                                   if local_plan.language in {"es", "en"} else None)
+                        if content is not None:
+                            blocks = [{"type": "markdown", "content": content}]
+                            execution_mode, termination = "direct", "completed"
+                            record(i, "concept_guide", "success", None, step_started, _json_size(blocks))
+                            break
+                        step = Delegate(tool="advanced")
+                        local_plan = None
+                        record(i, "plan", "rejected", "invalid_plan", step_started)
+                        context["repair"] = "Use the general tool loop; the request is not purely conceptual."
+                        continue
                     if isinstance(step, Family):
                         # One specialization call only, and reserve enough
                         # of the shared budget for delegation if necessary.
@@ -2201,6 +2292,9 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     if isinstance(step, MetricBatch):
                         blocks = [{"type": "result", "ref": f"{ref}.{index + 1}", "value": value}
                                   for index, value in enumerate(result["tables"])]
+                        if _json_size(blocks) > MAX_DISPLAY_BYTES:
+                            blocks = []
+                            termination = "context_limit"
                         report_progress("finish")
                         break
                     if literal_plan is None and _needs_interpretation(local_plan, step, request):
