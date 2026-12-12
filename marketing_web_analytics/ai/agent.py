@@ -930,6 +930,20 @@ class Tools:
             if isinstance(step, StructureIssues):
                 return seo_presets.structure_issues(self.dataset, step.operation, step.limit)
             if isinstance(step, DailyAnalysis):
+                hint = _specialist_hint(self.request.question)
+                if hint is not None and hint[0] == "trend" and step.operation != hint[1]:
+                    raise ValueError("Wrong requested daily operation")
+                requested = [metric for metric, pattern in (
+                    ("clicks", r"\b(?:clics?|clicks?)\b"),
+                    ("impressions", r"\b(?:impresiones|impressions)\b"))
+                    if re.search(pattern, self.request.question, re.I)]
+                if len(requested) == 1 and step.metric != requested[0]:
+                    raise ValueError("Wrong requested daily metric")
+                if step.operation == "moving_average":
+                    windows = set(re.findall(r"\b(\d+)\s*[- ]?\s*(?:d[ií]as?|days?)\b",
+                                             self.request.question, re.I))
+                    if len(windows) == 1 and step.window != int(next(iter(windows))):
+                        raise ValueError("Wrong requested moving-average window")
                 return seo_presets.daily_analysis(self.dataset, self.request, step.operation,
                                                   step.metric, step.window)
         if isinstance(step, Schema):
@@ -971,13 +985,12 @@ class Tools:
             return {"kind": "metric_batch", "tables": [self.run(op) for op in step.operations]}
         if isinstance(step, TrafficQuartiles):
             if isinstance(step, FilteredQuartiles):
-                if (step.url_contains is not None and
-                        step.url_contains.casefold() not in self.request.question.casefold()):
-                    raise ValueError("URL filter requires a literal user term")
-                if step.url_contains is None and (not step.positive_clicks or _quartile_url_filter(self.request.question)):
-                    raise ValueError("Filtered quartiles require a filter")
-            elif not isinstance(step, PositiveClickQuartiles) and _quartile_url_filter(self.request.question):
-                raise ValueError("Use filtered_quartiles for a URL-filtered population")
+                if not _quartile_filters_match(step, self.request) or (
+                        not step.positive_clicks and step.url_contains is None):
+                    raise ValueError("Invalid or incomplete population filters")
+            elif not isinstance(step, PositiveClickQuartiles) and (
+                    _quartile_url_filter(self.request.question) or _positive_click_filter(self.request.question)):
+                raise ValueError("Use filtered_quartiles for the requested population")
             return page_insights.traffic_quartiles(self.dataset, self.request.start, self.request.end,
                                                    step.metric, step.limit,
                                                    positive_clicks=(step.positive_clicks if isinstance(step, FilteredQuartiles)
@@ -1391,9 +1404,27 @@ def _repair_graph_overview(plan: LocalPlanStep, request: ChatRequest) -> LocalPl
 
 
 def _quartile_url_filter(question: str) -> bool:
-    return bool(re.search(r"\b(?:cuartiles?|quartiles?)\b", question, re.I)
+    return bool(re.search(r"\b(?:cuartiles?|quartiles?|Q[123])\b", question, re.I)
                 and re.search(r"\b(?:URL|URLs)\b", question, re.I)
                 and re.search(r"\b(?:contiene[n]?|contains?|containing|substring)\b", question, re.I))
+
+
+def _positive_click_filter(question: str) -> bool:
+    return bool(re.search(r"\b(?:clics?|clicks?)\s+(?:positiv[oa]s?|positive|>\s*0|no nulos?|nonzero)\b|"
+                          r"\b(?:positive|nonzero|non-zero)\s+clicks?\b|"
+                          r"\b(?:al menos un clic|at least one click|que (?:s[ií] )?tienen clics)\b",
+                          question, re.I))
+
+
+def _quartile_filters_match(step: FilteredQuartiles, request: ChatRequest) -> bool:
+    question = request.question
+    if step.positive_clicks != _positive_click_filter(question):
+        return False
+    if _quartile_url_filter(question) != (step.url_contains is not None):
+        return False
+    return (step.url_contains is None or
+            1 <= len(step.url_contains.strip()) <= 200 and
+            step.url_contains.casefold() in question.casefold())
 
 
 def _requested_table_count(question: str) -> int | None:
@@ -1567,13 +1598,11 @@ def _direct_step(plan: LocalPlan, request: ChatRequest, *, batch_member: bool = 
         return step.model_copy(update={"operations": operations})
     if isinstance(step, TrafficQuartiles):
         if isinstance(step, FilteredQuartiles):
-            if (step.url_contains is not None and
-                    (not 1 <= len(step.url_contains.strip()) <= 200
-                     or step.url_contains.casefold() not in request.question.casefold())):
+            if not _quartile_filters_match(step, request) or (
+                    step.url_contains is None and not step.positive_clicks):
                 return None
-            if step.url_contains is None and (not step.positive_clicks or _quartile_url_filter(request.question)):
-                return None
-        elif not isinstance(step, PositiveClickQuartiles) and _quartile_url_filter(request.question):
+        elif not isinstance(step, PositiveClickQuartiles) and (
+                _quartile_url_filter(request.question) or _positive_click_filter(request.question)):
             return None
         return step if 1 <= step.limit <= 50 and plan.presentation not in {"bar", "line"} else None
     if isinstance(step, TopicPages):
@@ -2172,6 +2201,12 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             for block in candidate:
                                 if block["type"] == "evidence" and block["value"].get("kind") == "table":
                                     block["type"] = "result"
+                        hint = _specialist_hint(request.question)
+                        if (hint is not None and hint[0] == "trend" and not any(
+                                b["type"] in {"result", "evidence"} and
+                                b["value"].get("analysis_available") is not None
+                                for b in candidate)):
+                            raise ValueError("Daily analysis requires verified calendar-day evidence")
                         required_tables = _requested_table_count(request.question)
                         if required_tables is not None and len({
                                 b["ref"] for b in candidate if b["type"] == "result"
@@ -2273,7 +2308,9 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         hint = {
                             "sql": "Use SELECT over observations or coverage only; aggregate and use unique aliases.",
                             "chart": "Use an existing table ref, exact columns and 1-4 numeric y series.",
-                            "statistics": "Use an existing table ref and valid numeric columns/window.",
+                            "statistics": "Use valid numeric columns/window; calendar-day averages need complete coverage. Prefer daily_analysis.",
+                            "filtered_quartiles": "Use literal URL and positive-click filters explicitly requested by the user.",
+                            "daily_analysis": "Use the requested daily metric, operation and window; no unsupported filters.",
                             "metrics": "Use valid exact filters and limit 1-50 (day up to 366).",
                             "query_contains": "Use a literal substring of 1-200 characters and a valid group/limit.",
                             "page_contains": "Use a literal URL/title substring of 1-200 characters and limit 1-50.",
