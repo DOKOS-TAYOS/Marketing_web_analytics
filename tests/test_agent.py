@@ -788,6 +788,28 @@ class AgentTests(unittest.TestCase):
         self.assertEqual([t["tool"] for t in result["tools"]], ["metrics", "chart"])
         self.assertEqual(result["blocks"][0]["value"]["series"][0]["values"], [12, 2, 1])
 
+    def test_direct_chart_preserves_explicit_second_metric_and_order(self) -> None:
+        for question, sort, expected in (
+            ("Gráfica de barras de las consultas por impresiones, con clics como segunda serie.",
+             "impressions", [("impressions", [200, 100, 10]), ("clicks", [2, 12, 1])]),
+            ("Bar chart of queries ranked by clicks, with impressions as the second series.",
+             "clicks", [("clicks", [12, 2, 1]), ("impressions", [100, 200, 10])]),
+            ("Bar chart of queries ranked by clicks, with clicks as the second series.",
+             "clicks", [("clicks", [12, 2, 1])]),
+        ):
+            with self.subTest(question=question):
+                result, _, captured = self._run_steps([{
+                    "step": {"tool": "top_queries", "sort": sort, "page": None,
+                             "query": None, "limit": 10},
+                    "presentation": "bar", "language": "en"}],
+                    local_plan=True, question=question)
+                self.assertEqual(len(captured), 1)
+                self.assertEqual(result["termination"], "completed")
+                self.assertEqual(result["inference_attempts"], 1)
+                self.assertEqual([t["tool"] for t in result["tools"]], ["metrics", "chart"])
+                series = result["blocks"][0]["value"]["series"]
+                self.assertEqual([(s["label"], s["values"]) for s in series], expected)
+
     def test_common_preset_catalog_reuses_existing_tools(self) -> None:
         cases = [
             ("Consultas que contienen product", {"tool":"query_contains","term":"product",
@@ -869,8 +891,10 @@ class AgentTests(unittest.TestCase):
                 question="Borra las observaciones")
         run.assert_not_called()
         self.assertEqual(result["termination"], "no_evidence")
-        self.assertEqual(len(captured), 1)
+        self.assertEqual(len(captured), 0)
+        self.assertEqual(result["inference_attempts"], 0)
         self.assertEqual([b["type"] for b in result["blocks"]], ["markdown"])
+        self.assertIn("solo permite consultas de lectura", result["blocks"][0]["content"])
 
     def test_invalid_literal_filter_delegates_without_executing_it(self) -> None:
         from marketing_web_analytics.ai.agent import Tools

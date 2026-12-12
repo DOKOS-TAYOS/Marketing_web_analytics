@@ -357,6 +357,7 @@ const CHAT_STAGE_LABELS=Object.freeze({
  finish:"Elaborando la respuesta…",metrics:"Consultando las métricas de búsqueda…",
  query_contains:"Consultando métricas de términos…",page_contains:"Consultando métricas de páginas…",
  topic_pages:"Buscando evidencias del tema…",traffic_quartiles:"Calculando los cuartiles de tráfico…",
+ filtered_quartiles:"Calculando los cuartiles de la población filtrada…",metric_batch:"Consultando varias tablas de métricas…",
  compare_previous:"Comparando los periodos…",graph_overview:"Analizando la estructura de la web…",
  search_content:"Buscando en los documentos almacenados…",schema:"Consultando el esquema de datos…",
  sql:"Consultando la base de datos…",calculate:"Realizando los cálculos…",

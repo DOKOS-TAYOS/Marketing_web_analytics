@@ -150,6 +150,7 @@ En el agente general, el orquestador solicita una decisión JSON validada por pa
 | metrics | SQL fijo, agregación directa y cobertura |
 | topic_pages | Páginas relacionadas por coincidencia literal en URL, título, contenido almacenado del snapshot actual o consulta observada del intervalo; indica las fuentes y agrega todas las consultas de cada página. Sin observaciones las métricas son desconocidas. |
 | traffic_quartiles | Q1/Q2/Q3 inclusivos sobre todas las páginas observadas, por clics o impresiones; listado del cuarto superior, limitado solo en presentación |
+| filtered_quartiles | Cuartiles sobre la población observada restringida por fragmento literal de URL, clics positivos o ambos |
 | query_contains | Métricas de consultas que contienen un fragmento literal (sin comodines; mayúsculas ASCII indistintas), desglosadas por página, consulta o día, o como total |
 | sql | SQLite de solo lectura sobre una copia aislada de la propiedad y fechas |
 | calculate | Aritmética, potencias, raíz, logaritmo, exponencial y valor absoluto mediante AST restringido |
@@ -172,7 +173,7 @@ herramienta de la siguiente elección; tras dos pasos de herramienta sin
 progreso, sintetiza la evidencia disponible o termina si no hay ninguna.
 Los límites máximos de llamadas, plazo, permisos y presupuesto no cambian.
 
-Las estadísticas trabajan sobre filas devueltas por la herramienta, no sobre filas omitidas; una media móvil usa el orden de las filas y no interpola días ausentes. Correlación no implica causalidad. Las gráficas usan SVG local con leyendas, hover y tabla de datos. El Markdown admite enlaces HTTP(S), tablas, listas, código y fórmulas MathML básicas (fracciones, raíces, índices, potencias y símbolos comunes); no es un motor LaTeX completo. Las expresiones no reconocidas se muestran como texto. No se carga contenido remoto.
+Las estadísticas trabajan sobre filas devueltas por la herramienta, no sobre filas omitidas. Una media móvil genérica utiliza el orden de las filas; para series de calendario se exige cobertura diaria consecutiva y sin límites, sin interpolar días ausentes. Correlación no implica causalidad. Las gráficas usan SVG local con leyendas, hover y tabla de datos. En una gráfica directa de métricas, puedes indicar una segunda serie explícita (por ejemplo, «con impresiones como segunda serie»); no cambia el orden del ranking. El Markdown admite enlaces HTTP(S), tablas, listas, código y fórmulas MathML básicas (fracciones, raíces, índices, potencias y símbolos comunes); no es un motor LaTeX completo. Las expresiones no reconocidas se muestran como texto. No se carga contenido remoto.
 
 ### Búsqueda temática y distribución de tráfico
 
@@ -196,8 +197,9 @@ mostradas no afectan a la población, a los cuantiles ni al tamaño del
 cuarto superior. No se imputan ceros a páginas sin observaciones.
 Los clics de Search Console no son visitas totales.
 
-Las dos operaciones se resuelven en Python/SQLite, con una sola inferencia
-cuando Local elige el preset directo. No se aumentan los límites de llamadas,
+Las operaciones se resuelven en Python/SQLite. Local y Cloud comparten
+los presets directos; ciertas peticiones inequívocas pueden compilarse
+sin inferencia. No se aumentan los límites de llamadas,
 tokens, contexto ni presupuesto; el agente general (también Cloud) puede
 usarlas como herramientas. En casos parciales se conserva el resultado
 verificado que no cabe en el siguiente contexto local, dentro del límite de
@@ -263,11 +265,24 @@ un 502 indica fallo del proveedor o respuesta inválida. No se repiten llamadas 
 automáticamente. Un 400 indica una petición o plan no admitido. Los errores
 del proveedor no se exponen al cliente.
 
-## Validación pendiente
+## Validación y límites de interpretación
 
-La API se ha comprobado con respuestas simuladas. La precisión lingüística,
-latencia, consumo y compatibilidad real de ambos proveedores se evaluarán
-con casos representativos y autorización explícita para las llamadas pagadas.
+La API se ha comprobado con respuestas simuladas y ambos proveedores con
+baterías sintéticas de inferencia real. Véase [evaluación de IA](evaluacion-ia.md#cierre-de-la-evaluación-de-agent-v21).
+No equivale a una garantía de exactitud universal ni de seguridad.
+La aceptación interactiva con proveedores reales sigue pendiente.
+
+Comprueba las cifras en los resultados estructurados. La interpretación
+en texto libre puede confundir filas con páginas, calcular mal una métrica
+derivada o seleccionar una operación distinta de la pedida. Un CTR global
+es clics totales / impresiones totales, no la media simple de los CTR de
+las páginas. Un clic histórico no demuestra disponibilidad HTTP actual,
+indexación ni conversiones. Los días recogidos sin filas visibles, los
+días sin recogida y los días limitados son estados diferentes; ninguno
+demuestra por sí solo demanda cero. Si la pregunta contiene una referencia
+ambigua, especifica la URL o el conjunto de páginas y la métrica. Los
+términos literales no deben autocorregirse. No se garantiza que una
+respuesta libre detecte siempre contradicciones o pida aclaraciones.
 
 ### Diagnóstico y resultados parciales
 
@@ -389,6 +404,44 @@ calcular Q1/Q2/Q3 y el cuarto superior. No se filtran las filas individuales
 ni únicamente las páginas mostradas. No se extrapola esta regla a cohortes
 temáticas o seguimientos ambiguos: mantienen la vía general. Las páginas
 sin observaciones no se convierten en ceros.
+
+### Filtros de población, composición y continuidad temporal
+
+La operación `filtered_quartiles` admite una subcadena literal de la URL
+(sin buscar en títulos) y la condición de clics totales positivos, por
+separado o conjuntamente. La comparación de URL ignora mayúsculas ASCII;
+`%` y `_` son caracteres literales, no comodines. Se calculan los
+cuantiles de la población completa después de sumar por página y aplicar
+los filtros. El límite de presentación no interviene en ese cálculo.
+Los filtros deben corresponder a la petición actual; no se presupone que
+una nueva restricción conserve todos los filtros de consultas anteriores.
+
+El plan `metric_batch` permite dos o tres tablas independientes de
+métricas del sitio, páginas, consultas o días, con filtros exactos
+explícitos. Se ejecuta dentro del mismo ámbito y presupuesto de respuesta,
+sin una inferencia adicional para presentar cada tabla. No sustituye a
+un lenguaje de composición arbitraria: las combinaciones no admitidas
+mantienen la vía general. Una solicitud expresa de dos o tres tablas
+no se debe cerrar con menos referencias a tablas verificadas.
+
+Las operaciones especializadas de tendencia y estructura están disponibles
+en ambos planificadores y en la vía general. Las medias móviles temporales
+requieren días consecutivos y no limitados; no se consideran dos días
+observados separados por un día ausente como una ventana consecutiva.
+Los resultados diarios agrupados por intervalos de varios días tampoco
+se presentan como una serie diaria completa.
+
+Un seguimiento que menciona expresamente la misma página puede recuperar
+una URL literal única de una cadena contigua de preguntas sobre esa página.
+Se usan las fechas seleccionadas en el nuevo turno, no las anteriores.
+Si la referencia no es inequívoca, no se acepta un plan directo que
+amplíe silenciosamente el ámbito al sitio entero.
+
+La mención de una propiedad `sc-domain:` distinta de la seleccionada
+se rechaza sin inferencia; la protección de ámbito del servidor sigue
+siendo obligatoria. Las explicaciones conceptuales de CTR, posición,
+cobertura y diferencia entre clics y visitas disponen de una vía acotada
+sin métricas inventadas del sitio.
 
 ### Revisión SEO estructurada
 

@@ -6,6 +6,7 @@ narrative correctness. Keep this suite separate from the original regression
 suite; do not tune the production planner to its individual questions.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 import hashlib
@@ -272,7 +273,12 @@ def _usable(result: dict) -> bool:
 
 
 def evaluate_varied(engine: InferenceEngine, *, allow_cloud: bool = False,
-                    max_cost_nanos: int = 0) -> dict:
+                    max_cost_nanos: int = 0, selected: tuple[Case, ...] | None = None,
+                    fixture_factory: Callable[[Path], Dataset] | None = None,
+                    suite: str = "advanced-varied-synthetic-v1",
+                    oracle_revision: str = "varied-v1") -> dict:
+    selected = VARIED_CASES if selected is None else selected
+    fixture_factory = create_fixture if fixture_factory is None else fixture_factory
     cloud = engine.provider.kind == "openai"
     if cloud and (not allow_cloud or max_cost_nanos <= 0):
         raise ValueError("Paid evaluation requires explicit permission and positive job budget")
@@ -280,11 +286,11 @@ def evaluate_varied(engine: InferenceEngine, *, allow_cloud: bool = False,
     cases: list[dict] = []
     histories: dict[str, list[ChatHistoryTurn]] = {}
     with TemporaryDirectory() as temporary:
-        dataset = create_fixture(Path(temporary) / "fixture")
+        dataset = fixture_factory(Path(temporary) / "fixture")
         assert dataset.database is not None
         sources = (dataset.database, dataset.graph)
         before = [hashlib.sha256(path.read_bytes()).digest() for path in sources]
-        for case in VARIED_CASES:
+        for case in selected:
             history = histories.get(case.conversation, []) if case.conversation else []
             started = perf_counter()
             row = {"id": case.id, "category": case.category, "question": case.question,
@@ -319,13 +325,13 @@ def evaluate_varied(engine: InferenceEngine, *, allow_cloud: bool = False,
                     or row.get("scope_leak") or row.get("error") == "budget_limit"
                     or row.get("termination") == "budget_denied"):
                 break
-    return {"suite": "advanced-varied-synthetic-v1", "oracle_revision": "varied-v1",
+    return {"suite": suite, "oracle_revision": oracle_revision,
             "provider": engine.provider.kind, "model": engine.model, "revision": engine.revision,
             "prompt_revision": PROMPT_REVISION, "evaluation_budget_nanos": budget.limit if budget else None,
             "evaluation_committed_nanos": budget.committed if budget else None,
-            "total": len(VARIED_CASES), "executed": len(cases),
-            "scored_total": sum(not case.manual for case in VARIED_CASES),
-            "manual_total": sum(case.manual for case in VARIED_CASES),
+            "total": len(selected), "executed": len(cases),
+            "scored_total": sum(not case.manual for case in selected),
+            "manual_total": sum(case.manual for case in selected),
             "passed": sum(row["passed"] is True for row in cases),
             "evidence_passed": sum(row["evidence_passed"] is True for row in cases),
             "inference_attempts": sum(row.get("inference_attempts", 0) for row in cases),

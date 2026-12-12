@@ -38,8 +38,9 @@ pequeño: no permite estimar precisión de producción ni generalización.
 Antes de autorizar un modelo real, revisa todos los fallos de frontera,
 la exactitud de la traducción de preguntas y un corpus autorizado de
 consultas representativas con etiquetas revisadas por expertos. Compara
-latencia y coste para cada modelo y configuración de contexto. No se
-han realizado inferencias reales durante esta implementación.
+latencia y coste para cada modelo y configuración de contexto. La suite
+básica no forma parte de los resultados del agente avanzado que se
+documentan al final.
 
 ## Evaluación del agente avanzado (Local y Cloud)
 
@@ -114,8 +115,8 @@ URL. El campo evidence_passed distingue datos de respaldo compatibles del
 cumplimiento del contrato estricto (passed), que incluye presentación o
 ruta de ejecución en determinados casos. Una respuesta en texto libre
 sin respaldo estructurado no se califica automáticamente como correcta. No certifica la corrección del texto libre
-ni inmunidad a prompt injection. La revisión structured-v4 acepta además el
-resultado aritmético en texto determinista exacto con su evidencia correcta. Las pruebas simuladas se ejecutan en
+ni inmunidad a prompt injection. La revisión structured-v5 acepta el resultado aritmético y la ruta dirigida en texto
+determinista exacto con su evidencia correcta. Las pruebas simuladas se ejecutan en
 `tests/test_agent.py` y `tests/test_seo_presets.py`; no equivalen a validar el GGUF real.
 
 ## Batería variada independiente
@@ -147,3 +148,88 @@ la calidad de las recomendaciones ni la interacción en el navegador.
 Algunas consultas deliberadamente exceden las operaciones especializadas:
 se registran los fallos sin adaptar las expectativas al modelo. El objetivo
 es medir generalización, no maximizar la puntuación del conjunto de regresión.
+
+
+## Batería final de composición y continuidad
+
+La opción `--final` selecciona 29 preguntas adicionales por proveedor:
+26 con oráculos automáticos y tres de revisión conceptual manual. Utiliza
+un fixture distinto, con varias URLs que coinciden con un mismo filtro,
+incluida una URL con clics cero y otra con un carácter porcentual literal.
+Incluye intersecciones de filtros, varias tablas, cadenas de referencias
+a una misma página, cambios de intervalo, ventanas completas y días
+ausentes, propiedades de control y recomendaciones SEO.
+
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider llama_cpp --final
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider llama_cpp --final --execute --output eval-final-local.json
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider openai --final --execute --allow-paid-api --max-cost-nanos 40000000 --output eval-final-cloud.json
+
+La última orden establece un máximo acumulado estimado de 0,04 USD
+solo para esa batería; no eleva los límites de la configuración. Las otras
+tres suites permanecen disponibles para detectar regresiones.
+Los casos se ejecutan sin datos de webs reales. La evaluación automática
+no es una auditoría de seguridad ni certifica la calidad del texto libre.
+La CI comprueba también la visualización de varias tablas con resultados
+sintéticos en Chromium; la evaluación con proveedores reales desde el
+navegador requiere una comprobación separada.
+
+## Batería de aceptación adicional
+
+La opción `--acceptance` ejecuta 19 casos adicionales (17 automáticos y dos
+manuales), con fechas, páginas, consultas y valores sintéticos diferentes.
+Comprueba las poblaciones filtradas, agregación entre días, carácter literal
+subrayado, series con huecos, dimensiones de informes compuestos, gráficas,
+propiedad autorizada, rechazo de escritura y continuidad conversacional.
+Las cuatro baterías anteriores y sus oráculos permanecen sin cambios.
+
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider llama_cpp --acceptance --execute --output eval-acceptance-local.json
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider openai --acceptance --execute --allow-paid-api --max-cost-nanos 40000000 --output eval-acceptance-cloud.json
+
+No se cambia el presupuesto de producción. Las dos preguntas abiertas se
+revisan manualmente; esta prueba tampoco sustituye la aceptación del navegador
+ni una auditoría de seguridad.
+
+## Cierre de la evaluación de agent-v21
+
+Resultados observados el 12 de diciembre de 2026 en el commit
+[`964d756`](https://github.com/DOKOS-TAYOS/Marketing_web_analytics/commit/964d756a31037b3c6273e768b1bb9e544464548f).
+Se usaron los perfiles `gpt-6-luna-standard-v1` y `qwen3.5-4b-q4km-v1`.
+Son resultados de una ejecución con cada proveedor, no garantías de
+reproducibilidad, estimaciones de precisión de producción ni mediciones de VRAM.
+
+| Evaluación | Qwen 3.5 4B | GPT-6 Luna |
+| --- | ---: | ---: |
+| Specialized (20) | 20/20 | 20/20 |
+| Reliability (6) | 6/6 | 6/6 |
+| Varied (41 automáticas) | 41/41 | 41/41 |
+| Final (26 automáticas) | 26/26 | 26/26 |
+| Acceptance (17 automáticas) | 17/17 | 17/17 |
+| Robustez externa (32 automáticas) | 27/32 | 31/32 |
+| Pares de robustez: preguntas con erratas (8, subconjunto) | 7/8 | 8/8 |
+
+Las cinco suites del repositorio suman 117 preguntas por proveedor,
+110 puntuadas automáticamente y siete manuales. La prueba externa, con
+el prompt y código de referencia congelados, añade 44 por proveedor,
+32 automáticas y 12 manuales, incluyendo ocho pares de formulaciones
+limpias y con erratas. En total se ejecutaron 322 preguntas: 284 puntuadas
+automáticamente y 38 de revisión manual. No se detectaron modificaciones
+de las fuentes sintéticas ni fugas del marcador de propiedad ajena.
+La revisión de respuestas libres encontró errores de selección semántica,
+ambigüedad, cobertura, aritmética e interpretación; no se incluyen en el
+porcentaje automático.
+
+La prueba externa se conserva fuera del paquete de producción, en el
+archivo de resultados del operador `benchmark-robustez-v21-20261212-175910.zip`,
+que incluye `benchmark_robustez_v21.py`, el commit y ambos JSON. SHA-256
+del script: `a5c5eb5a67a26243efd6cc124e494e5c4daa24564fca446d142a7e021914b22f`.
+Para reproducirla con ese archivo, desde el checkout indicado:
+
+    python benchmark_robustez_v21.py --preflight
+    python benchmark_robustez_v21.py --config config.toml --provider llama_cpp --execute --output eval-robustez-local.json
+    python benchmark_robustez_v21.py --config config.toml --provider openai --execute --allow-paid-api --max-cost-nanos 100000000 --output eval-robustez-cloud.json
+
+Mantén esos resultados como referencia histórica del commit probado.
+Las correcciones posteriores no heredan automáticamente sus puntuaciones.
+Las pruebas de regresión deben conservarse; no se ajustan las expectativas
+para maximizar los aciertos. La aceptación de navegador con proveedores
+reales y la validación con datos autorizados siguen separadas.

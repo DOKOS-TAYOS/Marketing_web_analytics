@@ -90,7 +90,7 @@ pueden contener filtros sensibles. Protege la carpeta y sus copias. Para
 borrar la caché, detén el proceso y retira exclusivamente ai-cache.sqlite y
 sus archivos auxiliares. No borres ai-usage.sqlite para resetear el gasto.
 
-El chatbot envía al modelo la pregunta, las fechas seleccionadas y, si existe, hasta cuatro turnos previos compactos (preguntas y planes, no resultados numéricos ni la base de datos). El historial reside en el navegador; no se persiste una conversación en el servidor. Para OpenAI, se exige autorización explícita de todo el contexto y se rechazan
+El chatbot envía al modelo la pregunta, las fechas seleccionadas y, si existe, hasta cuatro turnos previos compactos (preguntas y planes, no resultados numéricos ni la base de datos). El historial reside en el navegador (localStorage sin cifrar si está habilitada la persistencia); no se persiste una conversación en el servidor. Para OpenAI, se exige autorización explícita de todo el contexto y se rechazan
 algunos identificadores reconocibles. Este filtro no detecta toda la
 información sensible. No envíes datos corporativos no autorizados, secretos
 ni datos personales. Si no puedes autorizar la transferencia, usa un modelo
@@ -98,9 +98,12 @@ local autorizado o desactiva la IA.
 
 ## Estado
 
-La instalación y los contratos simulados se han comprobado en CI y en
-una validación sintética local. La interoperabilidad con modelos reales
-sigue pendiente antes de habilitar los perfiles. El frontend permite elegir los perfiles configurados; no modifica secretos ni endpoints. Véase [manual de chatbot](manual-chatbot.md).
+La instalación y los contratos simulados se han comprobado en CI. Los
+perfiles GPT-6 Luna y Qwen 3.5 4B Q4_K_M se han evaluado también con
+inferencias reales sobre datos sintéticos el 12 de diciembre de 2026.
+Consulta los resultados, commit y límites en [evaluación de IA](evaluacion-ia.md#cierre-de-la-evaluación-de-agent-v21).
+La aceptación interactiva con proveedores reales y datos autorizados
+sigue siendo una comprobación separada. El frontend permite elegir los perfiles configurados; no modifica secretos ni endpoints. Véase [manual de chatbot](manual-chatbot.md).
 
 
 ## Endpoint HTTPS privado
@@ -123,8 +126,8 @@ Cada perfil admite `classification_batch_size` (1–48, por defecto 12) y `class
 
 ## Perfil para modelos locales pequeños
 
-El prompt del plan básico es `chat-plan-v6` y el del agente avanzado
-`agent-v19`. Local utiliza un catálogo fijo de intenciones y operaciones frecuentes y
+El prompt del plan básico es `chat-plan-v7` y el del agente avanzado
+`agent-v21`. Local utiliza un catálogo fijo de intenciones y operaciones frecuentes y
 una salida de planificación acotada a 512 tokens; las consultas sencillas
 no requieren una segunda generación. Una intención de interpretación admitida
 usa una segunda generación de hasta 1536 tokens sobre evidencia acotada,
@@ -133,8 +136,9 @@ la segunda generación se limita a 768 tokens y a referencias de filas y
 comprobaciones de un catálogo fijo; Python redacta las observaciones verificadas.
 Los límites de la configuración siguen siendo
 superiores a cualquier límite interno aplicado; no se amplían para esta vía.
-Las operaciones especializadas reciben
-un único esquema adicional de familia, con el mismo límite de 512 tokens.
+Las operaciones de estructura y estadísticas diarias también están disponibles
+directamente en el esquema inicial de Local. Las familias siguen disponibles
+con un único esquema adicional y el mismo límite de 512 tokens.
 No cargan los tres catálogos ni devuelven sus resultados al modelo en sus presets directos.
 Cloud usa el mismo compilador y las mismas operaciones deterministas para
 consultas admitidas. El plan cloud incluye directamente las operaciones de
@@ -145,6 +149,9 @@ razonamiento, la autorización de transferencia ni los presupuestos. Los
 datos no se envían para una segunda inferencia cuando basta el resultado
 determinista. El agente general conserva las herramientas y los límites
 configurados.
+Las peticiones inequívocas de cuartiles por URL, series diarias sin filtros y
+algunos totales de la propiedad seleccionada se compilan sin inferencia. Las
+órdenes explícitas de escritura se rechazan antes de consultar los datos.
 
 El objetivo de hardware es una RTX 4060 Laptop de 8 GB de VRAM con Qwen
 3.5 4B Q4_K_M y una única secuencia. No se aumenta el tamaño del modelo.
@@ -154,8 +161,9 @@ clasificación igual o inferior). Una ventana más corta puede limitar los
 análisis complejos; no se garantiza que todo el agente general quepa.
 Comprueba la evaluación y el pico de VRAM en el propio portátil, con
 `nvidia-smi --query-gpu=memory.used,memory.total --format=csv -l 1` en otra
-terminal. La aceptación en ese equipo sigue pendiente; no se presupone
-rendimiento a partir de las pruebas de CI.
+terminal. La evaluación sintética del proveedor local se ha ejecutado,
+pero no se han documentado mediciones de VRAM ni una aceptación completa
+del navegador en ese equipo.
 El adaptador solicita temperatura 0 para las salidas estructuradas locales;
 la reproducibilidad exacta no está garantizada por el runtime. Para un GGUF
 pequeño, empieza con modo básico y comprueba la evaluación avanzada antes
