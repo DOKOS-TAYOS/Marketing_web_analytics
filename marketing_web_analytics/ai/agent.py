@@ -1655,7 +1655,7 @@ def _prior_page(request: ChatRequest) -> str | None:
         urls = re.findall(r"https?://[^\s<>\"'«»]+", turn.question)
         if urls:
             return urls[0].rstrip(".,;") if len(urls) == 1 else None
-        if not re.search(r"\b(?:misma p[aá]gina|same page|misma URL|same URL)\b", turn.question, re.I):
+        if not _same_page_reference(turn.question):
             return None
     return None
 
@@ -2347,8 +2347,6 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             execution_mode, termination = "direct", "completed"
                             record(i, "concept_guide", "success", None, step_started, _json_size(blocks))
                             break
-                        step = Delegate(tool="advanced")
-                        local_plan = None
                         record(i, "plan", "rejected", "invalid_plan", step_started)
                         context["repair"] = "Use the general tool loop; the request is not purely conceptual."
                         continue
@@ -2710,8 +2708,23 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                     if local_plan.presentation in {"bar", "line"}:
                         kind = local_plan.presentation
                         if isinstance(step, (Metrics, QueryContains, PageContains)):
+                            # Ranking order and chart series are separate choices.
+                            # Only add a second metric when the user explicitly names it.
+                            series = [step.sort]
+                            additional = re.search(
+                                r"\b(?:con|with)\s+(clics?|clicks?|impresiones|impressions|ctr|"
+                                r"posici[oó]n(?: media)?|(?:average )?position)\s+"
+                                r"(?:como segunda serie|as (?:a|the) second series)[.?!]?\s*$",
+                                request.question, re.I)
+                            if additional:
+                                name = additional.group(1).casefold()
+                                metric = ("clicks" if name.startswith(("clic", "click")) else
+                                          "impressions" if name.startswith("impr") else
+                                          "ctr" if name == "ctr" else "position")
+                                if metric not in series:
+                                    series.append(metric)
                             chart_spec = Chart(tool="chart", source=ref, kind=kind,
-                                               x="key", y=[step.sort], title=step.sort)
+                                               x="key", y=series, title=" / ".join(series))
                         elif isinstance(step, TrafficChanges) and result["rows"]:
                             chart_spec = Chart(tool="chart", source=ref, kind=kind,
                                                x="page", y=["delta_clicks"], title="delta_clicks")
@@ -2798,4 +2811,3 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                          "Comprueba cobertura y límites de cada resultado. El grafo es el último snapshot."]
                         + (["Se omitieron los turnos más antiguos por el límite de contexto del modelo."]
                            if history_trimmed else [])}
-

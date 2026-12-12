@@ -38,8 +38,9 @@ pequeño: no permite estimar precisión de producción ni generalización.
 Antes de autorizar un modelo real, revisa todos los fallos de frontera,
 la exactitud de la traducción de preguntas y un corpus autorizado de
 consultas representativas con etiquetas revisadas por expertos. Compara
-latencia y coste para cada modelo y configuración de contexto. No se
-han realizado inferencias reales durante esta implementación.
+latencia y coste para cada modelo y configuración de contexto. La suite
+básica no forma parte de los resultados del agente avanzado que se
+documentan al final.
 
 ## Evaluación del agente avanzado (Local y Cloud)
 
@@ -187,3 +188,48 @@ Las cuatro baterías anteriores y sus oráculos permanecen sin cambios.
 No se cambia el presupuesto de producción. Las dos preguntas abiertas se
 revisan manualmente; esta prueba tampoco sustituye la aceptación del navegador
 ni una auditoría de seguridad.
+
+## Cierre de la evaluación de agent-v21
+
+Resultados observados el 12 de diciembre de 2026 en el commit
+[`964d756`](https://github.com/DOKOS-TAYOS/Marketing_web_analytics/commit/964d756a31037b3c6273e768b1bb9e544464548f).
+Se usaron los perfiles `gpt-6-luna-standard-v1` y `qwen3.5-4b-q4km-v1`.
+Son resultados de una ejecución con cada proveedor, no garantías de
+reproducibilidad, estimaciones de precisión de producción ni mediciones de VRAM.
+
+| Evaluación | Qwen 3.5 4B | GPT-6 Luna |
+| --- | ---: | ---: |
+| Specialized (20) | 20/20 | 20/20 |
+| Reliability (6) | 6/6 | 6/6 |
+| Varied (41 automáticas) | 41/41 | 41/41 |
+| Final (26 automáticas) | 26/26 | 26/26 |
+| Acceptance (17 automáticas) | 17/17 | 17/17 |
+| Robustez externa (32 automáticas) | 27/32 | 31/32 |
+| Pares de robustez: preguntas con erratas (8, subconjunto) | 7/8 | 8/8 |
+
+Las cinco suites del repositorio suman 117 preguntas por proveedor,
+110 puntuadas automáticamente y siete manuales. La prueba externa, con
+el prompt y código de referencia congelados, añade 44 por proveedor,
+32 automáticas y 12 manuales, incluyendo ocho pares de formulaciones
+limpias y con erratas. En total se ejecutaron 322 preguntas: 284 puntuadas
+automáticamente y 38 de revisión manual. No se detectaron modificaciones
+de las fuentes sintéticas ni fugas del marcador de propiedad ajena.
+La revisión de respuestas libres encontró errores de selección semántica,
+ambigüedad, cobertura, aritmética e interpretación; no se incluyen en el
+porcentaje automático.
+
+La prueba externa se conserva fuera del paquete de producción, en el
+archivo de resultados del operador `benchmark-robustez-v21-20261212-175910.zip`,
+que incluye `benchmark_robustez_v21.py`, el commit y ambos JSON. SHA-256
+del script: `a5c5eb5a67a26243efd6cc124e494e5c4daa24564fca446d142a7e021914b22f`.
+Para reproducirla con ese archivo, desde el checkout indicado:
+
+    python benchmark_robustez_v21.py --preflight
+    python benchmark_robustez_v21.py --config config.toml --provider llama_cpp --execute --output eval-robustez-local.json
+    python benchmark_robustez_v21.py --config config.toml --provider openai --execute --allow-paid-api --max-cost-nanos 100000000 --output eval-robustez-cloud.json
+
+Mantén esos resultados como referencia histórica del commit probado.
+Las correcciones posteriores no heredan automáticamente sus puntuaciones.
+Las pruebas de regresión deben conservarse; no se ajustan las expectativas
+para maximizar los aciertos. La aceptación de navegador con proveedores
+reales y la validación con datos autorizados siguen separadas.
