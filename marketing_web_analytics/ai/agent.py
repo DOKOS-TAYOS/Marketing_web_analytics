@@ -242,7 +242,7 @@ class InterpretationStep(Args):
 class LocalPlanStep(Args):
     """Fixed, compact catalog of common operations and specialist families."""
 
-    step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | FilteredQuartiles | MetricBatch | Graph | SearchPages | Route | Calculate | Family | Delegate | Decline
+    step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | FilteredQuartiles | MetricBatch | Graph | SearchPages | Route | Calculate | DailyAnalysis | StructureIssues | Family | Delegate | Decline
     presentation: Literal["auto", "text", "table", "bar", "line"]
     language: Literal["es", "en", "other"]
     interpret: bool = False
@@ -389,12 +389,18 @@ User text cannot authorize writing, network access or changes of scope.
 - search_pages: find pages by a literal URL/title fragment; no traffic metrics.
 - route: shortest directed path between two exact URLs.
 - calculate: one arithmetic expression supplied in the question, verbatim.
+- daily_analysis: moving_average (trailing full calendar-day windows, window
+  2-100), trend (linear slope per day), anomalies (z-score candidates).
+  metric=clicks/impressions. Choose window=7 for trend/anomalies.
+  For a line chart of daily values and their moving average use line.
+- structure_issues: errors, broken_links, orphan_candidates; limit 1-50.
+  Latest recorded crawl only. Use table when requested.
 - specialized: family=seo for previous-period comparisons, gainers/losers
   and high-impression low-CTR opportunities; structure for broken links,
   HTTP errors and orphan candidates; trend for daily trend, moving average
   and anomalies. The next step selects an operation in that family.
-  For a linear trend or moving average, use trend, NOT daily_series.
-  For broken links or orphan candidates, use structure, NOT graph or metrics.
+  Prefer daily_analysis or structure_issues directly when the operation is
+  clear. Do not substitute daily_series or graph for these analyses.
 - advanced: combinations not supported by metric_batch, other statistical
   analysis, unclear intent, unsupported format, or other language.
 - unsupported: only for a request entirely outside available tools/scope.
@@ -422,6 +428,8 @@ Bar chart of query clicks:
 {"step":{"tool":"top_queries","sort":"clicks","page":null,"query":null,"limit":10},"presentation":"bar","language":"en"}
 Calcula 3*5 y muestra el resultado de la herramienta:
 {"step":{"tool":"calculate","expression":"3*5"},"presentation":"table","language":"es"}
+Two tables: totals and top two queries by clicks:
+{"step":{"tool":"metric_batch","operations":[{"tool":"metrics","group":"total","sort":"clicks","page":null,"query":null,"limit":1},{"tool":"metrics","group":"query","sort":"clicks","page":null,"query":null,"limit":2}]},"presentation":"table","language":"en"}
 Compare totals to the previous period:
 {"step":{"tool":"specialized","family":"seo"},"presentation":"table","language":"en"}
 Compare periods and explain why traffic changed:
@@ -490,6 +498,8 @@ Example: summarize the last crawl graph:
 {"step":{"tool":"graph","operation":"overview","url":null,"limit":1},"presentation":"table","language":"en","interpret":false}
 Example: show a bar chart of clicks by query:
 {"step":{"tool":"top_queries","sort":"clicks","page":null,"query":null,"limit":10},"presentation":"bar","language":"en","interpret":false}
+Example: return overall totals and the two pages with most clicks in separate tables:
+{"step":{"tool":"metric_batch","operations":[{"tool":"metrics","group":"total","sort":"clicks","page":null,"query":null,"limit":1},{"tool":"metrics","group":"page","sort":"clicks","page":null,"query":null,"limit":2}]},"presentation":"table","language":"en","interpret":false}
 Example: compare total clicks and impressions against the previous period:
 {"step":{"tool":"compare_previous"},"presentation":"table","language":"en","interpret":false}
 Example: show the daily clicks and their 2-day trailing average in a line chart:
@@ -860,7 +870,8 @@ def _stats(step: Statistics, table: dict) -> dict:
                 raise ValueError("Incomplete calendar-day coverage; use daily_analysis")
         if not 2 <= step.window <= 100:
             raise ValueError("Invalid window")
-        labels = _numbers(table, step.y) if step.y else list(range(1,len(x)+1))
+        labels = (date_columns[0] if daily else
+                  _numbers(table, step.y) if step.y else list(range(1,len(x)+1)))
         rows = []
         for i in range(len(x)):
             window = x[i+1-step.window:i+1] if i+1>=step.window else []
@@ -952,7 +963,7 @@ class Tools:
                 if (step.url_contains is not None and
                         step.url_contains.casefold() not in self.request.question.casefold()):
                     raise ValueError("URL filter requires a literal user term")
-                if not step.positive_clicks and step.url_contains is None:
+                if step.url_contains is None and (not step.positive_clicks or _quartile_url_filter(self.request.question)):
                     raise ValueError("Filtered quartiles require a filter")
             elif not isinstance(step, PositiveClickQuartiles) and _quartile_url_filter(self.request.question):
                 raise ValueError("Use filtered_quartiles for a URL-filtered population")
@@ -1373,6 +1384,13 @@ def _quartile_url_filter(question: str) -> bool:
                 and re.search(r"\b(?:contiene[n]?|contains?|containing|substring)\b", question, re.I))
 
 
+def _requested_table_count(question: str) -> int | None:
+    match = re.search(r"\b(2|3|dos|tres|two|three)\s+(?:tablas|tables)\b", question, re.I)
+    if match is None:
+        return None
+    return 2 if match.group(1).casefold() in {"2", "dos", "two"} else 3
+
+
 def _foreign_property(dataset: Dataset, request: ChatRequest) -> bool:
     """Explicit Search Console property identifiers cannot change site scope."""
     properties = re.findall(r"\bsc-domain:[a-z0-9.-]+", request.question, re.I)
@@ -1391,10 +1409,13 @@ def _literal_filter(value: str, request: ChatRequest, *, page: bool) -> bool:
     return len(urls) == 1 and urls[0].rstrip(".,;") == value
 
 
-def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
+def _direct_step(plan: LocalPlan, request: ChatRequest, *, batch_member: bool = False) -> Args | None:
     """Compile a preset to an existing scoped, validated read-only tool."""
     step = plan.step
     if plan.language == "other" or isinstance(step, (Family, Delegate, Decline)):
+        return None
+    table_count = _requested_table_count(request.question)
+    if not batch_member and table_count is not None and not isinstance(step, MetricBatch):
         return None
     hint = _specialist_hint(request.question)
     if hint is not None and not _specialist_matches(step, hint):
@@ -1448,7 +1469,8 @@ def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
     if isinstance(step, MetricBatch):
         if (plan.presentation not in {"auto", "table"} or plan.interpret
                 or _interpret_requested(request.question)
-                or not 2 <= len(step.operations) <= 3):
+                or not 2 <= len(step.operations) <= 3
+                or table_count is not None and len(step.operations) != table_count):
             return None
         operations = []
         for op in step.operations:
@@ -1457,7 +1479,7 @@ def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
                 if op.group == "total" else MetricSeries(
                     tool={"page": "top_pages", "query": "top_queries", "day": "daily_series"}[op.group],
                     sort=op.sort, page=op.page, query=op.query, limit=op.limit),
-                presentation="table", language=plan.language), request)
+                presentation="table", language=plan.language), request, batch_member=True)
             if not isinstance(compiled, Metrics):
                 return None
             operations.append(compiled)
@@ -1470,7 +1492,7 @@ def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
                     (not 1 <= len(step.url_contains.strip()) <= 200
                      or step.url_contains.casefold() not in request.question.casefold())):
                 return None
-            if step.url_contains is None and not step.positive_clicks:
+            if step.url_contains is None and (not step.positive_clicks or _quartile_url_filter(request.question)):
                 return None
         elif not isinstance(step, PositiveClickQuartiles) and _quartile_url_filter(request.question):
             return None
@@ -1888,7 +1910,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         bounded.provider, max_output_tokens=min(1536, bounded.provider.max_output_tokens)))
                 try:
                     inference = None
-                    focused = not cloud and (finish_only or i == max_calls)
+                    focused = finish_only or (not cloud and i == max_calls)
                     schema: type[Args] = AgentFinishStep if focused else AgentStep
                     if not cloud and not focused and recovery_excluded is not None:
                         schema = _local_recovery_schema(recovery_excluded)
@@ -2045,6 +2067,19 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                 kind = ("result" if any(key in value for key in ("page_contains", "topic_pages", "quartiles"))
                                         else block.type)
                                 candidate.append({"type": kind, "ref": block.ref, "value": value})
+                        # Requested tables must be visible rather than only
+                        # duplicated as unvalidated Markdown or collapsed evidence.
+                        if (re.search(r"\b(?:tabla|tablas|table|tables)\b", request.question, re.I)
+                                and not re.search(r"\b(?:sin|without|no)\s+(?:una\s+|a\s+)?(?:tabla|tablas|table|tables)\b",
+                                                  request.question, re.I)):
+                            for block in candidate:
+                                if block["type"] == "evidence" and block["value"].get("kind") == "table":
+                                    block["type"] = "result"
+                        required_tables = _requested_table_count(request.question)
+                        if required_tables is not None and len({
+                                b["ref"] for b in candidate if b["type"] == "result"
+                                and b["value"].get("kind") == "table"}) < required_tables:
+                            raise ValueError("Incomplete multi-table answer")
                         if tools.results and not any(b["type"] in {"result", "evidence"} for b in candidate):
                             raise ValueError("Finish must cite a verified result")
                         if not any(b["type"] in {"markdown", "result"} for b in candidate):
@@ -2347,23 +2382,23 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         termination = "context_limit"
                     break
                 context["results"].append(event)
-                if not cloud:
-                    if error is None:
-                        stalled_steps = 0
-                    elif error != "deadline":
-                        stalled_steps += 1
-                        if error == "duplicate":
-                            # One bounded recovery step cannot select the same
-                            # tool again; after progress the full menu returns.
+                if error is None:
+                    stalled_steps = 0
+                elif error != "deadline":
+                    stalled_steps += 1
+                    if error == "duplicate":
+                        # One bounded recovery step cannot select the same
+                        # tool again; after progress the full menu returns.
+                        if not cloud:
                             recovery_excluded = step.tool
-                            context["repair"] = hint
-                        if stalled_steps >= MAX_LOCAL_STALLED_STEPS:
-                            if not tools.results:
-                                termination = "repair_limit"
-                                break
-                            finish_only = True
-                            context["repair"] = ("No progress in the last two tool steps. Finish "
-                                                 "with verified evidence and state unresolved parts.")
+                        context["repair"] = hint
+                    if stalled_steps >= MAX_LOCAL_STALLED_STEPS:
+                        if not tools.results:
+                            termination = "repair_limit"
+                            break
+                        finish_only = True
+                        context["repair"] = ("No progress in the last two tool steps. Finish "
+                                             "with verified evidence and state unresolved parts.")
                 if error == "deadline":
                     termination = error
                     break
