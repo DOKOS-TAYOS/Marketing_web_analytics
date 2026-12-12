@@ -1517,7 +1517,7 @@ def _explicit_metric_batch(request: ChatRequest) -> MetricBatch | None:
     number = r"(?:\d{1,2}|" + "|".join(numbers) + ")"
     operations = []
     for clause in clauses:
-        if re.fullmatch(r"(?:el\s+|los\s+|the\s+)?(?:totales?\s+(?:del sitio|de la web)|site totals?|total for the site)",
+        if re.fullmatch(r"(?:el\s+|los\s+|the\s+)?(?:total(?:es)?\s+(?:del sitio|de la web)|site totals?|total for the site)",
                         clause, re.I):
             operations.append(Metrics(tool="metrics", group="total", sort="clicks",
                                       page=None, query=None, limit=1))
@@ -1548,7 +1548,7 @@ def _batch_required_groups(question: str) -> set[str]:
     """Recognize explicitly named ranking dimensions in a requested metric batch."""
     groups = set()
     for group, pattern in (
-        ("total", r"\b(?:totales?\s+(?:del sitio|de la web)|site totals?|total for the site)\b"),
+        ("total", r"\b(?:total(?:es)?\s+(?:del sitio|de la web)|site totals?|total for the site)\b"),
         ("page", r"\b(?:p[aá]ginas?\s+(?:con|que tienen)\s+m[aá]s|top\s+(?:(?:\d+|one|two|three|four|five|ten)\s+)?pages?)\b"),
         ("query", r"\b(?:consultas?\s+(?:con|que tienen)\s+m[aá]s|top\s+(?:(?:\d+|one|two|three|four|five|ten)\s+)?queries)\b"),
     ):
@@ -2798,3 +2798,4 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                          "Comprueba cobertura y límites de cada resultado. El grafo es el último snapshot."]
                         + (["Se omitieron los turnos más antiguos por el límite de contexto del modelo."]
                            if history_trimmed else [])}
+
