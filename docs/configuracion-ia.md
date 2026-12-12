@@ -124,7 +124,7 @@ Cada perfil admite `classification_batch_size` (1–48, por defecto 12) y `class
 ## Perfil para modelos locales pequeños
 
 El prompt del plan básico es `chat-plan-v6` y el del agente avanzado
-`agent-v19`. Local utiliza un catálogo fijo de intenciones y operaciones frecuentes y
+`agent-v20`. Local utiliza un catálogo fijo de intenciones y operaciones frecuentes y
 una salida de planificación acotada a 512 tokens; las consultas sencillas
 no requieren una segunda generación. Una intención de interpretación admitida
 usa una segunda generación de hasta 1536 tokens sobre evidencia acotada,
@@ -133,8 +133,9 @@ la segunda generación se limita a 768 tokens y a referencias de filas y
 comprobaciones de un catálogo fijo; Python redacta las observaciones verificadas.
 Los límites de la configuración siguen siendo
 superiores a cualquier límite interno aplicado; no se amplían para esta vía.
-Las operaciones especializadas reciben
-un único esquema adicional de familia, con el mismo límite de 512 tokens.
+Las operaciones de estructura y estadísticas diarias también están disponibles
+directamente en el esquema inicial de Local. Las familias siguen disponibles
+con un único esquema adicional y el mismo límite de 512 tokens.
 No cargan los tres catálogos ni devuelven sus resultados al modelo en sus presets directos.
 Cloud usa el mismo compilador y las mismas operaciones deterministas para
 consultas admitidas. El plan cloud incluye directamente las operaciones de
