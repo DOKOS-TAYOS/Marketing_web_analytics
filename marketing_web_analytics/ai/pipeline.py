@@ -29,6 +29,7 @@ class RunBudget:
 
     limit: int
     committed: int = 0
+    parent: "RunBudget | None" = None
 
     def __post_init__(self) -> None:
         if type(self.limit) is not int or not 0 <= self.limit <= MAX_NANOS:
@@ -37,13 +38,19 @@ class RunBudget:
     def check(self, amount: int) -> None:
         if self.committed + amount > self.limit:
             raise BudgetExceeded("Job budget exhausted")
+        if self.parent is not None:
+            self.parent.check(amount)
 
     def hold(self, amount: int) -> None:
         self.committed += amount
+        if self.parent is not None:
+            self.parent.hold(amount)
 
     def settle(self, amount: int, actual: int | None) -> None:
         if actual is not None:
             self.committed += actual - amount
+        if self.parent is not None:
+            self.parent.settle(amount, actual)
 
 
 @dataclass(frozen=True)
