@@ -249,12 +249,15 @@ class SitesGatewayTests(unittest.TestCase):
                     raise ProviderError("Synthetic failure", code="transport")
                 if request.name == "chat_plan":
                     return plan, Usage(10, 5, 0)
-                if request.schema is LocalPlanStep:
-                    return LocalPlanStep.model_validate({
+                if issubclass(request.schema, LocalPlanStep):
+                    return request.schema.model_validate({
                         "step": {"tool": "top_queries", "sort": "clicks", "page": None,
                                  "query": None, "limit": 10},
                         "presentation": "table", "language": "en",
+                        "interpret": provider.kind == "openai",
                     }), Usage(10, 5, 0)
+                if request.schema.__name__ == "InterpretationStep":
+                    return request.schema.model_validate({"step": {"content": "Verified query ranking."}}), Usage(10, 5, 0)
                 step = ({"tool": "metrics", "group": "query", "sort": "clicks",
                          "page": None, "query": None, "limit": 10}
                         if not request.data["results"] else
@@ -294,7 +297,8 @@ class SitesGatewayTests(unittest.TestCase):
                         with self.subTest(provider=provider, advanced=advanced):
                             cloud = provider == "openai"
                             body = {"provider": provider, "site_id": "demo", "start": "2026-11-02",
-                                    "end": "2026-11-02", "question": "Top queries by clicks",
+                                    "end": "2026-11-02", "question": ("Top queries by clicks and explain their differences"
+                                        if cloud and advanced else "Top queries by clicks"),
                                     "advanced": advanced, "allow_cloud": cloud,
                                     "allow_cloud_results": cloud and advanced}
                             delay = False
@@ -339,7 +343,7 @@ class SitesGatewayTests(unittest.TestCase):
                                         next_progress = client.get(progress_path,
                                             headers={**poll_headers, header: ident}).json()
                                         self.assertEqual(next_progress, {"stages": [
-                                            "preparing", "planning", "metrics", "reasoning"]})
+                                            "preparing", "planning", "metrics", "interpretation"]})
                                 finally:
                                     release.set()
                                     release_next.set()
