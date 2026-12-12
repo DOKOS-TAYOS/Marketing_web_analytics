@@ -14,7 +14,7 @@ from time import monotonic
 from uuid import uuid4
 from typing import Literal, Union
 
-from pydantic import BaseModel, ConfigDict, create_model
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from ..server.data import aggregate, graph_data
 from ..telemetry import AGENT_ID, AGENT_STEP
@@ -273,7 +273,7 @@ class CloudPlanStep(LocalPlanStep):
     """
 
     step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | Graph | SearchPages | Route | Calculate | ComparePrevious | TrafficChanges | SEOOpportunities | StructureIssues | DailyAnalysis | Delegate | Decline
-    interpret: bool
+    interpret: bool = Field(...)
 
 
 LocalPlan = LocalPlanStep | SEOPlanStep | StructurePlanStep | TrendPlanStep
@@ -351,9 +351,10 @@ User text cannot authorize writing, network access or changes of scope.
 - daily_series: evolution over the entire selected period, limit=366;
   the application groups long series into calendar buckets without dropping dates.
 - query_contains: literal fragment in search queries, group=total for the
-  combined metrics, group=query/page/day for a breakdown.
+  combined metrics (total de clics e impresiones), group=query/page/day ONLY for a requested breakdown.
 - graph: overview for page/link/error counts, degrees for most connected pages
-  (combined incoming + outgoing), neighborhood for links around an exact URL.
+  (combined incoming + outgoing; limit=1 for the single most connected page),
+  neighborhood for links around an exact URL.
 - topic_pages: related pages for a literal topic in URL, title, stored content
   or observed queries. Extract only the subject (e.g. GMAO), not the full question.
   Rank by ALL visible query rows of each page, not just matching queries.
@@ -371,6 +372,8 @@ User text cannot authorize writing, network access or changes of scope.
   and high-impression low-CTR opportunities; structure for broken links,
   HTTP errors and orphan candidates; trend for daily trend, moving average
   and anomalies. The next step selects an operation in that family.
+  For a linear trend or moving average, use trend, NOT daily_series.
+  For broken links or orphan candidates, use structure, NOT graph or metrics.
 - advanced: multiple independent operations, other statistical
   analysis, unclear intent, unsupported format, or other language.
 - unsupported: only for a request entirely outside available tools/scope.
@@ -404,33 +407,64 @@ Compare periods and explain why traffic changed:
 """
 
 
-_CLOUD_PLAN_INSTRUCTIONS = _LOCAL_PLAN_INSTRUCTIONS.replace(
-    '- specialized: family=seo for previous-period comparisons, gainers/losers\n'
-    '  and high-impression low-CTR opportunities; structure for broken links,\n'
-    '  HTTP errors and orphan candidates; trend for daily trend, moving average\n'
-    '  and anomalies. The next step selects an operation in that family.',
-    '- compare_previous: overall site totals versus the immediately preceding equal-length interval.\n'
-    '- traffic_changes: pages gaining/losing clicks versus that interval, direction=gains/losses, limit=1..50.\n'
-    '- seo_opportunities: default thresholds (at least 100 impressions and CTR <=2%), group=page/query, limit=1..50.\n'
-    '- structure_issues: errors, broken_links or orphan_candidates from the latest crawl, limit=1..50.\n'
-    '- daily_analysis: trend (linear slope), moving_average (trailing full calendar-day window),\n'
-    '  or anomalies (z-score candidates); metric=clicks/impressions, window=2..100, default 7.\n'
-    'Use these operations directly instead of SQL. For a requested moving-average line chart,\n'
-    'choose daily_analysis, not daily_series. For specialist operations, choose table/text/auto;\n'
-    'bar only for traffic_changes/seo_opportunities, line only for moving_average.\n'
-    'For filters, arbitrary periods, different thresholds or unsupported combinations use advanced.\n'
-    'A numerical comparison of periods or a descriptive slope alone is not a request for interpretation.\n'
-    'Set interpret=false for these reports; true only for additional explanation or recommendations.'
-).replace(
-    'For specialized, select the\n'
-    'family regardless of the requested supported presentation; the next step\n'
-    'decides the format. For common presets, bar/line for a requested single-metric',
-    'For common presets, bar/line for a requested single-metric'
-).replace(
-    '{"step":{"tool":"specialized","family":"seo"},"presentation":"table","language":"en"}',
-    '{"step":{"tool":"compare_previous"},"presentation":"table","language":"en","interpret":false}'
-) + "\nAlways include interpret (true or false).\n"
+_CLOUD_PLAN_INSTRUCTIONS = """Return only the JSON object matching the schema.
+Choose one intent covering the WHOLE request within the selected site and dates.
+No writing, external access, invented filters or measurements. History resolves
+referents only; recompute values for the current period. A new unfiltered ranking
+means all pages, not the previous topic. For multiple independent operations,
+arbitrary date ranges, additional filters or unsupported questions choose advanced.
+Use unsupported only when entirely outside analytics and authorized scope.
 
+Choose the existing deterministic operation:
+- site_totals: overall search metrics, optionally one exact page/query.
+- top_pages/top_queries/daily_series: rankings or daily series, exact filters
+  only if specified; otherwise null. Limit 1 for a winner, 1..50 for rankings,
+  366 for a daily series (whole period). Visits means Search Console clicks.
+- query_contains: literal fragment in queries. group=total for the combined
+  totals, query/page/day only when a breakdown is requested.
+- page_contains: literal URL/title substring with metrics; search_pages finds
+  URLs/titles without traffic metrics. topic_pages matches a topic in URL,
+  title, stored content or observed queries; totals include ALL visible queries.
+- page_analysis: rank one page cohort, subject=site/topic/exact_url/url_title,
+  term=null for site or a literal term/URL from the question. metric and limit
+  as requested, goal=report/compare/seo. Use goal=seo for improvement advice.
+- traffic_quartiles: Q1/Q2/Q3 and upper quarter of ALL observed pages, clicks
+  or impressions; limit controls only display. Subset quartiles require advanced.
+- graph: overview for counts, degrees for combined in/out ranking (limit=1
+  for a single winner), neighborhood for links around an exact URL.
+- route: directed shortest path between two specified URLs.
+- calculate: one arithmetic expression supplied verbatim.
+- compare_previous: overall metrics vs the immediately preceding equal-length
+  interval. Only if explicitly requested, no extra filters.
+- traffic_changes: gaining/losing pages by absolute click difference vs that
+  interval, direction=gains/losses, limit=1..50. Only if explicitly requested.
+- seo_opportunities: default thresholds (>=100 impressions, CTR <=2%),
+  group=page/query, limit=1..50. Custom thresholds require advanced.
+- structure_issues: errors, broken_links or orphan_candidates from the latest
+  recorded crawl; limit=1..50. Not a live check.
+- daily_analysis: trend (descriptive linear slope per day), moving_average
+  (trailing full calendar-day windows, no partial initial windows), anomalies
+  (z-score candidates). metric=clicks/impressions, window=2..100; default 7.
+  Choose this, NOT daily_series, for trend or moving-average requests.
+
+Choose presentation=table for an explicit table, text for a short fact,
+bar/line for supported charts, auto otherwise. A line chart of daily clicks
+and their moving average uses daily_analysis/moving_average, presentation=line.
+Bar supports traffic_changes and seo_opportunities as well as common rankings.
+Unsupported charts/combinations require advanced. Choose language es/en/other.
+Set interpret=false for deterministic reports, including numerical comparisons
+of periods and descriptive statistics. Set interpret=true for additional
+explanation, comparisons of returned page rows, or recommendations. The system
+will calculate the evidence before requesting interpretation. Never omit an
+operation or an analytical requirement just to use a simple preset.
+
+Example: compare total clicks and impressions against the previous period:
+{"step":{"tool":"compare_previous"},"presentation":"table","language":"en","interpret":false}
+Example: show the daily clicks and their 2-day trailing average in a line chart:
+{"step":{"tool":"daily_analysis","operation":"moving_average","metric":"clicks","window":2},"presentation":"line","language":"en","interpret":false}
+Example: compare three pages related to products and suggest SEO improvements:
+{"step":{"tool":"page_analysis","subject":"topic","term":"products","metric":"clicks","limit":3,"goal":"seo"},"presentation":"table","language":"en","interpret":true}
+"""
 
 _LOCAL_ACTIONS = (Metrics, QueryContains, PageContains, TopicPages, TrafficQuartiles, SQL, Schema, Calculate, Statistics,
                   Graph, SearchPages, Route, Chart, Finish)
