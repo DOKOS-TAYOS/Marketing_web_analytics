@@ -335,8 +335,11 @@ def main() -> None:
                         help="Run six targeted topic, quartile, follow-up, scope and interpretation cases")
     parser.add_argument("--varied", action="store_true", help="Run the independent varied synthetic suite")
     parser.add_argument("--final", action="store_true", help="Run the independent final synthetic suite")
+    parser.add_argument("--acceptance", action="store_true", help="Run the independent acceptance synthetic suite")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.acceptance and (args.final or args.varied or args.reliability or args.extended or args.specialized):
+        parser.error("--acceptance is a separate suite")
     if args.final and (args.varied or args.reliability or args.extended or args.specialized):
         parser.error("--final is a separate suite")
     if args.varied and (args.reliability or args.extended or args.specialized):
@@ -344,6 +347,11 @@ def main() -> None:
     if args.reliability and (args.extended or args.specialized):
         parser.error("--reliability is a separate targeted suite")
     if not args.execute:
+        if args.acceptance:
+            from .evaluate_acceptance import ACCEPTANCE_CASES
+            print(json.dumps({"mode": "dry-run", "provider": args.provider,
+                              "cases": [case.id for case in ACCEPTANCE_CASES], "network_calls": 0}))
+            return
         if args.final:
             from .evaluate_final import FINAL_CASES
             print(json.dumps({"mode": "dry-run", "provider": args.provider,
@@ -370,7 +378,10 @@ def main() -> None:
     engine = build_engines(settings.ai).get(args.provider)
     if engine is None:
         parser.error("Selected provider not configured")
-    if args.final:
+    if args.acceptance:
+        from .evaluate_acceptance import evaluate_acceptance
+        result = evaluate_acceptance(engine, allow_cloud=args.allow_paid_api, max_cost_nanos=args.max_cost_nanos)
+    elif args.final:
         from .evaluate_final import evaluate_final
         result = evaluate_final(engine, allow_cloud=args.allow_paid_api, max_cost_nanos=args.max_cost_nanos)
     elif args.varied:

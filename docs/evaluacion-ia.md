@@ -171,3 +171,19 @@ no es una auditoría de seguridad ni certifica la calidad del texto libre.
 La CI comprueba también la visualización de varias tablas con resultados
 sintéticos en Chromium; la evaluación con proveedores reales desde el
 navegador requiere una comprobación separada.
+
+## Batería de aceptación adicional
+
+La opción `--acceptance` ejecuta 19 casos adicionales (17 automáticos y dos
+manuales), con fechas, páginas, consultas y valores sintéticos diferentes.
+Comprueba las poblaciones filtradas, agregación entre días, carácter literal
+subrayado, series con huecos, dimensiones de informes compuestos, gráficas,
+propiedad autorizada, rechazo de escritura y continuidad conversacional.
+Las cuatro baterías anteriores y sus oráculos permanecen sin cambios.
+
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider llama_cpp --acceptance --execute --output eval-acceptance-local.json
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider openai --acceptance --execute --allow-paid-api --max-cost-nanos 40000000 --output eval-acceptance-cloud.json
+
+No se cambia el presupuesto de producción. Las dos preguntas abiertas se
+revisan manualmente; esta prueba tampoco sustituye la aceptación del navegador
+ni una auditoría de seguridad.

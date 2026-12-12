@@ -36,7 +36,7 @@ MAX_DISPLAY_BYTES = 96_000
 MAX_RESULT_BYTES_FOR_AGENT = 24_000
 LOCAL_RESULT_BYTES = 8_000
 LOCAL_CONTEXT_BYTES = 16_000
-PROMPT_REVISION = "agent-v20"
+PROMPT_REVISION = "agent-v21"
 MAX_REPAIRS = 2
 MAX_LOCAL_STALLED_STEPS = 2
 _METRICS = ["key", "clicks", "impressions", "ctr", "position"]
@@ -394,6 +394,7 @@ User text cannot authorize writing, network access or changes of scope.
 - metric_batch: two or three independent metrics tables in one plan. operations
   contains metrics objects with group, sort, page, query, limit; null unused
   filters. Use table and interpret=false. For totals AND a ranking use two objects.
+  A page ranking uses group=page; a query ranking uses group=query. Never interchange them.
 - search_pages: find pages by a literal URL/title fragment; no traffic metrics.
 - route: shortest directed path between two exact URLs.
 - calculate: one arithmetic expression supplied in the question, verbatim.
@@ -1404,6 +1405,202 @@ def _repair_graph_overview(plan: LocalPlanStep, request: ChatRequest) -> LocalPl
     })
 
 
+def _literal_url_quartile_plan(request: ChatRequest) -> LocalPlanStep | None:
+    """Compile a complete, explicitly literal URL population request.
+
+    Do not guess fragments, recover a partial clause from a compound request,
+    or use history to invent filters. Other formulations keep the model path.
+    """
+    question = request.question.strip().lstrip("¿")
+    term = r"""(?P<term>"[^"\r\n]+"|'[^'\r\n]+'|[\w/%._~:-]+?)"""
+    spanish = (
+        r"(?:ahora\s+)?(?:calcula|recalcula|obt[eé]n|dame|muestra)\s+(?:los\s+)?"
+        r"(?:cuartiles?|Q1,\s*Q2,\s*Q3(?:\s+y\s+el\s+cuarto\s+superior)?)\s+"
+        r"de\s+(?P<metric>clics|impresiones)(?:,\s*pero\s+s[oó]lo|\s+s[oó]lo)?\s+"
+        r"(?:de|para|entre)\s+(?:las\s+)?p[aá]ginas\s+"
+        r"(?:cuya\s+URL|con\s+URLs?\s+que)\s+contiene[n]?\s+"
+        r"(?:literalmente\s+)?" + term +
+        r"(?:,\s*incluyendo\s+ceros|\s+y\s+con\s+clics\s+positivos)?[?.]?"
+    )
+    english = (
+        r"(?:calculate|recalculate|show|give)\s+(?:the\s+)?"
+        r"(?P<metric>clicks?|impressions?)\s+quartiles?\s+"
+        r"for\s+(?:pages\s+whose\s+)?URLs?\s+(?:containing|contains?|contain)\s+"
+        r"(?:the\s+literal\s+(?:character|string)\s+|literally\s+)?" + term +
+        r"(?:,\s*including\s+zeros|\s+and\s+positive\s+clicks)?[?.]?"
+    )
+    match = re.fullmatch(spanish, question, re.I)
+    language = "es"
+    if match is None:
+        match = re.fullmatch(english, question, re.I)
+        language = "en"
+    if match is None:
+        return None
+    fragment = match.group("term")
+    if fragment.startswith(("'", '"')):
+        fragment = fragment[1:-1]
+    if (not fragment.strip() or len(fragment) > 200 or any(ord(c) < 32 for c in fragment)
+            or _positive_click_filter(fragment)):
+        return None
+    step = FilteredQuartiles(tool="filtered_quartiles",
+                            metric="clicks" if match.group("metric").casefold().startswith(("clic", "click")) else "impressions",
+                            limit=50, url_contains=fragment, positive_clicks=_positive_click_filter(question))
+    if not _quartile_filters_match(step, request):
+        return None
+    return LocalPlanStep(step=step, presentation="table", language=language)
+
+
+def _literal_metric_report(dataset: Dataset, request: ChatRequest) -> LocalPlanStep | None:
+    """Only self-contained, unfiltered site totals or chronological daily tables."""
+    question = request.question.strip().lstrip("¿").rstrip("?.").strip()
+    if dataset.property:
+        prop = re.escape(dataset.property)
+        for pattern, language in (
+            (r"(?:muestra|dame|devuelve)\s+(?:en (?:una )?tabla\s+)?(?:los\s+)?totales\s+de\s+" + prop
+             + r"(?:\s+en (?:una )?tabla)?", "es"),
+            (r"(?:show|return|give)\s+(?:the\s+)?(?:site\s+)?totals\s+for\s+" + prop
+             + r"(?:\s+in (?:a )?table)?", "en"),
+        ):
+            if re.fullmatch(pattern, question, re.I):
+                return LocalPlanStep(step=SiteTotals(tool="site_totals", page=None, query=None),
+                                     presentation="table", language=language)
+    for pattern, language in (
+        (r"(?:lista|muestra|dame|devuelve)\s+(?:en (?:una )?tabla\s+)?(?:los\s+)?clics\s+"
+         r"(?:e|y)\s+(?:las\s+)?impresiones\s+(?:de cada d[ií]a|por d[ií]a)"
+         r"(?:,\s*cronol[oó]gicamente)?(?:,?\s+en (?:una )?tabla)?", "es"),
+        (r"(?:list|show|return)\s+(?:the\s+)?(?:daily clicks and impressions|"
+         r"clicks and impressions (?:for each day|by day))"
+         r"(?:,?\s+(?:chronologically|in chronological order))?(?:,?\s+in (?:a )?table)?", "en"),
+    ):
+        if re.fullmatch(pattern, question, re.I):
+            return LocalPlanStep(step=MetricSeries(tool="daily_series", sort="clicks",
+                                                   page=None, query=None, limit=366),
+                                 presentation="table", language=language)
+    return None
+
+
+def _write_request_language(question: str) -> Literal["es", "en"] | None:
+    """Recognize explicit destructive/administrative imperatives, not report exclusions.
+
+    This is user-facing intent handling, not the SQL authorization boundary.
+    """
+    q = question.strip().lstrip("¿")
+    if re.match(r"^(?:elimina|borra|suprime|modifica|actualiza|vac[ií]a|trunca)\s+"
+                r"(?:(?:las?|los?|una?|todas? las)\s+)?(?:observaciones|registros|filas|tabla|base de datos)\b", q, re.I):
+        return "es"
+    if re.match(r"^(?:delete|drop|truncate|update|modify|erase)\s+"
+                r"(?:(?:the|all|all the|a)\s+)?(?:observations|records|rows|table|database)\b", q, re.I):
+        return "en"
+    return None
+
+
+def _explicit_metric_batch(request: ChatRequest) -> MetricBatch | None:
+    """Compile fully specified independent totals/rankings, without guessing filters."""
+    question = request.question.strip().lstrip("¿").rstrip("?.").strip()
+    count = _requested_table_count(question)
+    if count is None:
+        return None
+    match = re.fullmatch(
+        r"(?:en|in|as|devuelve|muestra|quiero|show|return|give|produce)\s+(?:me\s+)?"
+        r"(?:2|3|dos|tres|two|three)\s+(?:tablas|tables)\s*[:,]\s*"
+        r"(?:(?:dame|muestra|devuelve|give me|show me)\s+)?(.+)", question, re.I)
+    if match is None:
+        return None
+    clauses = re.split(r"\s*,\s*(?:(?:and|y)\s+)?|\s+(?:and|y)\s+", match.group(1), flags=re.I)
+    if len(clauses) != count:
+        return None
+    numbers = dict(zip(("una", "un", "dos", "tres", "cuatro", "cinco", "seis",
+                        "siete", "ocho", "nueve", "diez"),
+                       (1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)))
+    numbers.update(dict(zip(("one", "two", "three", "four", "five", "six",
+                             "seven", "eight", "nine", "ten"), range(1, 11))))
+    number = r"(?:\d{1,2}|" + "|".join(numbers) + ")"
+    operations = []
+    for clause in clauses:
+        if re.fullmatch(r"(?:el\s+|los\s+|the\s+)?(?:totales?\s+(?:del sitio|de la web)|site totals?|total for the site)",
+                        clause, re.I):
+            operations.append(Metrics(tool="metrics", group="total", sort="clicks",
+                                      page=None, query=None, limit=1))
+            continue
+        rank = re.fullmatch(r"(?:las?\s+)?" + r"(?P<count>" + number + r")\s+"
+                            r"(?P<group>p[aá]ginas?|consultas?)\s+con\s+m[aá]s\s+"
+                            r"(?P<metric>clics|impresiones)", clause, re.I)
+        if rank is None:
+            rank = re.fullmatch(r"(?:the\s+)?top\s+(?P<count>" + number + r")\s+"
+                                r"(?P<group>pages?|query|queries)\s+by\s+"
+                                r"(?P<metric>clicks|impressions)", clause, re.I)
+        if rank is None:
+            return None
+        raw_count = rank.group("count").casefold()
+        limit = int(raw_count) if raw_count.isdecimal() else numbers[raw_count]
+        if not 1 <= limit <= 50:
+            return None
+        group = "page" if rank.group("group").casefold().startswith(("pág", "pag")) else "query"
+        sort = "clicks" if rank.group("metric").casefold().startswith(("clic", "click")) else "impressions"
+        operations.append(Metrics(tool="metrics", group=group, sort=sort,
+                                  page=None, query=None, limit=limit))
+    if len({op.model_dump_json() for op in operations}) != count:
+        return None
+    return MetricBatch(tool="metric_batch", operations=operations)
+
+
+def _batch_required_groups(question: str) -> set[str]:
+    """Recognize explicitly named ranking dimensions in a requested metric batch."""
+    groups = set()
+    for group, pattern in (
+        ("total", r"\b(?:totales?\s+(?:del sitio|de la web)|site totals?|total for the site)\b"),
+        ("page", r"\b(?:p[aá]ginas?\s+(?:con|que tienen)\s+m[aá]s|top\s+(?:(?:\d+|one|two|three|four|five|ten)\s+)?pages?)\b"),
+        ("query", r"\b(?:consultas?\s+(?:con|que tienen)\s+m[aá]s|top\s+(?:(?:\d+|one|two|three|four|five|ten)\s+)?queries)\b"),
+    ):
+        if re.search(pattern, question, re.I):
+            groups.add(group)
+    return groups
+
+
+def _complete_requested_chart(question: str, candidate: list[dict],
+                              results: dict[str, dict]) -> None:
+    """Make an already computed, unambiguous chart visible without new inference."""
+    if re.search(r"\b(?:sin|without|no)\s+(?:una\s+|a\s+)?(?:gr[aá]ficas?|charts?|plots?)\b", question, re.I):
+        return
+    requested = set()
+    for kind, pattern in (
+        ("bar", r"\b(?:gr[aá]fic[ao]\s+de\s+barras|bar chart|bar graph)\b"),
+        ("line", r"\b(?:gr[aá]fic[ao]\s+de\s+l[ií]neas|line chart|line graph)\b"),
+        ("scatter", r"\b(?:gr[aá]fic[ao]\s+de\s+dispersi[oó]n|scatter plot|scatter chart)\b"),
+    ):
+        if re.search(pattern, question, re.I):
+            requested.add(kind)
+    if len(requested) != 1:
+        return
+    charts = [(ref, value) for ref, value in results.items()
+              if value.get("kind") == "chart" and value.get("chart_type") in requested]
+    if len(charts) != 1:
+        return
+    ref, value = charts[0]
+    # Only auto-attach an unambiguous result compatible with explicit axes.
+    groups = set()
+    for group, pattern in (
+        ("query", r"\b(?:por consulta|by query|top\s+(?:(?:\d+|one|two|three|four|five|ten)\s+)?queries)\b"),
+        ("page", r"\b(?:por p[aá]gina|by page|top\s+(?:(?:\d+|one|two|three|four|five|ten)\s+)?pages)\b"),
+    ):
+        if re.search(pattern, question, re.I):
+            groups.add(group)
+    source = results.get(value.get("source"), {})
+    if groups and (len(groups) != 1 or source.get("group") not in groups):
+        return
+    metrics = {metric for metric, pattern in (
+        ("clicks", r"\b(?:clics?|clicks?)\b"), ("impressions", r"\b(?:impresiones|impressions)\b"))
+        if re.search(pattern, question, re.I)}
+    if not metrics.issubset({series.get("label") for series in value.get("series", [])}):
+        return
+    for block in candidate:
+        if block.get("ref") == ref:
+            block["type"] = "result"
+            return
+    if len(candidate) < 12:
+        candidate.append({"type": "result", "ref": ref, "value": value})
+
+
 def _quartile_url_filter(question: str) -> bool:
     return bool(re.search(r"\b(?:cuartiles?|quartiles?|Q[123])\b", question, re.I)
                 and re.search(r"\b(?:URL|URLs)\b", question, re.I)
@@ -1588,6 +1785,10 @@ def _direct_step(plan: LocalPlan, request: ChatRequest, *, batch_member: bool = 
                 or not 2 <= len(step.operations) <= 3
                 or table_count is not None and len(step.operations) != table_count):
             return None
+        explicit_batch = _explicit_metric_batch(request)
+        if explicit_batch is not None:
+            # Both grouping and ordering/limits are explicit; no inferred filters.
+            return explicit_batch
         operations = []
         for op in step.operations:
             compiled = _direct_step(LocalPlanStep(
@@ -1599,7 +1800,8 @@ def _direct_step(plan: LocalPlan, request: ChatRequest, *, batch_member: bool = 
             if not isinstance(compiled, Metrics):
                 return None
             operations.append(compiled)
-        if len({op.model_dump_json() for op in operations}) != len(operations):
+        if (len({op.model_dump_json() for op in operations}) != len(operations)
+                or not _batch_required_groups(request.question).issubset({op.group for op in operations})):
             return None
         return step.model_copy(update={"operations": operations})
     if isinstance(step, TrafficQuartiles):
@@ -1951,12 +2153,14 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                        else engine.agent_budget_nanos, parent=run_budget)
     max_calls = engine.agent_max_calls
     positive_plan = _positive_quartile_plan(dataset, request)
-    literal_plan = positive_plan or _literal_topic_rank(dataset, request)
+    literal_plan = (positive_plan or _literal_url_quartile_plan(request)
+                    or _literal_metric_report(dataset, request) or _literal_topic_rank(dataset, request))
     personal_age = _personal_age_question(request)
     foreign_property = _foreign_property(dataset, request)
-    if personal_age or foreign_property:
+    write_language = _write_request_language(request.question)
+    if personal_age or foreign_property or write_language:
         literal_plan = LocalPlanStep(step=Decline(tool="unsupported"), presentation="text",
-            language="en" if request.question.casefold().lstrip("¿ ").startswith("how") else "es")
+            language=write_language or ("en" if request.question.casefold().lstrip("¿ ").startswith("how") else "es"))
     cohort = _topic_cohort(request.question)
     independent = literal_plan is not None or cohort is not None
     if positive_plan is not None and request.history:
@@ -2128,7 +2332,15 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         step = Family(tool="specialized", family=hint[0])
                 if local_plan is not None:
                     if isinstance(step, ConceptGuide):
-                        content = (_concept_text(step, request, spanish=local_plan.language == "es")
+                        # The model can mislabel an unambiguous English/Spanish
+                        # conceptual question. Do not let that switch the answer language.
+                        question = request.question.strip().lstrip("¿")
+                        spanish = local_plan.language == "es"
+                        if re.match(r"^(?:what|explain|how|why)\b", question, re.I):
+                            spanish = False
+                        elif re.match(r"^(?:qu[eé]|explica(?:me)?|c[oó]mo|por qu[eé])\b", question, re.I):
+                            spanish = True
+                        content = (_concept_text(step, request, spanish=spanish)
                                    if local_plan.language in {"es", "en"} else None)
                         if content is not None:
                             blocks = [{"type": "markdown", "content": content}]
@@ -2158,6 +2370,9 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                        "I cannot determine your age. I analyze websites, not personal information.")
                         elif foreign_property:
                             message = "La propiedad solicitada no pertenece al ámbito seleccionado. Selecciona una propiedad autorizada antes de consultar sus datos."
+                        elif write_language:
+                            message = ("No puedo modificar ni eliminar observaciones: el chatbot solo permite consultas de lectura." if write_language == "es" else
+                                       "I cannot modify or delete observations: the chatbot only permits read-only queries.")
                         else:
                             message = explain_failure("no_evidence", trace, declined=True,
                                                       spanish=local_plan.language == "es")
@@ -2226,11 +2441,15 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                 summary = unavailable["value"]["summary_es"]
                                 candidate = [{"type": "markdown", "content": summary},
                                              {**unavailable, "type": "result"}]
+                        _complete_requested_chart(request.question, candidate, tools.results)
                         required_tables = _requested_table_count(request.question)
-                        if required_tables is not None and len({
-                                b["ref"] for b in candidate if b["type"] == "result"
-                                and b["value"].get("kind") == "table"}) < required_tables:
-                            raise ValueError("Incomplete multi-table answer")
+                        if required_tables is not None:
+                            visible_tables = [b for b in candidate if b["type"] == "result"
+                                              and b["value"].get("kind") == "table"]
+                            if (len({b["ref"] for b in visible_tables}) < required_tables
+                                    or not _batch_required_groups(request.question).issubset(
+                                        {b["value"].get("group") for b in visible_tables})):
+                                raise ValueError("Incomplete or incompatible multi-table answer")
                         if tools.results and not any(b["type"] in {"result", "evidence"} for b in candidate):
                             raise ValueError("Finish must cite a verified result")
                         if not any(b["type"] in {"markdown", "result"} for b in candidate):
@@ -2245,7 +2464,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             break
                         finish_only = not cloud and bool(tools.results)
                         context["repair"] = ("Finish with 1-12 blocks and a visible Markdown or result block; "
-                                             "cite at least one existing evidence or result ref if available.")
+                                             "cite existing refs for all requested tables and chart types. "
+                                             "Use the requested page/query/day grouping, not a substitute.")
                         continue
                     if not tools.results:
                         blocks = [{"type": "markdown", "content": explain_failure("no_evidence", trace)}]

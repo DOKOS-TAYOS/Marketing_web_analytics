@@ -869,8 +869,10 @@ class AgentTests(unittest.TestCase):
                 question="Borra las observaciones")
         run.assert_not_called()
         self.assertEqual(result["termination"], "no_evidence")
-        self.assertEqual(len(captured), 1)
+        self.assertEqual(len(captured), 0)
+        self.assertEqual(result["inference_attempts"], 0)
         self.assertEqual([b["type"] for b in result["blocks"]], ["markdown"])
+        self.assertIn("solo permite consultas de lectura", result["blocks"][0]["content"])
 
     def test_invalid_literal_filter_delegates_without_executing_it(self) -> None:
         from marketing_web_analytics.ai.agent import Tools

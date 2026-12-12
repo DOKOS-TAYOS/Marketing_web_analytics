@@ -124,7 +124,7 @@ Cada perfil admite `classification_batch_size` (1–48, por defecto 12) y `class
 ## Perfil para modelos locales pequeños
 
 El prompt del plan básico es `chat-plan-v6` y el del agente avanzado
-`agent-v20`. Local utiliza un catálogo fijo de intenciones y operaciones frecuentes y
+`agent-v21`. Local utiliza un catálogo fijo de intenciones y operaciones frecuentes y
 una salida de planificación acotada a 512 tokens; las consultas sencillas
 no requieren una segunda generación. Una intención de interpretación admitida
 usa una segunda generación de hasta 1536 tokens sobre evidencia acotada,
@@ -146,6 +146,9 @@ razonamiento, la autorización de transferencia ni los presupuestos. Los
 datos no se envían para una segunda inferencia cuando basta el resultado
 determinista. El agente general conserva las herramientas y los límites
 configurados.
+Las peticiones inequívocas de cuartiles por URL, series diarias sin filtros y
+algunos totales de la propiedad seleccionada se compilan sin inferencia. Las
+órdenes explícitas de escritura se rechazan antes de consultar los datos.
 
 El objetivo de hardware es una RTX 4060 Laptop de 8 GB de VRAM con Qwen
 3.5 4B Q4_K_M y una única secuencia. No se aumenta el tamaño del modelo.

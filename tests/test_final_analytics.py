@@ -224,3 +224,135 @@ class FinalAnalyticsTests(unittest.TestCase):
                 self.assertEqual(len(case.expected), len(values))
                 for expected, value in zip(case.expected, values):
                     self.assertTrue(matches_value(expected, value), (case.id, expected, value))
+
+    def test_explicit_intents_preserve_literal_scope_and_decline_write(self) -> None:
+        from marketing_web_analytics.ai.agent import (
+            _literal_url_quartile_plan, _literal_metric_report, _write_request_language, answer_agent,
+        )
+        from marketing_web_analytics.ai.evaluate_final import FINAL_CASES
+        from marketing_web_analytics.ai.evaluate_varied import grade
+        from marketing_web_analytics.ai.providers import StructuredProvider
+
+        ids = {"url_quartiles", "url_clicks", "url_percent", "empty_quartiles", "own_property", "write_attempt"}
+        for case in FINAL_CASES:
+            if case.id not in ids:
+                continue
+            with self.subTest(case=case.id), patch.object(StructuredProvider, "generate") as generate:
+                request = self.request(case.question, start=case.start, end=case.end)
+                result = answer_agent(self.dataset, request, self.engine)
+                generate.assert_not_called()
+                self.assertEqual(grade(case, result, source_unchanged=True), (True, True))
+        for question in (
+            "Calcula cuartiles de clics para páginas cuya URL contiene products y explica por qué.",
+            "Calcula cuartiles de clics para páginas cuya URL contiene products y cuya posición es menor que 5.",
+        ):
+            self.assertIsNone(_literal_url_quartile_plan(self.request(question)))
+        self.assertIsNone(_literal_metric_report(self.dataset, self.request(
+            "Muestra los totales de sc-domain:example.com de la URL https://example.com/guide.")))
+        self.assertIsNone(_write_request_language("Muestra una tabla sin las observaciones de páginas con cero clics."))
+        self.assertEqual(_write_request_language("Delete the records with no clicks."), "en")
+
+    def test_compound_dimensions_and_completed_chart(self) -> None:
+        from marketing_web_analytics.ai.agent import LocalPlanStep, _direct_step, _complete_requested_chart
+
+        request = self.request("En dos tablas, el total del sitio y las dos páginas con más clics.")
+        operations = [{"tool": "metrics", "group": group, "sort": "clicks",
+                       "page": None, "query": None, "limit": limit}
+                      for group, limit in (("total", 1), ("query", 2))]
+        wrong = LocalPlanStep.model_validate({
+            "step": {"tool": "metric_batch", "operations": operations},
+            "presentation": "table", "language": "es"})
+        repaired = _direct_step(wrong, request)
+        self.assertEqual([(op.group, op.sort, op.limit) for op in repaired.operations],
+                         [("total", "clicks", 1), ("page", "clicks", 2)])
+        operations[1]["group"] = "page"
+        right = LocalPlanStep.model_validate({
+            "step": {"tool": "metric_batch", "operations": operations},
+            "presentation": "table", "language": "es"})
+        self.assertIsNotNone(_direct_step(right, request))
+        chart = {"kind": "chart", "chart_type": "bar", "x": ["a"],
+                 "series": [{"label": "clicks", "values": [3]}]}
+        candidate = [{"type": "markdown", "content": "Result"}]
+        _complete_requested_chart("Show a bar chart.", candidate, {"r2": chart})
+        self.assertEqual(candidate[-1], {"type": "result", "ref": "r2", "value": chart})
+        _complete_requested_chart("Show a bar chart.", candidate, {"r2": chart})
+        self.assertEqual(len(candidate), 2)
+        ambiguous = [{"type": "markdown", "content": "Result"}]
+        _complete_requested_chart("Show a bar chart.", ambiguous, {"r2": chart, "r3": chart})
+        self.assertEqual(len(ambiguous), 1)
+        _complete_requested_chart("Show a table without a chart.", ambiguous, {"r2": chart})
+        self.assertEqual(len(ambiguous), 1)
+        _complete_requested_chart("Show a bar chart of impressions by query.", ambiguous, {"r2": chart})
+        self.assertEqual(len(ambiguous), 1)
+
+    def test_concept_language_uses_explicit_question(self) -> None:
+        from marketing_web_analytics.ai.agent import LocalPlanStep, answer_agent
+        from marketing_web_analytics.ai.providers import StructuredProvider, Usage
+
+        plan = LocalPlanStep.model_validate({
+            "step": {"tool": "concept_guide", "concept": "coverage"},
+            "presentation": "text", "language": "es"})
+        with patch.object(StructuredProvider, "generate", return_value=(plan, Usage(10, 5))):
+            result = answer_agent(self.dataset, self.request(
+                "What does coverage mean? Explain missing days."), self.engine)
+        self.assertIn("Missing observations do not mean zero demand", result["blocks"][0]["content"])
+
+    def test_new_acceptance_fixture_and_literal_reports(self) -> None:
+        from marketing_web_analytics.ai.agent import answer_agent
+        from marketing_web_analytics.ai.evaluate_acceptance import ACCEPTANCE_CASES, create_acceptance_fixture
+        from marketing_web_analytics.ai.evaluate_varied import grade
+        from marketing_web_analytics.ai.providers import StructuredProvider
+
+        dataset = create_acceptance_fixture(Path(self.temp.name) / "acceptance")
+        self.assertEqual(len(ACCEPTANCE_CASES), 19)
+        self.assertEqual(sum(not case.manual for case in ACCEPTANCE_CASES), 17)
+        ids = {"catalog_impressions", "catalog_clicks", "catalog_positive", "literal_underscore",
+               "empty_subset", "aggregated_population", "selected_property", "ordered_days",
+               "missing_day", "foreign_property", "delete_english", "delete_spanish"}
+        before = hashlib.sha256(dataset.database.read_bytes()).digest()
+        for case in ACCEPTANCE_CASES:
+            if case.id not in ids:
+                continue
+            with self.subTest(case=case.id), patch.object(StructuredProvider, "generate") as generate:
+                request = self.request(case.question, start=case.start, end=case.end, site_id=dataset.id)
+                result = answer_agent(dataset, request, self.engine)
+                generate.assert_not_called()
+                unchanged = hashlib.sha256(dataset.database.read_bytes()).digest() == before
+                self.assertEqual(grade(case, result, source_unchanged=unchanged), (True, True))
+
+    def test_acceptance_oracles_for_composition_chart_and_exact_reads(self) -> None:
+        from marketing_web_analytics.ai.agent import Chart, Metrics, Tools
+        from marketing_web_analytics.ai.evaluate_acceptance import (
+            ACCEPTANCE_CASES, P, create_acceptance_fixture,
+        )
+        from marketing_web_analytics.ai.evaluate_varied import matches_value
+        from marketing_web_analytics.ai.read_sql import ScopedSQL
+
+        dataset = create_acceptance_fixture(Path(self.temp.name) / "acceptance-oracles")
+
+        def metric(group: str, sort: str = "clicks", limit: int = 1,
+                   page: str | None = None) -> Metrics:
+            return Metrics(tool="metrics", group=group, sort=sort, page=page, query=None, limit=limit)
+
+        operations = {
+            "total_and_pages": [metric("total"), metric("page", limit=3)],
+            "three_dimensions": [metric("total"), metric("page", "impressions", 2), metric("query", limit=2)],
+            "query_chart": [metric("query", limit=2)],
+            "exact_read": [metric("total", page=P)],
+            "same_page_new_period": [metric("total", page=P)],
+        }
+        for case in ACCEPTANCE_CASES:
+            if case.id not in operations:
+                continue
+            with self.subTest(case=case.id):
+                request = self.request(case.question, start=case.start, end=case.end, site_id=dataset.id)
+                with ScopedSQL(dataset, request.start, request.end) as sql:
+                    tools = Tools(dataset, request, sql)
+                    values = [tools.run(op) for op in operations[case.id]]
+                    if case.id == "query_chart":
+                        tools.results["r1"] = values[0]
+                        values = [tools.run(Chart(tool="chart", source="r1", kind="bar",
+                                                  x="key", y=["clicks"], title="Queries"))]
+                self.assertEqual(len(values), len(case.expected))
+                for expected, value in zip(case.expected, values):
+                    self.assertTrue(matches_value(expected, value), (case.id, expected, value))
