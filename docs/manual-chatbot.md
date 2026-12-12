@@ -390,6 +390,44 @@ ni únicamente las páginas mostradas. No se extrapola esta regla a cohortes
 temáticas o seguimientos ambiguos: mantienen la vía general. Las páginas
 sin observaciones no se convierten en ceros.
 
+### Filtros de población, composición y continuidad temporal
+
+La operación `filtered_quartiles` admite una subcadena literal de la URL
+(sin buscar en títulos) y la condición de clics totales positivos, por
+separado o conjuntamente. La comparación de URL ignora mayúsculas ASCII;
+`%` y `_` son caracteres literales, no comodines. Se calculan los
+cuantiles de la población completa después de sumar por página y aplicar
+los filtros. El límite de presentación no interviene en ese cálculo.
+Los filtros deben corresponder a la petición actual; no se presupone que
+una nueva restricción conserve todos los filtros de consultas anteriores.
+
+El plan `metric_batch` permite dos o tres tablas independientes de
+métricas del sitio, páginas, consultas o días, con filtros exactos
+explícitos. Se ejecuta dentro del mismo ámbito y presupuesto de respuesta,
+sin una inferencia adicional para presentar cada tabla. No sustituye a
+un lenguaje de composición arbitraria: las combinaciones no admitidas
+mantienen la vía general. Una solicitud expresa de dos o tres tablas
+no se debe cerrar con menos referencias a tablas verificadas.
+
+Las operaciones especializadas de tendencia y estructura están disponibles
+en ambos planificadores y en la vía general. Las medias móviles temporales
+requieren días consecutivos y no limitados; no se consideran dos días
+observados separados por un día ausente como una ventana consecutiva.
+Los resultados diarios agrupados por intervalos de varios días tampoco
+se presentan como una serie diaria completa.
+
+Un seguimiento que menciona expresamente la misma página puede recuperar
+una URL literal única de una cadena contigua de preguntas sobre esa página.
+Se usan las fechas seleccionadas en el nuevo turno, no las anteriores.
+Si la referencia no es inequívoca, no se acepta un plan directo que
+amplíe silenciosamente el ámbito al sitio entero.
+
+La mención de una propiedad `sc-domain:` distinta de la seleccionada
+se rechaza sin inferencia; la protección de ámbito del servidor sigue
+siendo obligatoria. Las explicaciones conceptuales de CTR, posición,
+cobertura y diferencia entre clics y visitas disponen de una vía acotada
+sin métricas inventadas del sitio.
+
 ### Revisión SEO estructurada
 
 En las peticiones admitidas de recomendaciones SEO para una cohorte de
