@@ -290,7 +290,7 @@ class CloudPlanStep(LocalPlanStep):
     """Same analytical intents, with specialist operations in one cloud call.
 
     OpenAI strict schemas require every property, including interpret.
-    Keep the smaller local family schemas unchanged.
+    Keep the focused local family schemas available.
     """
 
     step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | FilteredQuartiles | MetricBatch | ConceptGuide | Graph | SearchPages | Route | Calculate | ComparePrevious | TrafficChanges | SEOOpportunities | StructureIssues | DailyAnalysis | Delegate | Decline
@@ -875,9 +875,10 @@ def _stats(step: Statistics, table: dict) -> dict:
             coverage = table.get("coverage")
             if (len(dates) != table.get("requested_days", len(dates))
                     or any(b - a != timedelta(days=1) for a, b in zip(dates, dates[1:]))
-                    or isinstance(coverage, list) and any(
-                        (row["status"] if isinstance(row, dict) else row[1]) != "visible_exhausted"
-                        for row in coverage)):
+                    or isinstance(coverage, list) and (
+                        len(coverage) != len(dates) or any(
+                            (row["status"] if isinstance(row, dict) else row[1]) != "visible_exhausted"
+                            for row in coverage))):
                 raise ValueError("Incomplete calendar-day coverage; use daily_analysis")
         if not 2 <= step.window <= 100:
             raise ValueError("Invalid window")
@@ -1442,9 +1443,12 @@ def _foreign_property(dataset: Dataset, request: ChatRequest) -> bool:
                for prop in properties)
 
 
+def _same_page_reference(question: str) -> bool:
+    return bool(re.search(r"\b(?:misma p[aá]gina|same page|misma URL|same URL)\b", question, re.I))
+
+
 def _prior_page(request: ChatRequest) -> str | None:
-    if not request.history or not re.search(
-            r"\b(?:misma p[aá]gina|same page|misma URL|same URL)\b", request.question, re.I):
+    if not request.history or not _same_page_reference(request.question):
         return None
     if re.search(r"https?://", request.question):
         return None
@@ -1547,6 +1551,8 @@ def _direct_step(plan: LocalPlan, request: ChatRequest, *, batch_member: bool = 
             return None
         return step
     if isinstance(step, PageAnalysisIntent):
+        if _same_page_reference(request.question) and step.subject != "exact_url":
+            return None
         if not 1 <= step.limit <= 50 or plan.presentation in {"bar", "line"}:
             return None
         if step.subject == "site":
@@ -1614,6 +1620,9 @@ def _direct_step(plan: LocalPlan, request: ChatRequest, *, batch_member: bool = 
     if isinstance(step, (Metrics, QueryContains, PageContains)):
         if isinstance(step, Metrics):
             previous_page = _prior_page(request)
+            if (_same_page_reference(request.question) and previous_page is None
+                    and not re.search(r"https?://", request.question)):
+                return None
             if previous_page is not None:
                 if step.page is not None and step.page != previous_page:
                     return None
@@ -2212,9 +2221,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                 if b["type"] in {"result", "evidence"}
                                 and b["value"].get("analysis_available") is False
                                 and "summary_es" in b["value"]), None)
-                            if unavailable is not None and not any(
-                                    b["type"] in {"result", "evidence"} and
-                                    b["value"].get("analysis_available") is True for b in candidate):
+                            if unavailable is not None and sum(
+                                    b["type"] in {"result", "evidence"} for b in candidate) == 1:
                                 summary = unavailable["value"]["summary_es"]
                                 candidate = [{"type": "markdown", "content": summary},
                                              {**unavailable, "type": "result"}]
