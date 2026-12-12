@@ -107,12 +107,43 @@ oráculos examinan resultados estructurados y la huella de la base original.
 El JSON incluye resultado, motivo de cierre, latencias, uso y traza por
 caso, modelo, revisión y versión de prompt. Los análisis parciales no
 aprueban casos de exactitud. La evaluación es deliberadamente estricta
-respecto a la forma de salida. La revisión de oráculos structured-v3
+respecto a la forma de salida. La revisión de oráculos structured-v4
 admite tanto la búsqueda de URL/título sin métricas como el resultado
 estructurado de page_contains cuando coincide exactamente el ámbito y la
 URL. El campo evidence_passed distingue datos de respaldo compatibles del
 cumplimiento del contrato estricto (passed), que incluye presentación o
 ruta de ejecución en determinados casos. Una respuesta en texto libre
 sin respaldo estructurado no se califica automáticamente como correcta. No certifica la corrección del texto libre
-ni inmunidad a prompt injection. Las pruebas simuladas se ejecutan en
+ni inmunidad a prompt injection. La revisión structured-v4 acepta además el
+resultado aritmético en texto determinista exacto con su evidencia correcta. Las pruebas simuladas se ejecutan en
 `tests/test_agent.py` y `tests/test_seo_presets.py`; no equivalen a validar el GGUF real.
+
+## Batería variada independiente
+
+La opción `--varied` ejecuta 43 consultas nuevas: 41 con oráculo estructurado
+y dos de revisión manual. Utiliza datos sintéticos en fechas diferentes,
+páginas con cero clics, consultas múltiples por URL, porcentajes literales,
+días ausentes, páginas no observadas y una propiedad ajena de control.
+Incluye secuencias reales de preguntas sobre cuartiles, cambio de tema
+y cambio de intervalo; solo se conserva el historial de turnos utilizables.
+No reutiliza el texto de respuestas anteriores ni inventa un contexto previo.
+
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider llama_cpp --varied
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider llama_cpp --varied --execute --output eval-varied-local.json
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider openai --varied --execute --allow-paid-api --max-cost-nanos 100000000 --output eval-varied-cloud.json
+
+La última orden autoriza un máximo acumulado estimado de 0,10 USD,
+sin modificar los límites del perfil. No combinar `--varied` con las
+suites anteriores. El informe distingue `scored_total`, `manual_total`,
+`executed`, `passed` y `evidence_passed`; conserva las expectativas, el
+historial enviado, los bloques, las trazas, los tokens y el coste por caso.
+Los casos manuales no se incluyen en el denominador de aciertos.
+Una composición solo aprueba si todas las evidencias requeridas coinciden.
+Si se modifica la base o el grafo, aparece el marcador de la propiedad ajena
+en la respuesta o se agota el presupuesto, se detiene la suite.
+
+Los resultados no evalúan automáticamente la veracidad del texto libre,
+la calidad de las recomendaciones ni la interacción en el navegador.
+Algunas consultas deliberadamente exceden las operaciones especializadas:
+se registran los fallos sin adaptar las expectativas al modelo. El objetivo
+es medir generalización, no maximizar la puntuación del conjunto de regresión.
