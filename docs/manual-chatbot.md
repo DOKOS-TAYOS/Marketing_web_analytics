@@ -88,18 +88,21 @@ Ejemplos:
 - «Dibuja las conexiones de https://example.com/products».
 - «Calcula una media móvil de siete observaciones sobre los clics diarios».
 
-En Local, un turno sin historial, cuyo intervalo ha cambiado desde el turno anterior registrado, o una nueva pregunta explícita sobre páginas y métricas sin referencias ambiguas, y con al menos tres pasos disponibles, empieza
+En Local y Cloud, un turno sin historial, cuyo intervalo ha cambiado desde el turno anterior registrado, o una nueva pregunta explícita sobre páginas y métricas sin referencias ambiguas, y con al menos tres pasos disponibles, empieza
 con un catálogo fijo y compacto: totales, rankings de páginas/consultas,
 evolución diaria, métricas por fragmento de consulta, resumen/ranking/vecindario
 del grafo, búsqueda de páginas, rutas y aritmética. No busca herramientas
-externas. Una sola inferencia de hasta 512 tokens elige operación, argumentos
+externas. En Local, una sola inferencia de hasta 512 tokens elige operación, argumentos
 y presentación en las consultas habituales. La intención page_analysis distingue
 un tema, toda la web, una URL exacta y una coincidencia restringida a URL/título,
 y separa el objetivo (informe, comparación o potencial SEO) de la herramienta.
-Para análisis especializados el
+Para análisis especializados en Local, el
 primer catálogo solo añade tres familias; una segunda inferencia, también
 limitada a 512 tokens, recibe exclusivamente el esquema de la familia elegida.
-No hay descubrimiento recursivo de herramientas.
+Cloud reúne las operaciones especializadas en el esquema inicial, sin
+una segunda selección de familia. El límite de salida de su planificación
+y síntesis es 2048 tokens (incluido razonamiento), o el máximo configurado
+si es menor. No hay descubrimiento recursivo de herramientas.
 Python valida los filtros literales, ejecuta las herramientas autorizadas y
 construye texto, tabla, gráfica o diagrama directamente. Para informes sencillos
 no devuelve los valores al modelo. Si se pide interpretar, comparar las filas
@@ -115,7 +118,7 @@ turnos referenciales con historial usan el agente general (la selección inicial
 se realiza, cuenta dentro de su presupuesto de llamadas). El modelo todavía
 puede interpretar mal una pregunta; comprueba el ámbito y los datos.
 
-Las familias especializadas de Local incluyen:
+Las operaciones especializadas de ambos proveedores incluyen:
 
 | Familia | Operaciones deterministas |
 | --- | --- |
@@ -312,9 +315,9 @@ El ranking ordena todas las coincidencias observadas antes de aplicar
 el límite de presentación. Por tanto, su primera fila identifica el
 máximo observado para la métrica ordenada, aunque queden más filas;
 puede haber empates. No equivale al máximo de todas las visitas reales
-ni garantiza exhaustividad temática. Cloud conserva su agente y dispone
-de esta aclaración en las instrucciones y el resumen determinista de la
-herramienta.
+ni garantiza exhaustividad temática. El planificador y el agente general
+cloud disponen también de esta aclaración en las instrucciones y el resumen
+determinista de la herramienta.
 
 «¿Por qué has fallado?» y otras formulaciones explícitas de diagnóstico
 de la última consulta se responden en el navegador usando exclusivamente
@@ -324,7 +327,7 @@ se reconoce como tal; no se inventa una causa. Las consultas resueltas
 sin inferencia se identifican en la interfaz. Estas operaciones no añaden
 llamadas de IA ni modifican los presupuestos.
 
-### Planificación seguida de interpretación local
+### Planificación seguida de interpretación
 
 Por ejemplo, «Compara las tres páginas de un tema con más clics y explica
 cuál tiene mayor potencial SEO» se expresa como una intención de páginas
@@ -339,7 +342,9 @@ La vía local directa reconocida conserva cero llamadas, los informes
 habituales una y las consultas de interpretación admitidas dos. Las dos
 llamadas consumen el mismo presupuesto de respuesta y plazo que el agente
 general; no aumentan el límite máximo configurado ni cambian de proveedor.
-Los presets especializados y el agente cloud mantienen su comportamiento.
+Cloud comparte la vía de planificación e interpretación, con un catálogo
+inicial que incluye las operaciones especializadas y sus propios límites
+de generación. Los dos proveedores conservan el agente general.
 Las recomendaciones SEO son interpretaciones condicionadas por las
 métricas observadas, no estimaciones de tráfico futuro ni causas comprobadas.
 El código verifica la evidencia, no la veracidad de cada frase del modelo.
@@ -372,7 +377,7 @@ dos decimales (solo presentación). La metodología repetida de búsqueda
 temática queda en un desplegable, manteniendo las limitaciones básicas y
 los datos de respaldo. El visor portátil no cambia.
 
-### Revisión SEO estructurada local
+### Revisión SEO estructurada
 
 En las peticiones admitidas de recomendaciones SEO para una cohorte de
 páginas, la segunda inferencia selecciona una fila prioritaria y entre
@@ -391,7 +396,9 @@ sin modificar las mediciones originales.
 Si la salida no cumple el esquema o las referencias no son válidas, se
 conservan los datos obtenidos y se informa de la interpretación incompleta,
 sin reintento ni tercera llamada. Se mantiene la interpretación en texto
-libre para otras operaciones locales y el agente general para análisis
+libre para otras operaciones admitidas y el agente general para análisis
 que no cubre esta vía. El límite de salida de la revisión SEO es de 768
-tokens (o el máximo configurado, si es menor), dentro del presupuesto y
-plazo ya establecidos. No se modifica la vía cloud ni el visor portátil.
+tokens en Local y 2048 en Cloud (incluido razonamiento), o el máximo
+configurado si es menor, dentro del presupuesto y plazo ya establecidos.
+Cloud conserva la autorización explícita y los controles de privacidad.
+No se modifica el visor portátil.
