@@ -35,7 +35,7 @@ MAX_DISPLAY_BYTES = 96_000
 MAX_RESULT_BYTES_FOR_AGENT = 24_000
 LOCAL_RESULT_BYTES = 8_000
 LOCAL_CONTEXT_BYTES = 16_000
-PROMPT_REVISION = "agent-v16"
+PROMPT_REVISION = "agent-v17"
 MAX_REPAIRS = 2
 MAX_LOCAL_STALLED_STEPS = 2
 _METRICS = ["key", "clicks", "impressions", "ctr", "position"]
@@ -265,6 +265,17 @@ class TrendPlanStep(SpecialistPresentation):
     step: DailyAnalysis | Delegate | Decline
 
 
+class CloudPlanStep(LocalPlanStep):
+    """Same analytical intents, with specialist operations in one cloud call.
+
+    OpenAI strict schemas require every property, including interpret.
+    Keep the smaller local family schemas unchanged.
+    """
+
+    step: PageAnalysisIntent | SiteTotals | MetricSeries | QueryContains | PageContains | TopicPages | TrafficQuartiles | Graph | SearchPages | Route | Calculate | ComparePrevious | TrafficChanges | SEOOpportunities | StructureIssues | DailyAnalysis | Delegate | Decline
+    interpret: bool
+
+
 LocalPlan = LocalPlanStep | SEOPlanStep | StructurePlanStep | TrendPlanStep
 _SPECIALIST_STEPS = (ComparePrevious, TrafficChanges, SEOOpportunities, StructureIssues, DailyAnalysis)
 
@@ -391,6 +402,34 @@ Compare totals to the previous period:
 Compare periods and explain why traffic changed:
 {"step":{"tool":"advanced"},"presentation":"auto","language":"en"}
 """
+
+
+_CLOUD_PLAN_INSTRUCTIONS = _LOCAL_PLAN_INSTRUCTIONS.replace(
+    '- specialized: family=seo for previous-period comparisons, gainers/losers\n'
+    '  and high-impression low-CTR opportunities; structure for broken links,\n'
+    '  HTTP errors and orphan candidates; trend for daily trend, moving average\n'
+    '  and anomalies. The next step selects an operation in that family.',
+    '- compare_previous: overall site totals versus the immediately preceding equal-length interval.\n'
+    '- traffic_changes: pages gaining/losing clicks versus that interval, direction=gains/losses, limit=1..50.\n'
+    '- seo_opportunities: default thresholds (at least 100 impressions and CTR <=2%), group=page/query, limit=1..50.\n'
+    '- structure_issues: errors, broken_links or orphan_candidates from the latest crawl, limit=1..50.\n'
+    '- daily_analysis: trend (linear slope), moving_average (trailing full calendar-day window),\n'
+    '  or anomalies (z-score candidates); metric=clicks/impressions, window=2..100, default 7.\n'
+    'Use these operations directly instead of SQL. For a requested moving-average line chart,\n'
+    'choose daily_analysis, not daily_series. For specialist operations, choose table/text/auto;\n'
+    'bar only for traffic_changes/seo_opportunities, line only for moving_average.\n'
+    'For filters, arbitrary periods, different thresholds or unsupported combinations use advanced.\n'
+    'A numerical comparison of periods or a descriptive slope alone is not a request for interpretation.\n'
+    'Set interpret=false for these reports; true only for additional explanation or recommendations.'
+).replace(
+    'For specialized, select the\n'
+    'family regardless of the requested supported presentation; the next step\n'
+    'decides the format. For common presets, bar/line for a requested single-metric',
+    'For common presets, bar/line for a requested single-metric'
+).replace(
+    '{"step":{"tool":"specialized","family":"seo"},"presentation":"table","language":"en"}',
+    '{"step":{"tool":"compare_previous"},"presentation":"table","language":"en","interpret":false}'
+) + "\nAlways include interpret (true or false).\n"
 
 
 _LOCAL_ACTIONS = (Metrics, QueryContains, PageContains, TopicPages, TrafficQuartiles, SQL, Schema, Calculate, Statistics,
@@ -763,8 +802,9 @@ class Tools:
     def run(self, step: BaseModel) -> dict:
         report_progress(getattr(step, "tool", ""))
         if isinstance(step, _SPECIALIST_STEPS):
-            if self.request.provider != "llama_cpp":
-                raise ValueError("Specialist presets are local only")
+            if self.request.provider == "openai" and not (
+                    self.request.allow_cloud and self.request.allow_cloud_results):
+                raise ValueError("Cloud specialist analysis requires result-transfer consent")
             if isinstance(step, ComparePrevious):
                 return seo_presets.compare_previous(self.dataset, self.request)
             if isinstance(step, TrafficChanges):
@@ -976,7 +1016,7 @@ def _use_local_plan(request: ChatRequest, max_calls: int) -> bool:
     referential = re.search(r"\b(es[oa]s?|est[oa]s?|aquell[oa]s?|anteriores?|ellas?|ellos?|those|these|them|previous|same|it|that)\b", q)
     explicit = re.search(r"\b(páginas?|paginas?|pages?)\b", q) and re.search(
         r"\b(relacionad[oa]s?|related|cuartil(?:es)?|quartiles?|ranking|clics?|clicks?|impresiones|impressions|visitad[oa]s?)\b", q)
-    return (request.provider == "llama_cpp" and max_calls >= 3
+    return (request.provider in {"llama_cpp", "openai"} and max_calls >= 3
             and (previous is None or changed or (explicit and not referential)))
 
 
@@ -1134,7 +1174,11 @@ def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
     if plan.language == "other" or isinstance(step, (Family, Delegate, Decline)):
         return None
     if isinstance(step, _SPECIALIST_STEPS):
-        if request.provider != "llama_cpp":
+        if (request.provider == "openai" and isinstance(step, (ComparePrevious, TrafficChanges))
+                and not re.search(r"\b(?:anterior|precedente|previo|previous|preceding|prior)\b",
+                                  request.question, re.I)):
+            # A preset must not expand the selected date scope merely because
+            # the model invented a comparison. General SQL stays date-scoped.
             return None
         if isinstance(step, (TrafficChanges, SEOOpportunities, StructureIssues)) and not 1 <= step.limit <= 50:
             return None
@@ -1491,7 +1535,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
     if personal_age:
         literal_plan = LocalPlanStep(step=Decline(tool="unsupported"), presentation="text",
             language="en" if request.question.casefold().lstrip("¿ ").startswith("how") else "es")
-    cohort = _topic_cohort(request.question) if not cloud else None
+    cohort = _topic_cohort(request.question)
     independent = literal_plan is not None or cohort is not None
     context = {"question": request.question, "start": request.start.isoformat(),
                "end": request.end.isoformat(),
@@ -1569,9 +1613,12 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         schema = _local_recovery_schema(recovery_excluded)
                     if planning:
                         bounded = replace(bounded, provider=replace(
-                            bounded.provider, max_output_tokens=min(512, bounded.provider.max_output_tokens)))
-                        plan_schema, plan_instructions = (_SPECIALISTS[family] if family is not None
-                                                          else (LocalPlanStep, _LOCAL_PLAN_INSTRUCTIONS))
+                            bounded.provider, max_output_tokens=min(
+                                2048 if cloud else 512, bounded.provider.max_output_tokens)))
+                        plan_schema, plan_instructions = (
+                            _SPECIALISTS[family] if family is not None else
+                            (CloudPlanStep, _CLOUD_PLAN_INSTRUCTIONS) if cloud else
+                            (LocalPlanStep, _LOCAL_PLAN_INSTRUCTIONS))
                         prompt = StructuredRequest(plan_instructions, context, plan_schema, "chat_agent")
                     else:
                         prompt = StructuredRequest(
@@ -1861,8 +1908,10 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                 synthesis_engine = replace(engine, provider=replace(
                                     engine.provider, deadline=deadline,
                                     timeout_seconds=min(engine.provider.timeout_seconds, remaining),
-                                    max_output_tokens=min(768 if structured_review else 1536,
+                                    max_output_tokens=min(2048 if cloud else (768 if structured_review else 1536),
                                                           engine.provider.max_output_tokens)))
+                                if cloud:
+                                    _cloud_check(payload)
                                 inference_attempts += 1
                                 synthesis = synthesis_engine.run(
                                     StructuredRequest(
@@ -1870,7 +1919,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                         payload, seo_review.PageReviewStep if structured_review else InterpretationStep,
                                         "chat_agent"),
                                     scope=f"chat-{PROMPT_REVISION}:{dataset.id}",
-                                    cloud_allowed=False, run_budget=budget)
+                                    cloud_allowed=cloud, run_budget=budget)
                                 for key in usage:
                                     value = getattr(synthesis.usage, key)
                                     usage[key] = None if value is None or usage[key] is None else usage[key] + value
@@ -1905,6 +1954,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             except ProviderError as exc:
                                 termination = "provider_error"
                                 usage = dict.fromkeys(usage, None)
+                                if cloud:
+                                    cost = None
                                 code = exc.code if exc.code in {"invalid_response", "timeout", "transport",
                                     "http_status", "response_limit", "incomplete", "incomplete_or_refused",
                                     "refusal_or_format"} else "provider"
