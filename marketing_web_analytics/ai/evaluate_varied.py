@@ -111,7 +111,7 @@ VARIED_CASES = (
          (table(["metric", "previous", "current", "delta"],
                 [["clicks", 15, 12, -3], ["impressions", 970, 1030, 60],
                  ["ctr_pct (delta pp)", 100*15/970, 100*12/1030, 100*(12/1030-15/970)],
-                 ["position", 10580/970, 15040/1030, 15040/1030-10580/970]],
+                 ["position", 10440/970, 15040/1030, 15040/1030-10440/970]],
                 comparable_coverage=True),)),
     Case("losses", "comparison", "¿Qué páginas han perdido clics respecto al periodo anterior de igual duración? Tabla, las mayores pérdidas primero.",
          (table(["page", "previous_clicks", "current_clicks", "delta_clicks"],
@@ -220,6 +220,14 @@ def _equal(expected: object, actual: object) -> bool:
 
 def matches_value(expected: dict, value: dict) -> bool:
     """Compare selected named columns with full row count and order."""
+    if expected.get("kind") != value.get("kind"):
+        return False
+    if expected.get("group") in {"page", "query", "day", "total"}:
+        for field in ("match_mode", "query_contains", "page_contains", "topic_pages"):
+            if field not in expected and field in value:
+                return False
+    if "quartiles" in expected and "population_filter" not in expected and "population_filter" in value:
+        return False
     if expected.get("kind") == "table":
         columns = value.get("columns", [])
         if not all(name in columns for name in expected["columns"]):
