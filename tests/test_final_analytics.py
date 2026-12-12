@@ -139,7 +139,7 @@ class FinalAnalyticsTests(unittest.TestCase):
             result = answer_agent(self.dataset, request, self.engine)
         self.assertEqual(result["blocks"][0]["value"]["rows"][0][:3], ["total", 4, 200])
         barrier = request.model_copy(update={"history": [first, ChatHistoryTurn(question="Ranking global")]})
-        self.assertIsNone(_direct_step(plan, barrier).page)
+        self.assertIsNone(_direct_step(plan, barrier))
 
     def test_foreign_property_declines_without_inference_and_concept_has_no_metrics(self) -> None:
         from marketing_web_analytics.ai.agent import LocalPlanStep, answer_agent
