@@ -127,11 +127,12 @@ def topic_pages(dataset: Dataset, start: date, end: date, term: str, sort: str,
 
 
 def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
-                      limit: int) -> dict:
-    """Inclusive linear quartiles and a bounded top-quarter list of ALL observed pages.
+                      limit: int, *, positive_clicks: bool = False) -> dict:
+    """Inclusive linear quartiles over the full eligible population.
 
     Equal scores are ordered by URL for a deterministic top ceil(n/4) cohort.
     The display limit never changes the population or percentile calculation.
+    A positive-click cohort is filtered AFTER aggregating all page rows.
     """
     days = _range(start, end)
     if metric not in {"clicks", "impressions"} or not 1 <= limit <= 50:
@@ -151,7 +152,9 @@ def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
         cursor = connection.execute(
             "WITH totals AS (SELECT page,SUM(clicks) AS clicks,SUM(impressions) AS impressions "
             "FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY page) "
-            f"SELECT page,clicks,impressions,COUNT(*) OVER () FROM totals ORDER BY {metric},page DESC",
+            "SELECT page,clicks,impressions,COUNT(*) OVER () FROM totals "
+            + ("WHERE clicks > 0 " if positive_clicks else "") +
+            f"ORDER BY {metric},page DESC",
             args,
         )
         for index, (url, clicks, impressions, count) in enumerate(cursor):
@@ -180,11 +183,13 @@ def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
     rows = list(reversed(top))
     label_es = "clics de búsqueda" if metric == "clicks" else "impresiones"
     label_en = "search clicks" if metric == "clicks" else "impressions"
+    population_es = "páginas con clics de búsqueda positivos" if positive_clicks else "páginas con filas visibles"
+    population_en = "pages with positive search clicks" if positive_clicks else "pages with visible rows"
     if n:
         q = ", ".join(f"Q{k}={v}" for k, v in enumerate(quartiles, 1))
-        summary_es = (f"Cuartiles de {label_es} sobre las {n} páginas con filas visibles: {q}. "
+        summary_es = (f"Cuartiles de {label_es} sobre las {n} {population_es}: {q}. "
                       f"Cuarto superior: {top_count} páginas; se muestran {len(rows)}.")
-        summary_en = (f"Quartiles of {label_en} across all {n} pages with visible rows: {q}. "
+        summary_en = (f"Quartiles of {label_en} across all {n} {population_en}: {q}. "
                       f"Top quarter: {top_count} pages; {len(rows)} shown.")
         if ties_split:
             summary_es += " Hay empates en el corte, resueltos por URL para formar el grupo."
@@ -192,10 +197,14 @@ def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
     else:
         summary_es = "No hay páginas con observaciones visibles; los cuartiles no están definidos."
         summary_en = "No pages have visible observations; quartiles are undefined."
+        if positive_clicks:
+            summary_es = "No hay páginas con clics de búsqueda positivos observados; los cuartiles no están definidos."
+            summary_en = "No pages have observed positive search clicks; quartiles are undefined."
     summary_es += " Cuantiles inclusivos con interpolación lineal. Clics no equivalen a visitas totales."
     summary_en += " Inclusive quantiles with linear interpolation. Clicks are not total visits."
     return {"kind": "table", "columns": ["page", "clicks", "impressions"], "rows": rows,
             "quartiles": dict(zip(("q1", "q2", "q3"), quartiles)), "population_pages": n,
             "top_quarter_pages": top_count, "metric": metric, "ties_split": ties_split,
+            **({"population_filter": "positive_clicks"} if positive_clicks else {}),
             "has_next": top_count > limit, "coverage": _coverage(coverage),
             "requested_days": days, "summary_es": summary_es, "summary_en": summary_en}
