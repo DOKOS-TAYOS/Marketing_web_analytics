@@ -2062,7 +2062,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         partial_review: seo_review.PageReview | None = None
                         if structured_review:
                             payload["review_rows"] = seo_review.review_rows(compact)
-                            payload["priority_row"] = seo_review.ranked_review_rows(compact)[0]
+                            payload["priority_row"] = seo_review.ranked_review_rows(result)[0]
                         if remaining < 1:
                             termination = "deadline"
                         elif i >= max_calls:
