@@ -393,15 +393,17 @@ sin observaciones no se convierten en ceros.
 ### Revisión SEO estructurada
 
 En las peticiones admitidas de recomendaciones SEO para una cohorte de
-páginas, la segunda inferencia selecciona una fila prioritaria y entre
-una y cinco comprobaciones (intención de búsqueda, título y fragmento,
+páginas, Python selecciona una fila prioritaria por impresiones observadas
+(descendente) y CTR (ascendente) en caso de empate, con el orden de la tabla
+como desempate final. No es una estimación de crecimiento. La segunda
+inferencia selecciona entre una y cinco comprobaciones (intención de búsqueda, título y fragmento,
 contenido, enlaces internos, indexación o seguimiento). Las referencias
 deben corresponder a filas con impresiones positivas observadas; no se
 admiten números inventados, texto libre ni referencias externas.
 
 Python calcula las comparaciones de impresiones, CTR y posición media
 entre las filas elegibles, conserva los empates y redacta las observaciones.
-La prioridad es una sugerencia del modelo, no una predicción de mejora.
+La prioridad responde a esa heurística de exposición, no a una predicción de mejora.
 Las comprobaciones son propuestas de investigación, no causas demostradas.
 La tabla muestra los números de fila a los que se refiere la respuesta,
 sin modificar las mediciones originales.
@@ -409,9 +411,10 @@ sin modificar las mediciones originales.
 Si la salida no cumple el esquema, está incompleta o las referencias no son
 válidas, se conserva el diagnóstico original y, si hay tiempo y evidencia
 suficiente, se genera una revisión automática de respaldo, sin reintento
-ni tercera llamada. Prioriza las mayores impresiones observadas y propone
-comprobar la intención de las consultas; no estima el potencial real ni
-inventa causas. Se identifica expresamente como respaldo, mantiene el
+ni tercera llamada. Conserva la primera comprobación válida de cada fila,
+descarta las referencias inválidas y añade comprobaciones de intención de
+búsqueda para completar el respaldo hasta cinco filas. No estima el
+potencial real ni inventa causas. Se identifica expresamente como respaldo, mantiene el
 estado de interpretación incompleta y no contamina el contexto posterior.
 Los errores de transporte, presupuesto o plazo conservan sus avisos. Se mantiene la interpretación en texto
 libre para otras operaciones admitidas y el agente general para análisis
