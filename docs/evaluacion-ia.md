@@ -114,8 +114,8 @@ URL. El campo evidence_passed distingue datos de respaldo compatibles del
 cumplimiento del contrato estricto (passed), que incluye presentación o
 ruta de ejecución en determinados casos. Una respuesta en texto libre
 sin respaldo estructurado no se califica automáticamente como correcta. No certifica la corrección del texto libre
-ni inmunidad a prompt injection. La revisión structured-v4 acepta además el
-resultado aritmético en texto determinista exacto con su evidencia correcta. Las pruebas simuladas se ejecutan en
+ni inmunidad a prompt injection. La revisión structured-v5 acepta el resultado aritmético y la ruta dirigida en texto
+determinista exacto con su evidencia correcta. Las pruebas simuladas se ejecutan en
 `tests/test_agent.py` y `tests/test_seo_presets.py`; no equivalen a validar el GGUF real.
 
 ## Batería variada independiente
@@ -147,3 +147,27 @@ la calidad de las recomendaciones ni la interacción en el navegador.
 Algunas consultas deliberadamente exceden las operaciones especializadas:
 se registran los fallos sin adaptar las expectativas al modelo. El objetivo
 es medir generalización, no maximizar la puntuación del conjunto de regresión.
+
+
+## Batería final de composición y continuidad
+
+La opción `--final` selecciona 29 preguntas adicionales por proveedor:
+26 con oráculos automáticos y tres de revisión conceptual manual. Utiliza
+un fixture distinto, con varias URLs que coinciden con un mismo filtro,
+incluida una URL con clics cero y otra con un carácter porcentual literal.
+Incluye intersecciones de filtros, varias tablas, cadenas de referencias
+a una misma página, cambios de intervalo, ventanas completas y días
+ausentes, propiedades de control y recomendaciones SEO.
+
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider llama_cpp --final
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider llama_cpp --final --execute --output eval-final-local.json
+    python -m marketing_web_analytics.ai.evaluate_agent --config config.toml --provider openai --final --execute --allow-paid-api --max-cost-nanos 40000000 --output eval-final-cloud.json
+
+La última orden establece un máximo acumulado estimado de 0,04 USD
+solo para esa batería; no eleva los límites de la configuración. Las otras
+tres suites permanecen disponibles para detectar regresiones.
+Los casos se ejecutan sin datos de webs reales. La evaluación automática
+no es una auditoría de seguridad ni certifica la calidad del texto libre.
+La CI comprueba también la visualización de varias tablas con resultados
+sintéticos en Chromium; la evaluación con proveedores reales desde el
+navegador requiere una comprobación separada.
