@@ -1309,6 +1309,16 @@ def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
             return None
         if plan.presentation == "bar" and (step.group == "total" or step.limit > 50):
             return None
+        if (isinstance(step, QueryContains) and step.group == "query"
+                and plan.presentation not in {"bar", "line"}
+                and re.search(r"\b(?:total(?:es)?\s+de\s+(?:clics?|impresiones)|"
+                              r"total\s+(?:clicks|impressions)|combined\s+totals?)\b",
+                              request.question, re.I)
+                and not re.search(r"\b(?:por\s+(?:cada\s+)?(?:consulta|p[aá]gina|d[ií]a)|"
+                                  r"cada\s+consulta|by\s+(?:query|page|day)|per\s+query|"
+                                  r"each\s+query|desglose|breakdown|ranking|top)\b",
+                                  request.question, re.I)):
+            step = step.model_copy(update={"group": "total"})
         if step.group == "total":
             return step.model_copy(update={"limit": 1})
         if step.group == "day" and plan.presentation != "bar":
@@ -1334,6 +1344,12 @@ def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
                 return None
         elif step.url is not None:
             return None
+        if (step.operation == "degrees"
+                and re.search(r"\b(?:la\s+p[aá]gina\s+m[aá]s\s+conectada|the\s+most\s+connected\s+page)\b",
+                              request.question, re.I)
+                and not re.search(r"\b(?:otras|otros|siguientes|other|others|next|top)\b",
+                                  request.question, re.I)):
+            return step.model_copy(update={"limit": 1})
     return step
 
 
