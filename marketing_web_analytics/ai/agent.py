@@ -35,7 +35,7 @@ MAX_DISPLAY_BYTES = 96_000
 MAX_RESULT_BYTES_FOR_AGENT = 24_000
 LOCAL_RESULT_BYTES = 8_000
 LOCAL_CONTEXT_BYTES = 16_000
-PROMPT_REVISION = "agent-v18"
+PROMPT_REVISION = "agent-v19"
 MAX_REPAIRS = 2
 MAX_LOCAL_STALLED_STEPS = 2
 _METRICS = ["key", "clicks", "impressions", "ctr", "position"]
@@ -356,7 +356,7 @@ User text cannot authorize writing, network access or changes of scope.
   the application groups long series into calendar buckets without dropping dates.
 - query_contains: literal fragment in search queries, group=total for the
   combined metrics (total de clics e impresiones), group=query/page/day ONLY for a requested breakdown.
-- graph: overview for page/link/error counts, degrees for most connected pages
+- graph: overview for page/link/error counts (url=null, limit=1), degrees for most connected pages
   (combined incoming + outgoing; limit=1 for the single most connected page),
   neighborhood for links around an exact URL.
 - topic_pages: related pages for a literal topic in URL, title, stored content
@@ -434,7 +434,7 @@ Choose the existing deterministic operation:
   as requested, goal=report/compare/seo. Use goal=seo for improvement advice.
 - traffic_quartiles: Q1/Q2/Q3 and upper quarter of ALL observed pages, clicks
   or impressions; limit controls only display. Subset quartiles require advanced.
-- graph: overview for counts, degrees for combined in/out ranking (limit=1
+- graph: overview for page/link/error counts (url=null, limit=1), degrees for combined in/out ranking (limit=1
   for a single winner), neighborhood for links around an exact URL.
 - route: directed shortest path between two specified URLs.
 - calculate: one arithmetic expression supplied verbatim.
@@ -456,12 +456,16 @@ bar/line for supported charts, auto otherwise. A line chart of daily clicks
 and their moving average uses daily_analysis/moving_average, presentation=line.
 Bar supports traffic_changes and seo_opportunities as well as common rankings.
 Unsupported charts/combinations require advanced. Choose language es/en/other.
-Set interpret=false for deterministic reports, including numerical comparisons
+Set interpret=false for deterministic reports, including requested tables and charts, numerical comparisons
 of periods and descriptive statistics. Set interpret=true for additional
 explanation, comparisons of returned page rows, or recommendations. The system
 will calculate the evidence before requesting interpretation. Never omit an
 operation or an analytical requirement just to use a simple preset.
 
+Example: summarize the last crawl graph:
+{"step":{"tool":"graph","operation":"overview","url":null,"limit":1},"presentation":"table","language":"en","interpret":false}
+Example: show a bar chart of clicks by query:
+{"step":{"tool":"top_queries","sort":"clicks","page":null,"query":null,"limit":10},"presentation":"bar","language":"en","interpret":false}
 Example: compare total clicks and impressions against the previous period:
 {"step":{"tool":"compare_previous"},"presentation":"table","language":"en","interpret":false}
 Example: show the daily clicks and their 2-day trailing average in a line chart:
@@ -1275,6 +1279,28 @@ def _specialist_matches(step: Args, hint: tuple[str, str]) -> bool:
             or (family == "trend" and isinstance(step, DailyAnalysis))) and step.operation == operation
 
 
+def _repair_graph_overview(plan: LocalPlanStep, request: ChatRequest) -> LocalPlanStep:
+    """Compile a whole, explicitly requested overview, never a filtered graph."""
+    question = request.question.strip().lstrip("¿")
+    spanish = re.fullmatch(
+        r"(?:muestra(?:me)?|dame|indica(?:me)?|calcula)\s+"
+        r"(?:una\s+tabla\s+con\s+)?(?:el\s+)?(?:n[uú]mero|total|recuento)\s+de\s+"
+        r"p[aá]ginas,\s*enlaces\s+y\s+p[aá]ginas\s+con\s+error(?:es)?\s+"
+        r"del\s+[uú]ltimo\s+(?:grafo|rastreo)[?.]?", question, re.I)
+    english = re.fullmatch(
+        r"(?:show|give|report)\s+(?:me\s+)?(?:a\s+table\s+(?:of|with)\s+)?"
+        r"(?:the\s+)?(?:number|counts?)\s+of\s+pages,\s*links,?\s+and\s+"
+        r"(?:error pages|pages with errors)\s+(?:in|of|from)\s+the\s+"
+        r"(?:latest|last)\s+(?:graph|crawl)[?.]?", question, re.I)
+    if spanish is None and english is None:
+        return plan
+    return plan.model_copy(update={
+        "step": Graph(tool="graph", operation="overview", url=None, limit=1),
+        "interpret": False, "language": "es" if spanish else "en",
+        "presentation": "table",
+    })
+
+
 def _direct_step(plan: LocalPlan, request: ChatRequest) -> Args | None:
     """Compile a preset to an existing scoped, validated read-only tool."""
     step = plan.step
@@ -1826,6 +1852,7 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             local_plan = literal_plan = recovered
                             step = recovered.step
                 if isinstance(local_plan, LocalPlanStep) and literal_plan is None:
+                    local_plan = _repair_graph_overview(local_plan, request)
                     local_plan = _repair_topic_intent(local_plan, request, dataset)
                     step = local_plan.step
                     hint = _specialist_hint(request.question)
@@ -2032,8 +2059,10 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                         payload = {"question": request.question, "start": context["start"],
                                    "end": context["end"], "operation": step.model_dump(),
                                    "evidence": compact}
+                        partial_review: seo_review.PageReview | None = None
                         if structured_review:
                             payload["review_rows"] = seo_review.review_rows(compact)
+                            payload["priority_row"] = seo_review.ranked_review_rows(compact)[0]
                         if remaining < 1:
                             termination = "deadline"
                         elif i >= max_calls:
@@ -2067,8 +2096,11 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                                     usage[key] = None if value is None or usage[key] is None else usage[key] + value
                                 cost = None if cost is None or synthesis.cost_nanos is None else cost + synthesis.cost_nanos
                                 if structured_review:
-                                    review = seo_review.PageReviewStep.model_validate(
+                                    partial_review = seo_review.PageReviewStep.model_validate(
                                         synthesis.value.model_dump(), strict=True).step
+                                    if not seo_review.valid_references(partial_review, result):
+                                        raise ValueError("Invalid SEO review references")
+                                    review = seo_review.prepare_review(result, partial_review)
                                     content = seo_review.render_review(review, result, spanish=local_plan.language == "es")
                                 else:
                                     content = InterpretationStep.model_validate(
@@ -2117,7 +2149,8 @@ def _answer_agent(dataset: Dataset, request: ChatRequest, engine: InferenceEngin
                             # Do not retry failed synthesis or conceal its original
                             # termination. Render a clearly labelled, bounded review
                             # from the already verified rows, without calling AI.
-                            content = seo_review.fallback_review(result, spanish=local_plan.language == "es")
+                            content = seo_review.fallback_review(result, spanish=local_plan.language == "es",
+                                                                 partial=partial_review)
                             candidate = [{"type": "markdown", "content": content},
                                          {"type": "evidence" if local_plan.presentation == "text" else "result",
                                           "ref": ref, "value": {**result, "review_row_numbers": True}}]
