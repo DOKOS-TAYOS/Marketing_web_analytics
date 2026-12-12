@@ -127,7 +127,8 @@ def topic_pages(dataset: Dataset, start: date, end: date, term: str, sort: str,
 
 
 def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
-                      limit: int, *, positive_clicks: bool = False) -> dict:
+                      limit: int, *, positive_clicks: bool = False,
+                      url_contains: str | None = None) -> dict:
     """Inclusive linear quartiles over the full eligible population.
 
     Equal scores are ordered by URL for a deterministic top ceil(n/4) cohort.
@@ -137,8 +138,18 @@ def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
     days = _range(start, end)
     if metric not in {"clicks", "impressions"} or not 1 <= limit <= 50:
         raise ValueError("Invalid quartile request")
+    if url_contains is not None and (not 1 <= len(url_contains.strip()) <= 200
+                                     or len(url_contains) > 200
+                                     or any(ord(char) < 32 for char in url_contains)):
+        raise ValueError("Invalid literal URL filter")
     uri, prop = _analytics_source(dataset)
     args = [prop, start.isoformat(), end.isoformat()]
+    filters = []
+    if positive_clicks:
+        filters.append("clicks > 0")
+    if url_contains is not None:
+        filters.append("instr(lower(page), lower(?)) > 0")
+    where = "WHERE " + " AND ".join(filters) + " " if filters else ""
     top: deque[list] = deque(maxlen=limit)
     n = 0
     positions: list[tuple[int, int]] = []
@@ -153,9 +164,8 @@ def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
             "WITH totals AS (SELECT page,SUM(clicks) AS clicks,SUM(impressions) AS impressions "
             "FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY page) "
             "SELECT page,clicks,impressions,COUNT(*) OVER () FROM totals "
-            + ("WHERE clicks > 0 " if positive_clicks else "") +
-            f"ORDER BY {metric},page DESC",
-            args,
+            + where + f"ORDER BY {metric},page DESC",
+            [*args, url_contains] if url_contains is not None else args,
         )
         for index, (url, clicks, impressions, count) in enumerate(cursor):
             if (type(clicks) is not int or type(impressions) is not int
@@ -185,6 +195,9 @@ def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
     label_en = "search clicks" if metric == "clicks" else "impressions"
     population_es = "páginas con clics de búsqueda positivos" if positive_clicks else "páginas con filas visibles"
     population_en = "pages with positive search clicks" if positive_clicks else "pages with visible rows"
+    if url_contains is not None:
+        population_es += f" cuya URL contiene literalmente {url_contains!r}"
+        population_en += f" whose URL literally contains {url_contains!r}"
     if n:
         q = ", ".join(f"Q{k}={v}" for k, v in enumerate(quartiles, 1))
         summary_es = (f"Cuartiles de {label_es} sobre las {n} {population_es}: {q}. "
@@ -200,11 +213,15 @@ def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
         if positive_clicks:
             summary_es = "No hay páginas con clics de búsqueda positivos observados; los cuartiles no están definidos."
             summary_en = "No pages have observed positive search clicks; quartiles are undefined."
+    if not n and url_contains is not None:
+        summary_es += f" Filtro literal de URL: {url_contains!r}."
+        summary_en += f" Literal URL filter: {url_contains!r}."
     summary_es += " Cuantiles inclusivos con interpolación lineal. Clics no equivalen a visitas totales."
     summary_en += " Inclusive quantiles with linear interpolation. Clicks are not total visits."
     return {"kind": "table", "columns": ["page", "clicks", "impressions"], "rows": rows,
             "quartiles": dict(zip(("q1", "q2", "q3"), quartiles)), "population_pages": n,
             "top_quarter_pages": top_count, "metric": metric, "ties_split": ties_split,
             **({"population_filter": "positive_clicks"} if positive_clicks else {}),
+            **({"url_contains": url_contains} if url_contains is not None else {}),
             "has_next": top_count > limit, "coverage": _coverage(coverage),
             "requested_days": days, "summary_es": summary_es, "summary_en": summary_en}
