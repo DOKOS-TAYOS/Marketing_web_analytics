@@ -602,6 +602,44 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["blocks"][1]["value"]["rows"],
                          [["https://example.com/products",1,2,1,100.0]])
 
+    def test_explicit_structural_request_repairs_wrong_family_without_extra_retry(self) -> None:
+        for question, operation, expected in (
+            ("Muestra una tabla de enlaces internos rotos del último rastreo.", "broken_links",
+             [["https://example.com/", "https://example.com/gone", 404]]),
+            ("Muestra una tabla de páginas huérfanas sin enlaces entrantes.", "orphan_candidates", None),
+        ):
+            with self.subTest(operation=operation):
+                result, _, captured = self._run_steps([
+                    {"step": {"tool": "specialized", "family": "seo"},
+                     "presentation": "table", "language": "es"},
+                    {"step": {"tool": "structure_issues", "operation": operation, "limit": 10},
+                     "presentation": "table", "language": "es"}],
+                    local_plan=True, question=question)
+                self.assertEqual([p["_schema"] for p in captured], ["LocalPlanStep", "StructurePlanStep"])
+                self.assertEqual(result["inference_attempts"], 2)
+                self.assertEqual(result["termination"], "completed")
+                rows = result["blocks"][1]["value"]["rows"]
+                if expected is not None:
+                    self.assertEqual(rows, expected)
+                else:
+                    self.assertEqual({row[0] for row in rows},
+                                     {"https://example.com/pending", "https://example.com/unlinked"})
+
+    def test_moving_average_is_not_silently_replaced_by_plain_series(self) -> None:
+        from marketing_web_analytics.ai.agent import LocalPlanStep, _direct_step, _specialist_hint
+        from marketing_web_analytics.ai.chat import ChatRequest
+
+        plan = LocalPlanStep.model_validate({
+            "step": {"tool": "daily_series", "sort": "clicks", "page": None,
+                     "query": None, "limit": 366}, "presentation": "line", "language": "es"})
+        question = "Muestra los clics diarios y su media móvil de 2 días."
+        request = ChatRequest(provider="llama_cpp", site_id="demo", start=self.start,
+                              end=self.end, question=question, advanced=True)
+        self.assertEqual(_specialist_hint(question), ("trend", "moving_average"))
+        self.assertIsNone(_direct_step(plan, request))
+        self.assertIsNone(_specialist_hint("Muestra los clics diarios sin media móvil."))
+        self.assertIsNone(_specialist_hint("Muestra una tendencia lineal y una media móvil."))
+
     def test_specialist_chart_and_evidence_preserve_format(self) -> None:
         result, _, captured = self._run_steps([
             {"step":{"tool":"specialized","family":"seo"},"presentation":"bar","language":"es"},
