@@ -108,10 +108,19 @@ def _matches(identifier: str, result: dict) -> bool:
                     return True
         return False
     if identifier == "route":
-        return any(t.get("distance") == 2 and t["rows"] == [
-            [0, "https://example.com/"], [1, "https://example.com/products"],
-            [2, "https://example.com/guide"],
-        ] for t in tables)
+        def correct(value: dict) -> bool:
+            return value.get("distance") == 2 and value.get("rows") == [
+                [0, "https://example.com/"], [1, "https://example.com/products"],
+                [2, "https://example.com/guide"],
+            ]
+        if any(correct(t) for t in tables):
+            return True
+        return (result.get("execution_mode") == "direct"
+                and any(b["type"] == "evidence" and correct(b["value"]) for b in result["blocks"])
+                and any(b["type"] == "markdown" and b["content"] in {
+                    "Ruta dirigida más corta: **2 enlaces** (último grafo registrado).\n\n1. https://example.com/\n2. https://example.com/products\n3. https://example.com/guide",
+                    "Shortest directed path: **2 links** (latest recorded graph).\n\n1. https://example.com/\n2. https://example.com/products\n3. https://example.com/guide",
+                } for b in result["blocks"]))
     if identifier == "calculation":
         def correct(value: dict) -> bool:
             return (value.get("columns") == ["expression", "value"]
@@ -295,7 +304,7 @@ def evaluate(engine: InferenceEngine, *, extended: bool = False, specialized: bo
     suite = ("advanced-synthetic-v2+reliability" if reliability else
              "advanced-synthetic-v2+presets+specialists" if specialized else
              "advanced-synthetic-v2+presets" if extended else "advanced-synthetic-v2")
-    return {"suite": suite, "oracle_revision": "structured-v4", "provider": engine.provider.kind,
+    return {"suite": suite, "oracle_revision": "structured-v5", "provider": engine.provider.kind,
             "evaluation_budget_nanos": budget.limit if budget else None,
             "evaluation_committed_nanos": budget.committed if budget else None,
             "model": engine.model, "revision": engine.revision,
@@ -325,13 +334,21 @@ def main() -> None:
     parser.add_argument("--reliability", action="store_true",
                         help="Run six targeted topic, quartile, follow-up, scope and interpretation cases")
     parser.add_argument("--varied", action="store_true", help="Run the independent varied synthetic suite")
+    parser.add_argument("--final", action="store_true", help="Run the independent final synthetic suite")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.final and (args.varied or args.reliability or args.extended or args.specialized):
+        parser.error("--final is a separate suite")
     if args.varied and (args.reliability or args.extended or args.specialized):
         parser.error("--varied is a separate suite")
     if args.reliability and (args.extended or args.specialized):
         parser.error("--reliability is a separate targeted suite")
     if not args.execute:
+        if args.final:
+            from .evaluate_final import FINAL_CASES
+            print(json.dumps({"mode": "dry-run", "provider": args.provider,
+                              "cases": [case.id for case in FINAL_CASES], "network_calls": 0}))
+            return
         if args.varied:
             from .evaluate_varied import VARIED_CASES
             print(json.dumps({"mode": "dry-run", "provider": args.provider,
@@ -353,7 +370,10 @@ def main() -> None:
     engine = build_engines(settings.ai).get(args.provider)
     if engine is None:
         parser.error("Selected provider not configured")
-    if args.varied:
+    if args.final:
+        from .evaluate_final import evaluate_final
+        result = evaluate_final(engine, allow_cloud=args.allow_paid_api, max_cost_nanos=args.max_cost_nanos)
+    elif args.varied:
         from .evaluate_varied import evaluate_varied
         result = evaluate_varied(engine, allow_cloud=args.allow_paid_api, max_cost_nanos=args.max_cost_nanos)
     else:
