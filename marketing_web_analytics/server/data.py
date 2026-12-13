@@ -5,6 +5,7 @@ import re
 import sqlite3
 import unicodedata
 from functools import lru_cache
+from pathlib import Path
 from urllib.parse import unquote
 from contextlib import AbstractContextManager
 from datetime import date, timedelta
@@ -13,6 +14,7 @@ from typing import Literal
 from .._sqlite import read_analytics
 from ..analytics import summarize_pages
 from ..gsc import parse_row
+from ..page_identity import EMPTY_PAGE_IDENTITY, PageIdentity, build_page_identity, project_graph
 from ..snapshot import _read_bounded_json, load_snapshot
 from .settings import Dataset
 
@@ -29,6 +31,35 @@ _SORT = {
 
 def graph_data(dataset: Dataset) -> dict:
     return load_snapshot(dataset.graph)
+
+
+@lru_cache(maxsize=2)
+def _identity_at_revision(path: Path, revision: tuple[int, ...]) -> PageIdentity:
+    # Only the small identity index survives the bounded snapshot read.
+    return build_page_identity(load_snapshot(path))
+
+
+def dataset_page_identity(dataset: Dataset) -> PageIdentity:
+    """Resolve against the current graph; invalidate the index on atomic replacement."""
+    try:
+        stat = dataset.graph.stat()
+    except FileNotFoundError:
+        # Standalone analytics without a graph retain their original identities.
+        return EMPTY_PAGE_IDENTITY
+    revision = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    return _identity_at_revision(dataset.graph, revision)
+
+
+def logical_graph_data(dataset: Dataset) -> tuple[dict, PageIdentity]:
+    """Internal logical view; the graph/reconciliation endpoints retain the raw snapshot."""
+    raw = graph_data(dataset)
+    identity = build_page_identity(raw)
+    return project_graph(raw, identity), identity
+
+
+def _register_page_identity(connection: sqlite3.Connection, identity: PageIdentity) -> None:
+    connection.create_function("logical_page", 1, lru_cache(maxsize=16_384)(identity.resolve),
+                               deterministic=True)
 
 
 def reconciliation_data(dataset: Dataset) -> dict | None:
@@ -158,6 +189,8 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
             or not 1 <= len(query_contains.strip()) <= 200 or len(query_contains) > 200
             or any(ord(char) < 32 for char in query_contains)):
         raise ValueError("Invalid literal query substring")
+    identity = (dataset_page_identity(dataset) if group == "page" or page is not None
+                else EMPTY_PAGE_IDENTITY)
     title_matches: set[str] = set()
     term = ""
     if page_contains is not None:
@@ -168,10 +201,11 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
         term = _fold_page_text(page_contains.strip())
         if not term:
             raise ValueError("Invalid literal page substring")
-        title_matches = {node["url"] for node in graph_data(dataset)["nodes"]
-                         if term in _fold_page_text(node.get("title") or "")}
+        title_matches = {identity.resolve(node["url"]) for node in graph_data(dataset)["nodes"]
+                         if term in _fold_page_text(node.get("title") or "")
+                         or term in _fold_page_text(unquote(node["url"]))}
     uri, prop = _analytics_source(dataset)
-    column = _GROUPS[group]
+    column = "logical_page(page)" if group == "page" else _GROUPS[group]
     bucket_days = 1
     if whole_series and limit is not None and days > limit:
         # Fixed-width calendar buckets cover the entire selected interval,
@@ -186,8 +220,8 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
     where = "property=? AND day BETWEEN ? AND ?"
     filters = list(args)
     if page is not None:
-        where += " AND page=?"
-        filters.append(page)
+        where += " AND logical_page(page)=?"
+        filters.append(identity.resolve(page))
     if query is not None:
         where += " AND query=?"
         filters.append(query)
@@ -195,23 +229,22 @@ def aggregate(dataset: Dataset, start: date, end: date, group: Group, *,
         # Literal substring, not LIKE pattern or model-generated SQL. SQLite lower is ASCII-only.
         where += " AND instr(lower(query), lower(?)) > 0"
         filters.append(query_contains)
-    if page_contains is not None:
-        # Match page identity, never query text. Aggregate all visible query
-        # rows belonging to matching pages, not only rows mentioning the term.
-        where += " AND matches_page(page)=1"
+    # Match at group level so an alias match includes every contribution.
+    having = " HAVING MAX(matches_page(page))=1" if page_contains is not None else ""
     order = column if group in {"day", "total"} else _SORT[sort] + ", " + column
     with _read_connection(uri, deadline_seconds=60) as connection:
+        _register_page_identity(connection, identity)
         if page_contains is not None:
             @lru_cache(maxsize=16384)
             def matches_page(url: str) -> int:
-                return int(url in title_matches or term in _fold_page_text(unquote(url)))
+                return int(identity.resolve(url) in title_matches or term in _fold_page_text(unquote(url)))
             connection.create_function("matches_page", 1, matches_page, deterministic=True)
         connection.execute("BEGIN")
         coverage = _checked_coverage(connection, args)
         # Fixed identifiers and application-generated calendar buckets only.
         rows = connection.execute(
             f"SELECT {column}, SUM(clicks), SUM(impressions), SUM(position*impressions) "
-            f"FROM observation WHERE {where} GROUP BY {column} ORDER BY {order} LIMIT ? OFFSET ?",
+            f"FROM observation WHERE {where} GROUP BY {column}{having} ORDER BY {order} LIMIT ? OFFSET ?",
             (*filters, -1 if limit is None else limit + 1, offset),
         ).fetchall()
     return {
@@ -236,9 +269,11 @@ def seo_opportunities(dataset: Dataset, start: date, end: date, *,
     if group not in {"page", "query"} or type(limit) is not int or not 1 <= limit <= 50:
         raise ValueError("Invalid SEO ranking")
     uri, prop = _analytics_source(dataset)
-    column = _GROUPS[group]
+    column = "logical_page(page)" if group == "page" else _GROUPS[group]
+    identity = dataset_page_identity(dataset) if group == "page" else EMPTY_PAGE_IDENTITY
     args = [prop, start.isoformat(), end.isoformat()]
     with _read_connection(uri, deadline_seconds=60) as connection:
+        _register_page_identity(connection, identity)
         connection.execute("BEGIN")
         coverage = _checked_coverage(connection, args)
         rows = connection.execute(
@@ -264,7 +299,9 @@ def traffic_changes(dataset: Dataset, start: date, end: date, *,
     args = [prop, previous_start.isoformat(), end.isoformat()]
     order = "DESC" if direction == "gains" else "ASC"
     sign = ">" if direction == "gains" else "<"
+    identity = dataset_page_identity(dataset)
     with _read_connection(uri, deadline_seconds=60) as connection:
+        _register_page_identity(connection, identity)
         connection.execute("BEGIN")
         coverage = _checked_coverage(connection, args)
         complete = len(coverage) == 2 * days and all(s == "visible_exhausted" for _,s,_ in coverage)
@@ -273,10 +310,10 @@ def traffic_changes(dataset: Dataset, start: date, end: date, *,
             # One transaction and a fixed GROUP BY over all pages. Require
             # observed rows in both periods, not zero-filled missing pages.
             rows = connection.execute(
-                "WITH compared AS (SELECT page, "
+                "WITH compared AS (SELECT logical_page(page) AS page, "
                 "SUM(CASE WHEN day<? THEN clicks END) AS previous, "
                 "SUM(CASE WHEN day>=? THEN clicks END) AS current "
-                "FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY page) "
+                "FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY logical_page(page)) "
                 "SELECT page,previous,current,current-previous AS delta FROM compared "
                 f"WHERE previous IS NOT NULL AND current IS NOT NULL AND current-previous {sign} 0 "
                 f"ORDER BY delta {order},page LIMIT ?",

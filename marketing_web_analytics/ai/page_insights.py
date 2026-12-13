@@ -7,9 +7,10 @@ import sqlite3
 from urllib.parse import unquote
 
 from ..intelligence.documents import DocumentStore
+from ..page_identity import build_page_identity
 from ..server.data import (
     _analytics_source, _checked_coverage, _fold_page_text, _metric,
-    _range, _read_connection, _SORT, graph_data,
+    _range, _read_connection, _register_page_identity, _SORT, dataset_page_identity, graph_data,
 )
 from ..server.settings import Dataset
 
@@ -36,27 +37,32 @@ def topic_pages(dataset: Dataset, start: date, end: date, term: str, sort: str,
     if not folded:
         raise ValueError("Invalid topic search")
     graph = graph_data(dataset)
+    identity = build_page_identity(graph)
     evidence: dict[str, set[str]] = {}
     urls = {node["url"] for node in graph["nodes"]}
     for node in graph["nodes"]:
         url = node["url"]
         if folded in _fold_page_text(unquote(url)):
-            evidence.setdefault(url, set()).add("url")
+            evidence.setdefault(identity.resolve(url), set()).add("url")
         if folded in _fold_page_text(node.get("title") or ""):
-            evidence.setdefault(url, set()).add("title")
+            evidence.setdefault(identity.resolve(url), set()).add("title")
     content_status = "not_configured"
     if documents is not None:
         try:
             matches = documents.matching_urls(dataset.id, graph["crawl_id"], term)
             for url in matches & urls:
-                evidence.setdefault(url, set()).add("content")
+                evidence.setdefault(identity.resolve(url), set()).add("content")
             content_status = "searched_stored_documents"
         except (sqlite3.Error, OSError, ValueError):
             content_status = "unavailable"
 
     @lru_cache(maxsize=16384)
+    def matches_url(url: str) -> int:
+        return int(folded in _fold_page_text(unquote(url)))
+
+    @lru_cache(maxsize=16384)
     def matches_page(url: str) -> int:
-        return int(url in evidence or folded in _fold_page_text(unquote(url)))
+        return int(identity.resolve(url) in evidence or matches_url(url))
 
     rows: list[list] = []
     coverage: list[tuple] = []
@@ -64,21 +70,23 @@ def topic_pages(dataset: Dataset, start: date, end: date, term: str, sort: str,
         uri, prop = _analytics_source(dataset)
         args = [prop, start.isoformat(), end.isoformat()]
         with _read_connection(uri, deadline_seconds=60) as connection:
+            _register_page_identity(connection, identity)
             connection.create_function("matches_page", 1, matches_page, deterministic=True)
+            connection.create_function("matches_url", 1, matches_url, deterministic=True)
             connection.execute("BEGIN")
             coverage = _checked_coverage(connection, args)
             found = connection.execute(
-                "SELECT page,SUM(clicks),SUM(impressions),SUM(position*impressions),"
-                "MAX(instr(lower(query),lower(?))>0) AS query_match "
+                "SELECT logical_page(page) AS logical,SUM(clicks),SUM(impressions),SUM(position*impressions),"
+                "MAX(instr(lower(query),lower(?))>0) AS query_match,MAX(matches_url(page)) AS url_match "
                 "FROM observation WHERE property=? AND day BETWEEN ? AND ? "
-                "GROUP BY page HAVING matches_page(page)=1 OR query_match=1 "
-                f"ORDER BY {_SORT[sort]},page LIMIT ?",
+                "GROUP BY logical_page(page) HAVING MAX(matches_page(page))=1 OR query_match=1 "
+                f"ORDER BY {_SORT[sort]},logical LIMIT ?",
                 (term, *args, limit + 1),
             ).fetchall()
-        for url, clicks, impressions, weighted, query_match in found:
+        for url, clicks, impressions, weighted, query_match, url_match in found:
             value = _metric(url, clicks, impressions, weighted)
             sources = set(evidence.get(url, ()))
-            if folded in _fold_page_text(unquote(url)):
+            if url_match:
                 sources.add("url")
             if query_match:
                 sources.add("query")
@@ -148,7 +156,16 @@ def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
     if positive_clicks:
         filters.append("clicks > 0")
     if url_contains is not None:
-        filters.append("instr(lower(page), lower(?)) > 0")
+        filters.append("url_match=1")
+    identity = dataset_page_identity(dataset)
+
+    @lru_cache(maxsize=16_384)
+    def matches_literal(url: str) -> int:
+        if url_contains is None:
+            return 1
+        needle = url_contains.lower()
+        return int(needle in url.lower() or any(
+            needle in member.lower() for member in identity.members(url)))
     where = "WHERE " + " AND ".join(filters) + " " if filters else ""
     top: deque[list] = deque(maxlen=limit)
     n = 0
@@ -158,14 +175,17 @@ def traffic_quartiles(dataset: Dataset, start: date, end: date, metric: str,
     ties_split = False
     cutoff_previous: int | None = None
     with _read_connection(uri, deadline_seconds=60) as connection:
+        _register_page_identity(connection, identity)
+        connection.create_function("matches_literal", 1, matches_literal, deterministic=True)
         connection.execute("BEGIN")
         coverage = _checked_coverage(connection, args)
         cursor = connection.execute(
-            "WITH totals AS (SELECT page,SUM(clicks) AS clicks,SUM(impressions) AS impressions "
-            "FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY page) "
+            "WITH totals AS (SELECT logical_page(page) AS page,SUM(clicks) AS clicks,"
+            "SUM(impressions) AS impressions,MAX(matches_literal(page)) AS url_match "
+            "FROM observation WHERE property=? AND day BETWEEN ? AND ? GROUP BY logical_page(page)) "
             "SELECT page,clicks,impressions,COUNT(*) OVER () FROM totals "
             + where + f"ORDER BY {metric},page DESC",
-            [*args, url_contains] if url_contains is not None else args,
+            args,
         )
         for index, (url, clicks, impressions, count) in enumerate(cursor):
             if (type(clicks) is not int or type(impressions) is not int

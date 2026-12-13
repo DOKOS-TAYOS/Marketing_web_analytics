@@ -7,7 +7,7 @@ the authenticated request. Empty/partial coverage is not treated as zero.
 import statistics
 from typing import Literal
 
-from ..server.data import aggregate, graph_data, seo_opportunities, traffic_changes
+from ..server.data import aggregate, logical_graph_data, seo_opportunities, traffic_changes
 from ..server.settings import Dataset
 from .chat import ChatPlan, ChatRequest, _compare
 
@@ -99,7 +99,7 @@ def structure_issues(dataset: Dataset, operation: Literal["errors", "broken_link
                      limit: int) -> dict:
     if type(limit) is not int or not 1 <= limit <= 50:
         raise ValueError("Invalid structural issue limit")
-    graph = graph_data(dataset)
+    graph, _ = logical_graph_data(dataset)
     nodes = {n["id"]: n for n in graph["nodes"]}
     if operation == "errors":
         rows = [[n["url"], n["status"], n["error"]] for n in nodes.values()

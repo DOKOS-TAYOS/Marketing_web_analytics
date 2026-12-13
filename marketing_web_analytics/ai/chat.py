@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from ..chat_progress import report_progress
 from ..intelligence.documents import DocumentStore
-from ..server.data import aggregate, graph_data
+from ..server.data import aggregate, graph_data, logical_graph_data
 from ..server.settings import Dataset
 from .chat_feedback import unsupported_basic, empty_metrics
 from .pipeline import InferenceEngine, RunBudget
@@ -247,7 +247,7 @@ def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
                 "data": None, "warnings": []}
     if plan.operation == "graph_overview":
         report_progress("graph_overview")
-        graph = graph_data(dataset)
+        graph, _ = logical_graph_data(dataset)
         return {**result, "answer": "Resumen del último grafo registrado.",
                 "data": {"site": graph["site"], "crawl_id": graph["crawl_id"],
                          "created_at": graph["created_at"], "coverage": graph["coverage"],

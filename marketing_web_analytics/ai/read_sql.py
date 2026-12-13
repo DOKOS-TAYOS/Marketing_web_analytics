@@ -9,11 +9,14 @@ import math
 import sqlite3
 from contextlib import closing
 from datetime import date
+from functools import lru_cache
 from time import monotonic
 from typing import Self
 
 from ..gsc import parse_row
-from ..server.data import _analytics_source, _coverage_counts, _range, _read_connection
+from ..server.data import (
+    _analytics_source, _coverage_counts, _range, _read_connection, dataset_page_identity,
+)
 from ..server.settings import Dataset
 
 MAX_ROWS = 100_000
@@ -93,6 +96,7 @@ class ScopedSQL:
         _range(self.start, self.end)
         uri, prop = _analytics_source(self.dataset)
         args = (prop, self.start.isoformat(), self.end.isoformat())
+        resolve = lru_cache(maxsize=16_384)(dataset_page_identity(self.dataset).resolve)
         memory = sqlite3.connect(":memory:")
         try:
             memory.execute("PRAGMA trusted_schema=OFF")
@@ -121,12 +125,13 @@ class ScopedSQL:
                         raise ValueError("Invalid or excessive scoped observations")
                     row = parse_row({"keys": [page, query], "clicks": clicks,
                                      "impressions": impressions, "position": position})
-                    size += len(page.encode("utf-8")) + len(query.encode("utf-8"))
+                    logical = resolve(row.page)
+                    size += max(len(page.encode("utf-8")), len(logical.encode("utf-8"))) + len(query.encode("utf-8"))
                     if size > MAX_TEXT or monotonic() >= deadline:
                         raise SQLRejected("sql_scope_limit")
                     actual[day] = actual.get(day, 0) + 1
                     memory.execute("INSERT INTO observations VALUES (?,?,?,?,?,?)",
-                                   (day, row.page, row.query, row.clicks, row.impressions, row.position))
+                                   (day, logical, row.query, row.clicks, row.impressions, row.position))
                 if any(actual.get(day, 0) != n for day, n in counts.items()):
                     raise ValueError("Inconsistent stored observations")
             memory.executemany("INSERT INTO coverage VALUES (?,?,?)", coverage)
