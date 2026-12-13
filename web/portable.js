@@ -17,7 +17,7 @@ function queryLengthHeader(th,ascending,onSort){
  button.type="button";button.title="Número de palabras de la consulta";button.addEventListener("click",()=>onSort(ascending===null?false:!ascending));th.replaceChildren(button);
 }
 const MAX_FILE=512*1024*1024,MAX_DB_FILE=256*1024*1024,MAX_NODES=1000000,MAX_EDGES=2000000,MAP_LIMIT=220,MAP_EDGES=2500,MAP_FOCUS_NEIGHBORS=80,PAGE_SIZE=60;
-let graph=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Map(),selected=null,offset=0,tab="detail",metrics=new Map(),queries=new Map(),analytics=null,db=null,SQL=null,graphName="",dbName="",loading=false;
+let graph=null,rawGraph=null,pageIdentity=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Map(),selected=null,offset=0,tab="detail",metrics=new Map(),queries=new Map(),analytics=null,db=null,SQL=null,graphName="",dbName="",loading=false;
 let analystData=null;
 let visible=[],coords=new Map(),nodeElements=new Map(),edgeElements=[],focusId=null,view=[0,0,1000,800],homeView=[0,0,1000,800],drag=null,hovering=false,manualPositions=new Map(),suppressClick=null;
 function setTheme(dark){document.documentElement.dataset.theme=dark?"dark":"light";const b=$("theme-toggle");b.setAttribute("aria-pressed",String(dark));b.title=dark?"Activar modo claro":"Activar modo nocturno";b.setAttribute("aria-label",b.title);b.querySelector(".theme-moon").hidden=dark;b.querySelector(".theme-sun").hidden=!dark;try{localStorage.setItem("mwa-theme",dark?"dark":"light");}catch{}}
@@ -54,7 +54,7 @@ function redirectDetails(url){
  if(hops.length>10)root.append(text("small","+"+(hops.length-10)+" destinos registrados","muted"));
  return root;
 }
-function validateGraph(g){
+function validateGraph(g,projected=false){
  if(!g||g.schema_version!==1||!Array.isArray(g.nodes)||!Array.isArray(g.edges)||!g.nodes.length||g.nodes.length>MAX_NODES||g.edges.length>MAX_EDGES)throw Error("Versión o tamaño del grafo no admitidos.");
  const seedHost=validateURL(g.site).hostname,hosts=g.allowed_hosts??[seedHost];
  if(!Array.isArray(hosts)||hosts.length>33||!hosts.includes(seedHost)||new Set(hosts).size!==hosts.length)throw Error("Alcance del grafo inválido.");
@@ -66,10 +66,15 @@ function validateGraph(g){
   ids.set(n.id,n);urls.add(n.url);ins.set(n.id,[]);outs.set(n.id,[]);if(n.observed)observed++;if(n.url===g.site)seed=n;
  }
  if(!seed||g.coverage?.observed!==observed||g.coverage?.discovered!==g.nodes.length)throw Error("Cobertura o semilla inválida.");
- const seen=new Set();for(const e of g.edges){if(!e||!ids.has(e.source)||!ids.has(e.target)||!ids.get(e.source).observed||e.type!=="hyperlink"||!integer(e.count,1,2000000)||seen.has(e.source+e.target))throw Error("Enlace inválido o duplicado.");seen.add(e.source+e.target);ins.get(e.target).push(e);outs.get(e.source).push(e);}
+ const seen=new Set();for(const e of g.edges){if(!e||!ids.has(e.source)||!ids.has(e.target)||!ids.get(e.source).observed||e.type!=="hyperlink"||!integer(e.count,1,projected?MAX_EDGES*2000000:2000000)||seen.has(e.source+e.target))throw Error("Enlace inválido o duplicado.");seen.add(e.source+e.target);ins.get(e.target).push(e);outs.get(e.source).push(e);}
  const d=new Map([[seed.id,0]]),queue=[seed.id];for(let i=0;i<queue.length;i++)for(const e of outs.get(queue[i]))if(!d.has(e.target)){d.set(e.target,d.get(queue[i])+1);queue.push(e.target);}
  if(g.nodes.some(n=>(n.depth??null)!==(d.get(n.id)??null)))throw Error("Profundidad inconsistente con los enlaces.");
  return {ids,ins,outs,seed};
+}
+function pageIdentityURL(url){return pageIdentity?.resolve(url)??url;}
+function pageMatches(url,title,query){
+ return (url+" "+(title||"")).toLowerCase().includes(query)||
+  (pageIdentity?.aliasesByPage.get(url)||[]).some(alias=>alias.toLowerCase().includes(query));
 }
 function short(n){return n.url.startsWith(graph.site)&&graph.site.endsWith("/")?"/"+n.url.slice(graph.site.length):n.url;}
 function label(n){return n.title||short(n);}
@@ -85,7 +90,7 @@ function downloadURL(url){
 function setDownloadFilter(value){hideDownloads=value;$("hide-downloads").checked=value;}
 function filtered(){
  const q=$("search").value.toLowerCase(),s=$("state").value,order=$("sort").value;
- return graph.nodes.filter(n=>(!hideDownloads||n.url===graph.site||!downloadURL(n.url))&&(!hideWpContent||n.url===graph.site||!wpContentURL(n.url))&&(!q||(n.url+" "+(n.title||"")).toLowerCase().includes(q))&&(s==="all"||s==="error"&&bad(n)||s==="observed"&&n.observed||s==="unknown"&&!n.observed||s==="redirect"&&([301,302,303,307,308].includes(n.status)||redirectIndex.has(n.url))||s==="gone"&&[404,410].includes(n.status)||s==="collected"&&Array.isArray(n.discovery_sources)&&n.discovery_sources.includes("collected"))).sort((a,b)=>{
+ return graph.nodes.filter(n=>(!hideDownloads||n.url===graph.site||!downloadURL(n.url))&&(!hideWpContent||n.url===graph.site||!wpContentURL(n.url))&&(!q||pageMatches(n.url,n.title,q))&&(s==="all"||s==="error"&&bad(n)||s==="observed"&&n.observed||s==="unknown"&&!n.observed||s==="redirect"&&([301,302,303,307,308].includes(n.status)||redirectIndex.has(n.url))||s==="gone"&&[404,410].includes(n.status)||s==="collected"&&Array.isArray(n.discovery_sources)&&n.discovery_sources.includes("collected"))).sort((a,b)=>{
  const diff=order==="links"?count(b)-count(a):order==="outgoing"?outgoing.get(b.id).length-outgoing.get(a.id).length:order==="depth"?(a.depth??Infinity)-(b.depth??Infinity):order==="position"?(metrics.get(a.id)?.position??Infinity)-(metrics.get(b.id)?.position??Infinity):order==="url"?0:(metrics.get(b.id)?.[order]??-1)-(metrics.get(a.id)?.[order]??-1);return diff||a.url.localeCompare(b.url);
  });
 }
@@ -118,7 +123,8 @@ function renderInspector(){
  if(tab==="detail"){
   target.append(metricGrid([["HTTP",n.status??"—"],["Profundidad",n.depth??"—"],["Entrantes",count(n)],["Salientes",outgoing.get(n.id).length]]));
   if(analytics)target.append(metricGrid([["Clics",fmt(m?.clicks)],["Impresiones",fmt(m?.impressions)],["CTR",ctr(m?.ctr)],["Posición",fmt(m?.position)]]));
-  target.append(facts([["Observación",n.observed?"Observada":"Solo descubierta"],["Descripción",n.description],["H1",n.h1?.join("\n")],["Canonical",n.canonical?externalPageLink(n.canonical):null],["Robots",n.robots],["Error de adquisición",n.error]].filter(([k,v])=>k==="Observación"||v!=null&&v!=="")));
+  target.append(facts([["Observación",n.observed?"Observada":"Solo descubierta"],["Descripción",n.description],["H1",n.h1?.join("\n")],["Canonical",n.canonical?externalPageLink(n.canonical):null],["Variantes agrupadas",pageIdentity?.aliasesByPage.get(n.url)?.length||null],["Robots",n.robots],["Error de adquisición",n.error]].filter(([k,v])=>k==="Observación"||v!=null&&v!=="")));
+  const aliases=pageIdentity?.aliasesByPage.get(n.url)||[];if(aliases.length){const details=text("details");details.append(text("summary","URL alternativas de esta página"));for(const alias of aliases.slice(0,20)){const line=text("div");line.append(externalPageLink(alias));details.append(line);}if(aliases.length>20)details.append(text("small","+"+(aliases.length-20)+" variantes"));target.append(details);}
   if(redirectHops(n.url).length||[301,302,303,307,308].includes(n.status)){target.append(text("h3","Redirecciones observadas"));if(redirectHops(n.url).length)target.append(redirectDetails(n.url));else target.append(text("p","El snapshot no contiene el destino de esta redirección.","muted"));}
  }else if(tab==="neighbors"){
   for(const [heading,edges,key] of [["Entrantes",incoming.get(n.id),"source"],["Salientes",outgoing.get(n.id),"target"]]){
@@ -399,15 +405,18 @@ function add(map,key,c,i,p){let m=map.get(key);if(!m){m={clicks:0,impressions:0,
 // Shared observation validation and aggregation; callers retain their own input policies.
 function aggregateObservations({property,start,end,days,coverage},counts,rows,errors){
  const actual=new Map(),m=new Map(),q=new Map(),unmatched=new Set(),seen=new Set(),allPages=new Map(),terms=new Map(),termPages=new Map();
- // Server records already form an array; SQLite rows are streamed and collected once.
- const records=Array.isArray(rows)?rows:[],streaming=records!==rows;
- for(const [d,page,term,c,i,p] of rows){
+ // Validate original observation identities and coverage before resolving aliases.
+ // Keep one derived row per source row: aliases are additive, not duplicate observations.
+ const records=[],resolved=new Map();
+ for(const row of rows){
+  const [d,page,term,c,i,p]=row;
   if(!counts.has(d)||typeof page!=="string"||page.length>8192||typeof term!=="string"||term.length>8192||!integer(c,0,1e12)||!integer(i,0,1e12)||c>i||!Number.isFinite(p)||p<0||p>1e9||(i>0&&p<1))throw Error(errors.observation);
   const key=JSON.stringify([d,page,term]);if(seen.has(key))throw Error("Observación duplicada.");seen.add(key);actual.set(d,(actual.get(d)||0)+1);
-  if(streaming)records.push([d,page,term,c,i,p]);
-  add(allPages,page,c,i,p);add(terms,term,c,i,p);
-  if(i>0){if(!termPages.has(term))termPages.set(term,new Set());termPages.get(term).add(page);}
-  const id=byURL.get(page);if(!id){unmatched.add(page);continue;}
+  if(!resolved.has(page))resolved.set(page,pageIdentityURL(page));
+  const logical=resolved.get(page);records.push(logical===page?row:[d,logical,term,c,i,p]);
+  add(allPages,logical,c,i,p);add(terms,term,c,i,p);
+  if(i>0){if(!termPages.has(term))termPages.set(term,new Set());termPages.get(term).add(logical);}
+  const id=byURL.get(logical);if(!id){unmatched.add(logical);continue;}
   add(m,id,c,i,p);if(!q.has(id))q.set(id,new Map());add(q.get(id),term,c,i,p);
  }
  if(coverage.some(([d,,n])=>(actual.get(d)||0)!==n))throw Error(errors.coverage);
@@ -441,8 +450,13 @@ async function loadGraph(file){
  installGraph(g,file.name);
 }
 function installGraph(g,name){
- const checked=validateGraph(g);
- graph=g;redirectIndex=buildRedirectIndex(g);byId=checked.ids;byURL=new Map(g.nodes.map(n=>[n.url,n.id]));incoming=checked.ins;outgoing=checked.outs;selected=checked.seed.id;graphName=name;offset=0;tab="detail";resetAnalytics();$("search").value="";$("state").value="all";$("site").replaceChildren(externalPageLink(g.site));$("n-observed").textContent=g.coverage.observed;$("n-nodes").textContent=g.nodes.length;$("n-edges").textContent=g.edges.length;$("n-errors").textContent=g.nodes.filter(bad).length;$("workspace").hidden=false;$("toolbar").hidden=false;$("welcome").hidden=true;controls();setDownloadFilter(false);setWpContentFilter(false);manualPositions=new Map();coords=new Map();nodeElements=new Map();edgeElements=[];geometryScale=0;view=[0,0,1000,800];setView();refresh();resetLinkHistory();resetAnalysisGraph();info();if(db)apply();
+ const raw=g,rawChecked=validateGraph(raw),redirects=buildRedirectIndex(raw);
+ const identity=buildPageIdentity(raw,rawChecked,redirects);
+ g=identity.graph;const checked=g===raw?rawChecked:validateGraph(g,true);
+ // The original graph remains available for exact-URL historical diagnostics.
+ rawGraph=raw;pageIdentity=identity;graph=g;redirectIndex=redirects;byId=checked.ids;
+ byURL=new Map(raw.nodes.map(n=>[n.url,identity.rawNodes.get(identity.resolve(n.url)).id]));
+ incoming=checked.ins;outgoing=checked.outs;selected=checked.seed.id;graphName=name;offset=0;tab="detail";resetAnalytics();$("search").value="";$("state").value="all";$("site").replaceChildren(externalPageLink(g.site));$("n-observed").textContent=g.coverage.observed;$("n-nodes").textContent=g.nodes.length;$("n-nodes").title=identity.aliases.size?raw.nodes.length+" URL originales · "+identity.aliases.size+" variantes agrupadas":"";$("n-edges").textContent=g.edges.length;$("n-errors").textContent=g.nodes.filter(bad).length;$("workspace").hidden=false;$("toolbar").hidden=false;$("welcome").hidden=true;controls();setDownloadFilter(false);setWpContentFilter(false);manualPositions=new Map();coords=new Map();nodeElements=new Map();edgeElements=[];geometryScale=0;view=[0,0,1000,800];setView();refresh();resetLinkHistory();resetAnalysisGraph();info();if(db)apply();
 }
 async function loadDB(file){
  const bytes=await fileBytes(file,MAX_DB_FILE);if(new TextDecoder().decode(bytes.slice(0,16))!=="SQLite format 3\u0000")throw Error("No es un archivo SQLite.");

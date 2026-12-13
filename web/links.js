@@ -96,7 +96,7 @@ function parseGscBacklinks(source,hosts,context=""){
  }
  return {rows:[...records.values()],skipped,duplicates,inputRows:rows.length};
 }
-function nodeForURL(url){return byId.get(byURL.get(url));}
+function nodeForURL(url){return pageIdentity?.rawNodes.get(url); }
 function stateForNode(n){
  if(!n||!n.observed)return "not_attempted";
  if(redirectIndex.has(n.url)||[301,302,303,307,308].includes(n.status))return "redirect";
@@ -193,14 +193,14 @@ function graphHistoryRows(){
    result.push({...row,view_url:url});
   }
  }
- for(const n of graph.nodes){
+ for(const n of (rawGraph||graph).nodes){
   if(represented.has(n.url))continue;
   const state=stateForNode(n),collected=Array.isArray(n.discovery_sources)&&n.discovery_sources.includes("collected");
   if(!collected&&!problemStates.has(state)&&!unverifiedStates.has(state)&&state!=="redirect"&&!(n.canonical&&n.canonical!==n.url))continue;
   result.push({url:n.url,view_url:n.url,source:collected?"collected":"crawl",state,
    http_status:n.status??null,canonical:n.canonical??null,redirect_target:redirectTargets(n.url)[0]??null,
    final_url:null,error:n.error??null,in_navigation:null,in_expanded:true,observed:n.observed,
-   depth:n.depth,incoming_link_sources:count(n)});
+   depth:n.depth,incoming_link_sources:pageIdentity?.rawIncoming.get(n.id)??count(n)});
  }
  return result;
 }

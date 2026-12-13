@@ -1,10 +1,11 @@
 /* Served structural audit and observed activity extensions.
- * Keep HTTP redirects separate from hyperlinks and preserve exact URL identity.
+ * Keep raw HTTP redirect evidence separate from projected hyperlinks.
  */
 const redirectAuditCache=new WeakMap();
 function redirectConnectivity(snapshot){
  const cached=redirectAuditCache.get(snapshot);if(cached)return cached;
- const nodes=new Map(snapshot.nodes.map(n=>[n.url,n])),byID=new Map(snapshot.nodes.map(n=>[n.id,n]));
+ const evidence=snapshot===graph&&rawGraph?rawGraph:snapshot;
+ const nodes=new Map(evidence.nodes.map(n=>[n.url,n])),byID=new Map(snapshot.nodes.map(n=>[n.id,n]));
  const parents=new Map(),sizes=new Map(),uncertain=new Set(),hops=[],seen=new Set(),sources=new Set();
  function find(url){
   if(!parents.has(url)){parents.set(url,url);sizes.set(url,1);}
@@ -13,9 +14,10 @@ function redirectConnectivity(snapshot){
   return root;
  }
  function join(a,b){a=find(a);b=find(b);if(a===b)return;if(sizes.get(a)<sizes.get(b))[a,b]=[b,a];parents.set(b,a);sizes.set(a,sizes.get(a)+sizes.get(b));}
- for(const n of snapshot.nodes)find(n.url);
+ for(const n of evidence.nodes)find(n.url);
+ if(snapshot===graph&&pageIdentity)for(const [url,representative] of pageIdentity.aliases)join(url,representative);
  // Use the same validated redirect evidence as the page inspector.
- const index=buildRedirectIndex(snapshot);
+ const index=buildRedirectIndex(evidence);
  for(const [url,targets] of index){
   find(url);sources.add(url);
   for(const hop of targets.values()){
@@ -25,7 +27,7 @@ function redirectConnectivity(snapshot){
    if(!seen.has(key)){seen.add(key);hops.push({source:url,target:hop.target});}
   }
  }
- for(const n of snapshot.nodes){
+ for(const n of evidence.nodes){
   if(!n.observed||n.status==null||n.status>=500||n.error||([301,302,303,307,308].includes(n.status)&&!sources.has(n.url)))uncertain.add(n.url);
  }
  const groups=new Map(),byURL=new Map();
@@ -50,7 +52,8 @@ function redirectProjection(snapshot,projection){
  if(projection.overflow)return [];
  const byURL=new Map(snapshot.nodes.map(n=>[n.url,n.id])),pairs=new Map();
  for(const hop of redirectConnectivity(snapshot).hops){
-  const a=projection.assignment.get(byURL.get(hop.source)),b=projection.assignment.get(byURL.get(hop.target));
+  const resolve=snapshot===graph?pageIdentityURL:url=>url;
+  const a=projection.assignment.get(byURL.get(resolve(hop.source))),b=projection.assignment.get(byURL.get(resolve(hop.target)));
   if(!a||!b||a===b)continue;
   const key=JSON.stringify([a.key,b.key]);let edge=pairs.get(key);
   if(!edge){edge={source:a.key,target:b.key,count:0,occurrences:0,redirect:true};pairs.set(key,edge);}
@@ -155,7 +158,7 @@ function currentActivity(){
   for(const n of graph.nodes){const g=a.byURL.get(n.url);if(g.isolated)isolated++;if(!g.complete)incomplete++;if(analytics){const v=dates.get(n.url);if(!v?.lastClick)noClicks++;if(!v?.lastImpression)noImpressions++;}}
   return {redirect_pairs:a.hops.length,redirect_components:redirectComponents,isolated_urls:isolated,isolated_components:isolatedComponents,incomplete_urls:incomplete,without_observed_clicks:analytics?noClicks:null,without_observed_impressions:analytics?noImpressions:null};
  }
- reportData=function(){return {...reportBase(),redirect_audit:auditSummary(),activity_scope:"applied_interval_visible_rows"};};
+ reportData=function(){return {...reportBase(),page_identity:{original_urls:(rawGraph||graph).nodes.length,logical_urls:graph.nodes.length,collapsed_urls:pageIdentity?.aliases.size||0},redirect_audit:auditSummary(),activity_scope:"applied_interval_visible_rows"};};
  function reportMetrics(s){return metricGrid([["Redirecciones",fmt(s.redirect_pairs)],["Componentes con redirección",fmt(s.redirect_components)],["URL aisladas",fmt(s.isolated_urls)],["Componentes aislados",fmt(s.isolated_components)],["URL de cadena no verificable",fmt(s.incomplete_urls)],["Sin clic observado",fmt(s.without_observed_clicks)],["Sin impresión observada",fmt(s.without_observed_impressions)]]);}
  renderReports=function(){reportsBase();$("report-content").append(text("h3","Redirecciones y última actividad"),reportMetrics(auditSummary()),text("p",dateNote,"muted"));};
  buildPrintReport=function(){

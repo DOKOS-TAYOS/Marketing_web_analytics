@@ -23,7 +23,7 @@ def build(package: Path, output: Path) -> None:
     template = (source / "portable.html").read_text(encoding="utf-8")
     engine = (package / "dist/sql-wasm.js").read_text(encoding="utf-8")
     app = "\n".join((source / name).read_text(encoding="utf-8")
-                    for name in ("portable.js", "analyst.js", "office.js", "hierarchy.js", "chat.js", "links.js",
+                    for name in ("page-identity.js", "portable.js", "analyst.js", "office.js", "hierarchy.js", "chat.js", "links.js",
                                  "redirect-audit.js", "hierarchical-graph.js"))
     css = (source / "portable.css").read_text(encoding="utf-8")
     license_text = (package / "LICENSE").read_text(encoding="utf-8")

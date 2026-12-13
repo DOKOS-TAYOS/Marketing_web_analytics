@@ -17,7 +17,8 @@ from typing import Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
-from ..server.data import aggregate, graph_data
+from ..page_identity import EMPTY_PAGE_IDENTITY
+from ..server.data import aggregate, logical_graph_data
 from ..telemetry import AGENT_ID, AGENT_STEP
 from ..chat_progress import report_progress
 from ..server.settings import Dataset
@@ -571,7 +572,8 @@ For several keyword groups, compare their totals; warn when groups can overlap.
 CTR = SUM(clicks)/SUM(impressions), position is impression-weighted; missing is null.
 SQL is SQLite SELECT over observations(day,page,query,clicks,impressions,position)
 and coverage(day,status,row_count), only scoped rows, unique short aliases, at most
-500 returned rows. Prefer SQL aggregation over raw rows. For weekly/monthly series use
+500 returned rows. Page values are logical representatives; rows from equivalent raw URLs
+remain additive contributions, so aggregate with SUM and count DISTINCT page for pages. Prefer SQL aggregation over raw rows. For weekly/monthly series use
 SQLite date expressions and GROUP BY, and for conditional comparisons use CASE WHEN.
 Use 1.0*SUM(clicks)/NULLIF(SUM(impressions),0) for CTR; never average row CTRs.
 Do not request raw rows for an aggregate. Use schema only if the logical schema is unclear.
@@ -659,6 +661,7 @@ Display chart r2: {"step":{"tool":"finish","blocks":[{"type":"result","ref":"r2"
 Other tools only if needed:
 SQL: SQLite SELECT over observations(day,page,query,clicks,impressions,position)
 and coverage(day,status,row_count); aggregate, unique aliases, max 500 rows.
+Page values are logical representatives; variant rows remain additive contributions.
 CTR=SUM(clicks)/SUM(impressions), position impression-weighted, null for missing.
 calculate: arithmetic and sqrt/log/log10/exp/abs, no variables or code.
 statistics: prior table ref, exact columns, describe/correlation/regression/
@@ -911,6 +914,7 @@ class Tools:
         self.documents = documents
         self.results: dict[str, dict] = {}
         self.graph: dict | None = None
+        self.identity = EMPTY_PAGE_IDENTITY
 
     def get(self, ref: str) -> dict:
         if ref not in self.results:
@@ -1033,22 +1037,23 @@ class Tools:
                     **{k:source[k] for k in ("coverage","coverage_summary","requested_days","bucket_days",
                                             "display_sampled", "analysis_available") if k in source}}
         if isinstance(step, (SearchPages, Route, Graph)) and self.graph is None:
-            self.graph = graph_data(self.dataset)
+            self.graph, self.identity = logical_graph_data(self.dataset)
         if isinstance(step, SearchPages):
             if not 1<=step.limit<=50 or not 1<=len(step.term.strip())<=200:
                 raise ValueError("Invalid page search")
             assert self.graph is not None
             term=step.term.casefold()
             rows=[[n["url"],n.get("title"),n.get("status"),n.get("depth")]
-                  for n in self.graph["nodes"] if term in n["url"].casefold()
+                  for n in self.graph["nodes"] if any(term in url.casefold() for url in self.identity.members(n["url"]))
                   or term in (n.get("title") or "").casefold()]
             return _table(["page","title","status","depth"],rows[:step.limit],has_next=len(rows)>step.limit)
         if isinstance(step, Route):
             assert self.graph is not None
             urls={n["url"]:n["id"] for n in self.graph["nodes"]}
-            if step.start_url not in urls or step.end_url not in urls:
+            start_url,end_url=self.identity.resolve(step.start_url),self.identity.resolve(step.end_url)
+            if start_url not in urls or end_url not in urls:
                 raise ValueError("Unknown route URL")
-            start,end=urls[step.start_url],urls[step.end_url]
+            start,end=urls[start_url],urls[end_url]
             outgoing: dict[str,list[str]]={}
             for e in self.graph["edges"]:
                 outgoing.setdefault(e["source"],[]).append(e["target"])
@@ -1085,7 +1090,8 @@ class Tools:
                 ranked = sorted(nodes,key=lambda n:(-ins[n["id"]]-outs[n["id"]],n["url"]))
                 return _table(["page","in_degree","out_degree"],[[n["url"],ins[n["id"]],outs[n["id"]]]
                               for n in ranked[:step.limit]],has_next=len(nodes)>step.limit)
-            root = next((n for n in nodes if n["url"]==step.url),None)
+            url = self.identity.resolve(step.url) if step.url is not None else None
+            root = next((n for n in nodes if n["url"]==url),None)
             if root is None:
                 raise ValueError("Unknown root URL")
             rid = root["id"]

@@ -33,6 +33,33 @@ async function run(width,height){
    await check("!document.getElementById("+JSON.stringify(id)+").disabled","file load timeout "+id);
    if(await evaluate("document.getElementById('status').dataset.error==='true'"))throw Error(await evaluate("document.getElementById('status').textContent"));
   }
+  // Page identity is a read-time projection, not destructive URL normalization.
+  await check(`(()=>{
+   const root="https://example.com/",nodes=[],edges=[];
+   const n=(path,status=200,title="Product",canonical=null)=>{const url=root+path,id=(nodes.length+1).toString(16).padStart(64,"0"),node={id,url,observed:true,status,title,description:null,h1:[],language:"en",canonical:canonical===null?null:root+canonical,error:null,robots:null,depth:path?1:0};nodes.push(node);return node;};
+   const seed=n("",200,"Home",""),product=n("product/",200,"Product","product/"),slash=n("product",301,null),track=n("product/?utm_source=x",200,"Product","product/"),flag=n("product/?variant",200,"Product","product/"),query=n("product/?page=2",200,"Product","product/"),different=n("product/?other",200,"Product","product/"),old=n("legacy/distinctive-slug/",308,null),moved=n("catalog/distinctive-slug/",200,"Moved","catalog/distinctive-slug/"),retired=n("retired",301,null),temp=n("temp",302,null),tempTarget=n("temp/",200,"Temp","temp/"),guide=n("guide/",200,"Guide","guide/"),conflict=n("conflict",200,"One","conflict"),conflictSlash=n("conflict/",200,"Two","conflict/"),cycleA=n("cycle-a",200,"Cycle","cycle-b"),cycleB=n("cycle-b",200,"Cycle","cycle-a"),bad=n("bad",301,null),badTarget=n("bad/",404,null);
+   const link=(source,target,count=1)=>edges.push({source:source.id,target:target.id,type:"hyperlink",count});
+   for(const node of nodes.slice(1))link(seed,node);
+   for(const node of [product,track,flag,query,cycleA,cycleB])link(node,seed);
+   link(different,guide);
+   const hops=[[slash,product,301],[old,moved,308],[retired,seed,301],[temp,tempTarget,302],[bad,badTarget,301]];
+   const raw={schema_version:1,site:root,allowed_hosts:["example.com"],crawl_id:"identity-test",coverage:{observed:nodes.length,discovered:nodes.length},nodes,edges,crawl:{acquisitions:hops.map(([source,target,status])=>({requested:source.url,redirects:[{source:source.url,target:target.url,status}]}))}};
+   installGraph(raw,"identity-fixture");
+   const aliasCount=4;
+   if(graph.nodes.length!==nodes.length-aliasCount||rawGraph!==raw||raw.nodes.length!==19||pageIdentity.aliases.size!==aliasCount)return false;
+   if(byURL.get(slash.url)!==product.id||byURL.get(track.url)!==product.id||byURL.get(flag.url)!==product.id||byURL.get(old.url)!==moved.id)return false;
+   if([query,different,retired,temp,conflict,conflictSlash,cycleA,cycleB,bad].some(node=>pageIdentityURL(node.url)!==node.url))return false;
+   if(pageIdentityURL(root+"guide")!==guide.url||pageIdentityURL(root+"guide/?utm_medium=email")!==guide.url||pageIdentityURL(root+"conflict?utm_source=x")!==root+"conflict?utm_source=x"||pageIdentityURL(root+"guide/?page=2")!==root+"guide/?page=2")return false;
+   if(graph.edges.reduce((a,e)=>a+e.count,0)!==edges.reduce((a,e)=>a+e.count,0)||incoming.get(product.id).find(e=>e.source===seed.id)?.count!==4||byId.get(product.id).depth!==1)return false;
+   if(!graphHistoryRows().some(row=>row.url===slash.url&&row.http_status===301)||!redirectConnectivity(graph).byURL.get(product.url).complete)return false;
+   const day="2026-01-01",rows=[[day,product.url,"term",2,10,4],[day,slash.url,"term",3,30,8],[day,track.url,"term",1,10,2],[day,root+"guide","term",1,5,3],[day,query.url,"term",1,5,5]];
+   const result=aggregateObservations({property:"sc-domain:example.com",start:day,end:day,days:1,coverage:[[day,"visible_exhausted",rows.length]]},new Map([[day,rows.length]]),rows,{observation:"invalid",coverage:"coverage"});
+   const m=result.metrics.get(product.id),data=result.analystData;
+   if(m.clicks!==6||m.impressions!==50||m.ctr!==.12||m.position!==6||result.queries.get(product.id).get("term").impressions!==50||data.termPages.get("term").size!==3||data.records.length!==rows.length||data.records[1][1]!==product.url||rows[1][1]!==slash.url||data.allPages.size!==3)return false;
+   if(totalMetrics(data.records).impressions!==60||totalMetrics(data.records).clicks!==8)return false;
+   try{aggregateObservations({property:"sc-domain:example.com",start:day,end:day,days:1,coverage:[[day,"visible_exhausted",2]]},new Map([[day,2]]),[rows[0],rows[0]],{observation:"invalid",coverage:"coverage"});return false;}catch(error){if(!String(error).includes("duplicada"))return false;}
+   return true;
+  })()`,"logical page identities, conservative evidence, raw audit and conserved analytics");
   await upload("graph-file",join(root,"history-graph.json"));
   await check("!$('analysis-hierarchical-map').hidden&&$('graph-wrap').hidden&&$('hg-map-summary').textContent.includes('6/6 URL representadas')","portable hierarchical map is default");
   await check("document.querySelectorAll('.hg-isolated-shape').length===3&&document.querySelectorAll('.hg-redirect').length===1","portable isolated squares and redirect arrows");

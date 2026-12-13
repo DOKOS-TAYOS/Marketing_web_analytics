@@ -83,7 +83,7 @@ function pageRows(){
  if(analystData)for(const [url,m] of analystData.allPages)if(!byURL.has(url))rows.push({url,id:null,title:null,observed:null,status:null,depth:null,incoming:null,outgoing:null,error:false,...finalize(m)});
  const q=$("rank-search").value.toLowerCase(),state=$("rank-state").value,order=$("rank-sort").value,http=$("rank-http").value,term=$("rank-query-search").value.trim().toLowerCase();
  const termMatches=term?new Set():null;if(termMatches)for(const r of analystData?.records||[])if(r[2].toLowerCase().includes(term))termMatches.add(r[1]);
- return rows.filter(r=>(!termMatches||termMatches.has(r.url))&&(http==="all"||http==="none"&&r.status==null||r.status!=null&&http===Math.floor(r.status/100)+"xx"||http===String(r.status))&&(r.url+" "+(r.title||"")).toLowerCase().includes(q)&&(state==="all"||state==="matched"&&r.id||state==="unmatched"&&!r.id||state==="error"&&r.error)).sort((a,b)=>compareMetric(a,b,order,rankDirection??defaultAscending(order))||a.url.localeCompare(b.url));
+ return rows.filter(r=>(!termMatches||termMatches.has(r.url))&&(http==="all"||http==="none"&&r.status==null||r.status!=null&&http===Math.floor(r.status/100)+"xx"||http===String(r.status))&&pageMatches(r.url,r.title,q)&&(state==="all"||state==="matched"&&r.id||state==="unmatched"&&!r.id||state==="error"&&r.error)).sort((a,b)=>compareMetric(a,b,order,rankDirection??defaultAscending(order))||a.url.localeCompare(b.url));
 }
 function paginate(rows,offset,key){
  const start=Math.min(offset,Math.max(0,Math.floor((rows.length-1)/TABLE_SIZE)*TABLE_SIZE));
@@ -111,12 +111,12 @@ function termRows(){
  return [...terms].map(([term,m])=>({term,length:queryWordCount(term),pages:pages.get(term)?.size||0,...finalize(m)})).filter(r=>r.term.toLowerCase().includes(q)&&(!shared||r.pages>1)).sort((a,b)=>compareMetric(a,b,order,termDirection??defaultAscending(order))||a.term.localeCompare(b.term));
 }
 function clearSeriesSelections(){termScope.clear();comparisonSeries=[];breakdownPages.clear();breakdownTerms.clear();breakdownSearch="";$("breakdown-page").value="";$("breakdown-suggestions").hidden=true;renderScopeChips();}
-function availablePage(url){return byURL.has(url)||!!analystData?.allPages.has(url);}
+function availablePage(url){const logical=pageIdentityURL(url);return byURL.has(logical)||!!analystData?.allPages.has(logical); }
 function suggestedPages(input,limit=12,excluded=new Set(),graphOnly=false){
  if(!graph)return [];
  const q=input.trim().toLowerCase(),items=new Map(graph.nodes.map(n=>[n.url,n.title||""]));
  if(!graphOnly)for(const url of analystData?.allPages.keys()||[])if(!items.has(url))items.set(url,"");
- return [...items].filter(([url,title])=>!excluded.has(url)&&(url+" "+title).toLowerCase().includes(q))
+ return [...items].filter(([url,title])=>!excluded.has(url)&&pageMatches(url,title,q))
  .sort((a,b)=>(analystData?.allPages.get(b[0])?.impressions??0)-(analystData?.allPages.get(a[0])?.impressions??0)||a[0].localeCompare(b[0])).slice(0,limit);
 }
 function showPageSuggestions(){
@@ -138,12 +138,13 @@ function renderScopeChips(){
  for(const s of comparisonSeries)histRoot.append(rowButton(seriesLabel(s)+" ×",()=>{comparisonSeries=comparisonSeries.filter(x=>x!==s);renderScopeChips();renderHistory();}));
 }
 function addScopePage(value){
- const url=value.trim();if(!availablePage(url)){status("Introduce una URL exacta del grafo o SQLite.",true);return;}
+ const url=pageIdentityURL(value.trim());if(!availablePage(url)){status("Introduce una URL exacta del grafo o SQLite.",true);return;}
  if(termScope.size>=100&&!termScope.has(url)){status("Máximo 100 URL seleccionadas.",true);return;}
  termScope.add(url);termOffset=0;renderScopeChips();renderAnalysis();info();
 }
 function seriesLabel(s){return s.kind==="page"?"URL: "+s.value:s.kind==="pair"?"URL: "+s.page+" · Consulta: "+s.value:"Consulta: "+s.value;}
 function addSeries(kind,value,page=null){
+ if(kind==="page")value=pageIdentityURL(value);if(kind==="pair")page=pageIdentityURL(page);
  const valid=kind==="page"?availablePage(value):kind==="term"?analystData?.terms.has(value):kind==="pair"&&analystData?.records.some(r=>r[1]===page&&r[2]===value);
  if(!valid){status("Introduce una URL, consulta o combinación exacta de los datos cargados.",true);return false;}
  if(!comparisonSeries.some(s=>s.kind===kind&&s.value===value&&s.page===page)){if(comparisonSeries.length>=8){status("Máximo 8 series.",true);return false;}comparisonSeries.push({kind,value,page});}
@@ -175,7 +176,7 @@ function pageTermRanking(){
 }
 function resetBreakdownTerms(){breakdownSearch="";breakdownTerms=new Set(pageTermRanking().slice(0,5).map(([term])=>term));}
 function applyBreakdown(url){
- if(!url)return;
+ if(!url)return;url=pageIdentityURL(url);
  if(!availablePage(url)){status("Selecciona una URL de las sugerencias.",true);return;}
  if(breakdownPages.size>=100&&!breakdownPages.has(url)){status("Máximo 100 URL seleccionadas.",true);return;}
  if(!breakdownPages.has(url)){breakdownPages.add(url);resetBreakdownTerms();}
@@ -185,11 +186,11 @@ function applyBreakdown(url){
 function showBreakdownSuggestions(event){
  const input=$("breakdown-page"),root=$("breakdown-suggestions"),q=input.value.trim();
  if(!q){root.hidden=true;return;}
- const exact=availablePage(q);
+ const exact=availablePage(q),logical=pageIdentityURL(q);
  // Pasting a complete URL is unambiguous. Typing never consumes a prefix.
- if(exact&&!breakdownPages.has(q)&&event?.inputType==="insertFromPaste"){applyBreakdown(q);return;}
- const items=suggestedPages(q,exact?11:12,new Set([...breakdownPages,q]));
- if(exact&&!breakdownPages.has(q))items.unshift([q,byId.get(byURL.get(q))?.title||""]);
+ if(exact&&!breakdownPages.has(logical)&&event?.inputType==="insertFromPaste"){applyBreakdown(logical);return;}
+ const items=suggestedPages(q,exact?11:12,new Set([...breakdownPages,logical]));
+ if(exact&&!breakdownPages.has(logical))items.unshift([logical,byId.get(byURL.get(logical))?.title||""]);
  root.replaceChildren(...items.map(([url,title])=>{const b=rowButton(title?title+" · "+url:url,()=>applyBreakdown(url));b.title=url;return b;}));
  if(!items.length)root.append(text("small","Sin páginas nuevas coincidentes.","muted"));
  root.hidden=false;
@@ -264,7 +265,7 @@ function shortestPath(from,to,undirected=false){
 }
 function route(){
  const root=$("route-result");root.replaceChildren();lastRoute=null;
- const from=byURL.get($("route-from").value.trim()),to=byURL.get($("route-to").value.trim()),undirected=$("route-mode").value==="undirected";
+ const from=byURL.get(pageIdentityURL($("route-from").value.trim())),to=byURL.get(pageIdentityURL($("route-to").value.trim())),undirected=$("route-mode").value==="undirected";
  if(!from||!to){root.append(text("p","Introduce dos URL exactas presentes en el JSON.","notice"));return;}
  const path=shortestPath(from,to,undirected);if(!path){root.append(text("p","No existe una ruta en los enlaces observados con esta dirección. La cobertura puede ser incompleta.","notice"));return;}
  lastRoute={from:$("route-from").value.trim(),to:$("route-to").value.trim(),mode:undirected?"undirected":"directed",distance:path.distance,steps:path.steps.map(s=>({source:byId.get(s.edge.source).url,target:byId.get(s.edge.target).url,forward:s.forward}))};
@@ -339,10 +340,10 @@ for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("clic
 for(const [ids,fn] of [[["rank-search","rank-sort","rank-state","rank-http","rank-query-search"],()=>{rankDirection=null;rankOffset=0;renderPages();}],[["term-search","term-sort","term-overlap"],()=>{termDirection=null;termOffset=0;renderTerms();}],[["audit-kind","audit-hide-downloads","audit-hide-wp-content"],()=>{auditOffset=0;renderAudit();}],[["history-scope","history-metric"],renderHistory]])for(const id of ids)$(id).addEventListener(id.endsWith("search")?"input":"change",fn);
 for(const [key,move] of [["rank",d=>{rankOffset+=d;renderPages();}],["term",d=>{termOffset+=d;renderTerms();}],["audit",d=>{auditOffset+=d;renderAudit();}]])for(const [direction,d] of [["prev",-TABLE_SIZE],["next",TABLE_SIZE]])$(key+"-"+direction).addEventListener("click",()=>move(d));
 function clearRouteResult(){lastRoute=null;$("route-result").replaceChildren();if(routeMap){clearRouteMap();coords=new Map();if(viewerMode==="map"&&!$("workspace").hidden)renderMap(filtered());}}
-function selectRouteEndpoint(id,url){$(id).value=url;$(id+"-suggestions").hidden=true;clearRouteResult();markRouteEndpoints();}
+function selectRouteEndpoint(id,url){$(id).value=pageIdentityURL(url);$(id+"-suggestions").hidden=true;clearRouteResult();markRouteEndpoints();}
 function routeSuggestions(id){
- const input=$(id),root=$(id+"-suggestions"),q=input.value.trim(),items=suggestedPages(q,12,new Set(),true);
- if(byURL.has(q)){const i=items.findIndex(([url])=>url===q);if(i>=0)items.splice(i,1);items.unshift([q,byId.get(byURL.get(q))?.title||""]);items.length=Math.min(12,items.length);}
+ const input=$(id),root=$(id+"-suggestions"),q=input.value.trim(),logical=pageIdentityURL(q),items=suggestedPages(q,12,new Set(),true);
+ if(byURL.has(logical)){const i=items.findIndex(([url])=>url===logical);if(i>=0)items.splice(i,1);items.unshift([logical,byId.get(byURL.get(logical))?.title||""]);items.length=Math.min(12,items.length);}
  root.replaceChildren(...items.map(([url,title])=>{const b=rowButton(title?title+" · "+url:url,()=>selectRouteEndpoint(id,url));b.title=url;return b;}));
  if(!items.length)root.append(text("small","Sin páginas coincidentes en el grafo.","muted"));root.hidden=false;
 }
@@ -350,7 +351,7 @@ for(const [id,button] of [["route-from","route-use-from"],["route-to","route-use
  $(button).addEventListener("click",()=>selectRouteEndpoint(id,byId.get(selected)?.url||""));
  $(id).addEventListener("input",()=>{clearRouteResult();routeSuggestions(id);});
  $(id).addEventListener("focus",()=>routeSuggestions(id));
- $(id).addEventListener("keydown",e=>{if(e.key==="Escape")$(id+"-suggestions").hidden=true;if(e.key==="Enter"){e.preventDefault();const q=$(id).value.trim(),matches=suggestedPages(q,2,new Set(),true);if(byURL.has(q))selectRouteEndpoint(id,q);else if(matches.length===1)selectRouteEndpoint(id,matches[0][0]);else routeSuggestions(id);}});
+ $(id).addEventListener("keydown",e=>{if(e.key==="Escape")$(id+"-suggestions").hidden=true;if(e.key==="Enter"){e.preventDefault();const q=$(id).value.trim(),matches=suggestedPages(q,2,new Set(),true);if(byURL.has(pageIdentityURL(q)))selectRouteEndpoint(id,q);else if(matches.length===1)selectRouteEndpoint(id,matches[0][0]);else routeSuggestions(id);}});
 }
 document.addEventListener("click",e=>{for(const id of ["route-from","route-to"])if(!$(id).closest(".route-picker").contains(e.target))$(id+"-suggestions").hidden=true;});
 $("route-mode").addEventListener("input",clearRouteResult);

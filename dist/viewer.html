@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-tpdIzaFaIZhlfp4eIFmYuq8CA1tHY7TQzPPykQQXQQ0=' 'wasm-unsafe-eval'; style-src 'sha256-4DiwlE0XnNz/c2PRcraWzxuU68eEK7BKzsOWN1G07jM='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1qnMI07xEExJ1cN1a8XIXjEiE+nQcv3NtFIwiaUdD80=' 'sha256-ULvIfMk1xyJxz3WSUjszUYpc1NBBTFtNElevkMNrD94=' 'wasm-unsafe-eval'; style-src 'sha256-4DiwlE0XnNz/c2PRcraWzxuU68eEK7BKzsOWN1G07jM='; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Marketing Web Analytics | Explorer</title>
 <style>
 :root{color-scheme:light;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;--ink:#19313e;--sub:#607580;--line:#dce6e8;--accent:#087e83;--light:#e6f4f3;--paper:#fff;--bg:#f4f7f7}
@@ -721,7 +721,145 @@ else if (typeof exports === 'object'){
     exports["Module"] = initSqlJs;
 }
 </script>
-<script>
+<script>/* Logical page identity, derived from a validated raw graph. No network or writes. */
+const PAGE_TRACKING_KEYS=new Set([
+ "utm_source","utm_medium","utm_campaign","utm_term","utm_content","utm_id",
+ "utm_source_platform","utm_creative_format","utm_marketing_tactic",
+ "gclid","dclid","gbraid","wbraid","fbclid","msclkid","_ga","_gl","mc_cid","mc_eid"
+]);
+function pageURLParts(url){
+ // Deliberately avoid browser URL rewriting of path, escapes or query order.
+ if(typeof url!=="string"||url.length>8192||!/^[\x21-\x7e]+$/.test(url)||/[\\#]/.test(url))return null;
+ const m=/^(https?):\/\/([a-z0-9.-]+)(?::(\d+))?(\/[^?]*)?(\?.*)?$/i.exec(url);
+ if(!m)return null;
+ const scheme=m[1].toLowerCase(),host=m[2].toLowerCase();
+ if(m[3]&&m[3]!== (scheme==="https"?"443":"80"))return null;
+ const path=m[4]||"/",query=m[5]||"";
+ const fields=query?query.slice(1).split("&"):[];
+ const retained=fields.filter(field=>!PAGE_TRACKING_KEYS.has(field.split("=",1)[0].toLowerCase()));
+ return {scheme,host,path,query:retained.length?"?"+retained.join("&"):""};
+}
+function slashNeutral(path){return path.length>1&&path.endsWith("/")&&!path.endsWith("//")?path.slice(0,-1):path;}
+function variantKey(url,originAlias=false){
+ const p=pageURLParts(url);if(!p)return null;
+ return JSON.stringify([originAlias?"":p.scheme,originAlias?p.host.replace(/^www\./,""):p.host,slashNeutral(p.path),p.query]);
+}
+function permanentPageVariant(a,b){
+ const key=variantKey(a,true);if(key!==null&&key===variantKey(b,true))return true;
+ const x=pageURLParts(a),y=pageURLParts(b);if(!x||!y||x.host.replace(/^www\./,"")!==y.host.replace(/^www\./,"")||x.query!==y.query)return false;
+ // A permanent move retaining a distinctive terminal slug is stronger
+ // evidence than redirecting a retired URL to an unrelated section/home.
+ const slug=p=>slashNeutral(p).split("/").pop(),leaf=slug(x.path);
+ return leaf===slug(y.path)&&/^[a-z0-9][a-z0-9%-]*[a-z][a-z0-9%-]*$/i.test(leaf)&&leaf.length>=8&&
+  ![x.path,y.path].some(p=>/\/page\/\d+(?:\/|$)/i.test(p));
+}
+function livePage(n){return !!n&&n.observed&&n.status===200&&!n.error;}
+function samePageMetadata(a,b){
+ return livePage(a)&&livePage(b)&&typeof a.title==="string"&&a.title.trim()!==""&&a.title===b.title&&
+  a.description===b.description&&a.language===b.language&&JSON.stringify(a.h1??[])===JSON.stringify(b.h1??[]);
+}
+function samePageLinks(a,b,outgoing){
+ const left=outgoing.get(a.id)||[],right=outgoing.get(b.id)||[];
+ if(Math.abs(left.length-right.length)>2)return false;
+ const targets=new Set();for(const e of left)if(e.target!==a.id&&e.target!==b.id)targets.add(e.target);
+ if(!targets.size)return false;
+ let count=0;for(const e of right)if(e.target!==a.id&&e.target!==b.id){if(!targets.has(e.target))return false;count++;}
+ return count===targets.size;
+}
+function canonicalPageCompatible(a,b,outgoing){
+ if(!samePageMetadata(a,b))return false;
+ const x=pageURLParts(a.url),y=pageURLParts(b.url);if(!x||!y||x.host.replace(/^www\./,"")!==y.host.replace(/^www\./,""))return false;
+ // A bare flag may be an alternate rendering, but valued parameters can
+ // select different content. Never discard unknown valued parameters.
+ const bare=q=>/^\?[^=&?]+$/.test(q);
+ if(x.query!==y.query&&!((!x.query&&bare(y.query))||(!y.query&&bare(x.query))))return false;
+ if(slashNeutral(x.path)!==slashNeutral(y.path)&&[x.path,y.path].some(p=>/\/page\/\d+(?:\/|$)/i.test(p)))return false;
+ return samePageLinks(a,b,outgoing);
+}
+function buildPageIdentity(snapshot,checked,redirects){
+ const rawNodes=new Map(snapshot.nodes.map(n=>[n.url,n])),candidates=new Map(),variants=new Map();
+ const {outs,ins}=checked;
+ for(const n of snapshot.nodes){
+  const key=variantKey(n.url);if(key!==null){if(!variants.has(key))variants.set(key,[]);variants.get(key).push(n);}
+  if(n.url===snapshot.site)continue;
+  // Permanent, unambiguous redirect to a variant or same-slug move. A retired
+  // page redirected to an unrelated landing page remains a distinct URL.
+  const hops=redirects.get(n.url);
+  if([301,308].includes(n.status)&&!n.error&&hops?.size===1){
+   const hop=hops.values().next().value,target=rawNodes.get(hop.target);
+   if([301,308].includes(hop.status)&&target&&permanentPageVariant(n.url,target.url)&&
+      (livePage(target)||[301,308].includes(target.status)))candidates.set(n.url,target.url);
+   continue;
+  }
+  const target=rawNodes.get(n.canonical);
+  if(target&&target!==n&&canonicalPageCompatible(n,target,outs))candidates.set(n.url,target.url);
+ }
+ // Two observed successful syntactic variants without conflicting canonical
+ // declarations may also be grouped if their metadata and links agree.
+ for(const members of variants.values()){
+  if(members.length!==2)continue;
+  const [a,b]=members;
+  if(candidates.has(a.url)||candidates.has(b.url)||[a,b].some(n=>n.canonical&&n.canonical!==n.url)||
+     !samePageMetadata(a,b)||!samePageLinks(a,b,outs))continue;
+  const rank=n=>[n.url===snapshot.site?0:1,n.canonical===n.url?0:1,
+   pageURLParts(n.url).query===((n.url.match(/\?.*$/)||[])[0]||"")?0:1,
+   pageURLParts(n.url).path.endsWith("/")?0:1,n.url];
+  const ar=rank(a),br=rank(b);let preferA=false;
+  for(let i=0;i<ar.length;i++)if(ar[i]!==br[i]){preferA=ar[i]<br[i];break;}
+  const source=preferA?b:a,target=preferA?a:b;
+  if(source.url!==snapshot.site)candidates.set(source.url,target.url);
+ }
+ // Resolve directed chains once, reject cycles and unsuccessful terminals.
+ const terminal=new Map(),aliases=new Map();
+ for(const source of candidates.keys()){
+  let cursor=source;const path=[],seen=new Set();
+  while(candidates.has(cursor)&&!terminal.has(cursor)&&!seen.has(cursor)){
+   seen.add(cursor);path.push(cursor);cursor=candidates.get(cursor);
+  }
+  const end=terminal.has(cursor)?terminal.get(cursor):seen.has(cursor)||!livePage(rawNodes.get(cursor))?null:cursor;
+  for(const url of path)terminal.set(url,end);
+ }
+ for(const [url,end] of terminal)if(end!==null&&url!==end)aliases.set(url,end);
+ const representative=url=>aliases.get(url)||url,aliasesByPage=new Map(),fallback=new Map();
+ for(const [url,end] of aliases){if(!aliasesByPage.has(end))aliasesByPage.set(end,[]);aliasesByPage.get(end).push(url);}
+ for(const [key,members] of variants){
+  const identities=new Set(members.map(n=>representative(n.url)));
+  if(identities.size===1){const url=identities.values().next().value,n=rawNodes.get(url);
+   if(livePage(n)&&(!n.canonical||n.canonical===n.url)&&(n.title||n.canonical||n.h1?.length))fallback.set(key,url);
+  }
+ }
+ // Historical analytics may contain an unobserved slash/tracking variant.
+ // Associate it only with an unambiguous, successful HTML-like graph page.
+ function resolve(url){
+  if(rawNodes.has(url))return representative(url);
+  const key=variantKey(url);return key===null?url:fallback.get(key)||url;
+ }
+ const rawIncoming=new Map(snapshot.nodes.map(n=>[n.id,ins.get(n.id).length]));
+ if(!aliases.size)return {graph:snapshot,aliases,aliasesByPage,resolve,rawNodes,rawIncoming};
+ const ids=new Map(snapshot.nodes.map(n=>[n.id,rawNodes.get(representative(n.url)).id]));
+ const nodes=snapshot.nodes.filter(n=>!aliases.has(n.url)).map(n=>{
+  const members=aliasesByPage.get(n.url)||[],sources=new Set();
+  for(const url of [n.url,...members]){const raw=rawNodes.get(url);if(Array.isArray(raw.discovery_sources))for(const s of raw.discovery_sources)if(typeof s==="string")sources.add(s);}
+  return {...n,depth:null,...(sources.size?{discovery_sources:[...sources].sort()}:{} )};
+ });
+ const edgesBySource=new Map(),edges=[];
+ for(const e of snapshot.edges){
+  const source=ids.get(e.source),target=ids.get(e.target);
+  if(!edgesBySource.has(source))edgesBySource.set(source,new Map());
+  const targets=edgesBySource.get(source);let edge=targets.get(target);
+  if(!edge){edge={source,target,type:"hyperlink",count:0};targets.set(target,edge);edges.push(edge);}
+  edge.count+=e.count;
+ }
+ const seed=rawNodes.get(snapshot.site).id,depths=new Map([[seed,0]]),queue=[seed];
+ for(let i=0;i<queue.length;i++)for(const target of edgesBySource.get(queue[i])?.keys()||[]){
+  if(!depths.has(target)){depths.set(target,depths.get(queue[i])+1);queue.push(target);}
+ }
+ for(const n of nodes)n.depth=depths.get(n.id)??null;
+ const graph={...snapshot,nodes,edges,coverage:{observed:nodes.filter(n=>n.observed).length,discovered:nodes.length}};
+ return {graph,aliases,aliasesByPage,resolve,rawNodes,rawIncoming};
+}
+
+
 "use strict";
 const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
 const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value??"";if(cls)e.className=cls;return e;};
@@ -740,7 +878,7 @@ function queryLengthHeader(th,ascending,onSort){
  button.type="button";button.title="Número de palabras de la consulta";button.addEventListener("click",()=>onSort(ascending===null?false:!ascending));th.replaceChildren(button);
 }
 const MAX_FILE=512*1024*1024,MAX_DB_FILE=256*1024*1024,MAX_NODES=1000000,MAX_EDGES=2000000,MAP_LIMIT=220,MAP_EDGES=2500,MAP_FOCUS_NEIGHBORS=80,PAGE_SIZE=60;
-let graph=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Map(),selected=null,offset=0,tab="detail",metrics=new Map(),queries=new Map(),analytics=null,db=null,SQL=null,graphName="",dbName="",loading=false;
+let graph=null,rawGraph=null,pageIdentity=null,byId=new Map(),byURL=new Map(),incoming=new Map(),outgoing=new Map(),selected=null,offset=0,tab="detail",metrics=new Map(),queries=new Map(),analytics=null,db=null,SQL=null,graphName="",dbName="",loading=false;
 let analystData=null;
 let visible=[],coords=new Map(),nodeElements=new Map(),edgeElements=[],focusId=null,view=[0,0,1000,800],homeView=[0,0,1000,800],drag=null,hovering=false,manualPositions=new Map(),suppressClick=null;
 function setTheme(dark){document.documentElement.dataset.theme=dark?"dark":"light";const b=$("theme-toggle");b.setAttribute("aria-pressed",String(dark));b.title=dark?"Activar modo claro":"Activar modo nocturno";b.setAttribute("aria-label",b.title);b.querySelector(".theme-moon").hidden=dark;b.querySelector(".theme-sun").hidden=!dark;try{localStorage.setItem("mwa-theme",dark?"dark":"light");}catch{}}
@@ -777,7 +915,7 @@ function redirectDetails(url){
  if(hops.length>10)root.append(text("small","+"+(hops.length-10)+" destinos registrados","muted"));
  return root;
 }
-function validateGraph(g){
+function validateGraph(g,projected=false){
  if(!g||g.schema_version!==1||!Array.isArray(g.nodes)||!Array.isArray(g.edges)||!g.nodes.length||g.nodes.length>MAX_NODES||g.edges.length>MAX_EDGES)throw Error("Versión o tamaño del grafo no admitidos.");
  const seedHost=validateURL(g.site).hostname,hosts=g.allowed_hosts??[seedHost];
  if(!Array.isArray(hosts)||hosts.length>33||!hosts.includes(seedHost)||new Set(hosts).size!==hosts.length)throw Error("Alcance del grafo inválido.");
@@ -789,10 +927,15 @@ function validateGraph(g){
   ids.set(n.id,n);urls.add(n.url);ins.set(n.id,[]);outs.set(n.id,[]);if(n.observed)observed++;if(n.url===g.site)seed=n;
  }
  if(!seed||g.coverage?.observed!==observed||g.coverage?.discovered!==g.nodes.length)throw Error("Cobertura o semilla inválida.");
- const seen=new Set();for(const e of g.edges){if(!e||!ids.has(e.source)||!ids.has(e.target)||!ids.get(e.source).observed||e.type!=="hyperlink"||!integer(e.count,1,2000000)||seen.has(e.source+e.target))throw Error("Enlace inválido o duplicado.");seen.add(e.source+e.target);ins.get(e.target).push(e);outs.get(e.source).push(e);}
+ const seen=new Set();for(const e of g.edges){if(!e||!ids.has(e.source)||!ids.has(e.target)||!ids.get(e.source).observed||e.type!=="hyperlink"||!integer(e.count,1,projected?MAX_EDGES*2000000:2000000)||seen.has(e.source+e.target))throw Error("Enlace inválido o duplicado.");seen.add(e.source+e.target);ins.get(e.target).push(e);outs.get(e.source).push(e);}
  const d=new Map([[seed.id,0]]),queue=[seed.id];for(let i=0;i<queue.length;i++)for(const e of outs.get(queue[i]))if(!d.has(e.target)){d.set(e.target,d.get(queue[i])+1);queue.push(e.target);}
  if(g.nodes.some(n=>(n.depth??null)!==(d.get(n.id)??null)))throw Error("Profundidad inconsistente con los enlaces.");
  return {ids,ins,outs,seed};
+}
+function pageIdentityURL(url){return pageIdentity?.resolve(url)??url;}
+function pageMatches(url,title,query){
+ return (url+" "+(title||"")).toLowerCase().includes(query)||
+  (pageIdentity?.aliasesByPage.get(url)||[]).some(alias=>alias.toLowerCase().includes(query));
 }
 function short(n){return n.url.startsWith(graph.site)&&graph.site.endsWith("/")?"/"+n.url.slice(graph.site.length):n.url;}
 function label(n){return n.title||short(n);}
@@ -808,7 +951,7 @@ function downloadURL(url){
 function setDownloadFilter(value){hideDownloads=value;$("hide-downloads").checked=value;}
 function filtered(){
  const q=$("search").value.toLowerCase(),s=$("state").value,order=$("sort").value;
- return graph.nodes.filter(n=>(!hideDownloads||n.url===graph.site||!downloadURL(n.url))&&(!hideWpContent||n.url===graph.site||!wpContentURL(n.url))&&(!q||(n.url+" "+(n.title||"")).toLowerCase().includes(q))&&(s==="all"||s==="error"&&bad(n)||s==="observed"&&n.observed||s==="unknown"&&!n.observed||s==="redirect"&&([301,302,303,307,308].includes(n.status)||redirectIndex.has(n.url))||s==="gone"&&[404,410].includes(n.status)||s==="collected"&&Array.isArray(n.discovery_sources)&&n.discovery_sources.includes("collected"))).sort((a,b)=>{
+ return graph.nodes.filter(n=>(!hideDownloads||n.url===graph.site||!downloadURL(n.url))&&(!hideWpContent||n.url===graph.site||!wpContentURL(n.url))&&(!q||pageMatches(n.url,n.title,q))&&(s==="all"||s==="error"&&bad(n)||s==="observed"&&n.observed||s==="unknown"&&!n.observed||s==="redirect"&&([301,302,303,307,308].includes(n.status)||redirectIndex.has(n.url))||s==="gone"&&[404,410].includes(n.status)||s==="collected"&&Array.isArray(n.discovery_sources)&&n.discovery_sources.includes("collected"))).sort((a,b)=>{
  const diff=order==="links"?count(b)-count(a):order==="outgoing"?outgoing.get(b.id).length-outgoing.get(a.id).length:order==="depth"?(a.depth??Infinity)-(b.depth??Infinity):order==="position"?(metrics.get(a.id)?.position??Infinity)-(metrics.get(b.id)?.position??Infinity):order==="url"?0:(metrics.get(b.id)?.[order]??-1)-(metrics.get(a.id)?.[order]??-1);return diff||a.url.localeCompare(b.url);
  });
 }
@@ -841,7 +984,8 @@ function renderInspector(){
  if(tab==="detail"){
   target.append(metricGrid([["HTTP",n.status??"—"],["Profundidad",n.depth??"—"],["Entrantes",count(n)],["Salientes",outgoing.get(n.id).length]]));
   if(analytics)target.append(metricGrid([["Clics",fmt(m?.clicks)],["Impresiones",fmt(m?.impressions)],["CTR",ctr(m?.ctr)],["Posición",fmt(m?.position)]]));
-  target.append(facts([["Observación",n.observed?"Observada":"Solo descubierta"],["Descripción",n.description],["H1",n.h1?.join("\n")],["Canonical",n.canonical?externalPageLink(n.canonical):null],["Robots",n.robots],["Error de adquisición",n.error]].filter(([k,v])=>k==="Observación"||v!=null&&v!=="")));
+  target.append(facts([["Observación",n.observed?"Observada":"Solo descubierta"],["Descripción",n.description],["H1",n.h1?.join("\n")],["Canonical",n.canonical?externalPageLink(n.canonical):null],["Variantes agrupadas",pageIdentity?.aliasesByPage.get(n.url)?.length||null],["Robots",n.robots],["Error de adquisición",n.error]].filter(([k,v])=>k==="Observación"||v!=null&&v!=="")));
+  const aliases=pageIdentity?.aliasesByPage.get(n.url)||[];if(aliases.length){const details=text("details");details.append(text("summary","URL alternativas de esta página"));for(const alias of aliases.slice(0,20)){const line=text("div");line.append(externalPageLink(alias));details.append(line);}if(aliases.length>20)details.append(text("small","+"+(aliases.length-20)+" variantes"));target.append(details);}
   if(redirectHops(n.url).length||[301,302,303,307,308].includes(n.status)){target.append(text("h3","Redirecciones observadas"));if(redirectHops(n.url).length)target.append(redirectDetails(n.url));else target.append(text("p","El snapshot no contiene el destino de esta redirección.","muted"));}
  }else if(tab==="neighbors"){
   for(const [heading,edges,key] of [["Entrantes",incoming.get(n.id),"source"],["Salientes",outgoing.get(n.id),"target"]]){
@@ -1122,15 +1266,18 @@ function add(map,key,c,i,p){let m=map.get(key);if(!m){m={clicks:0,impressions:0,
 // Shared observation validation and aggregation; callers retain their own input policies.
 function aggregateObservations({property,start,end,days,coverage},counts,rows,errors){
  const actual=new Map(),m=new Map(),q=new Map(),unmatched=new Set(),seen=new Set(),allPages=new Map(),terms=new Map(),termPages=new Map();
- // Server records already form an array; SQLite rows are streamed and collected once.
- const records=Array.isArray(rows)?rows:[],streaming=records!==rows;
- for(const [d,page,term,c,i,p] of rows){
+ // Validate original observation identities and coverage before resolving aliases.
+ // Keep one derived row per source row: aliases are additive, not duplicate observations.
+ const records=[],resolved=new Map();
+ for(const row of rows){
+  const [d,page,term,c,i,p]=row;
   if(!counts.has(d)||typeof page!=="string"||page.length>8192||typeof term!=="string"||term.length>8192||!integer(c,0,1e12)||!integer(i,0,1e12)||c>i||!Number.isFinite(p)||p<0||p>1e9||(i>0&&p<1))throw Error(errors.observation);
   const key=JSON.stringify([d,page,term]);if(seen.has(key))throw Error("Observación duplicada.");seen.add(key);actual.set(d,(actual.get(d)||0)+1);
-  if(streaming)records.push([d,page,term,c,i,p]);
-  add(allPages,page,c,i,p);add(terms,term,c,i,p);
-  if(i>0){if(!termPages.has(term))termPages.set(term,new Set());termPages.get(term).add(page);}
-  const id=byURL.get(page);if(!id){unmatched.add(page);continue;}
+  if(!resolved.has(page))resolved.set(page,pageIdentityURL(page));
+  const logical=resolved.get(page);records.push(logical===page?row:[d,logical,term,c,i,p]);
+  add(allPages,logical,c,i,p);add(terms,term,c,i,p);
+  if(i>0){if(!termPages.has(term))termPages.set(term,new Set());termPages.get(term).add(logical);}
+  const id=byURL.get(logical);if(!id){unmatched.add(logical);continue;}
   add(m,id,c,i,p);if(!q.has(id))q.set(id,new Map());add(q.get(id),term,c,i,p);
  }
  if(coverage.some(([d,,n])=>(actual.get(d)||0)!==n))throw Error(errors.coverage);
@@ -1164,8 +1311,13 @@ async function loadGraph(file){
  installGraph(g,file.name);
 }
 function installGraph(g,name){
- const checked=validateGraph(g);
- graph=g;redirectIndex=buildRedirectIndex(g);byId=checked.ids;byURL=new Map(g.nodes.map(n=>[n.url,n.id]));incoming=checked.ins;outgoing=checked.outs;selected=checked.seed.id;graphName=name;offset=0;tab="detail";resetAnalytics();$("search").value="";$("state").value="all";$("site").replaceChildren(externalPageLink(g.site));$("n-observed").textContent=g.coverage.observed;$("n-nodes").textContent=g.nodes.length;$("n-edges").textContent=g.edges.length;$("n-errors").textContent=g.nodes.filter(bad).length;$("workspace").hidden=false;$("toolbar").hidden=false;$("welcome").hidden=true;controls();setDownloadFilter(false);setWpContentFilter(false);manualPositions=new Map();coords=new Map();nodeElements=new Map();edgeElements=[];geometryScale=0;view=[0,0,1000,800];setView();refresh();resetLinkHistory();resetAnalysisGraph();info();if(db)apply();
+ const raw=g,rawChecked=validateGraph(raw),redirects=buildRedirectIndex(raw);
+ const identity=buildPageIdentity(raw,rawChecked,redirects);
+ g=identity.graph;const checked=g===raw?rawChecked:validateGraph(g,true);
+ // The original graph remains available for exact-URL historical diagnostics.
+ rawGraph=raw;pageIdentity=identity;graph=g;redirectIndex=redirects;byId=checked.ids;
+ byURL=new Map(raw.nodes.map(n=>[n.url,identity.rawNodes.get(identity.resolve(n.url)).id]));
+ incoming=checked.ins;outgoing=checked.outs;selected=checked.seed.id;graphName=name;offset=0;tab="detail";resetAnalytics();$("search").value="";$("state").value="all";$("site").replaceChildren(externalPageLink(g.site));$("n-observed").textContent=g.coverage.observed;$("n-nodes").textContent=g.nodes.length;$("n-nodes").title=identity.aliases.size?raw.nodes.length+" URL originales · "+identity.aliases.size+" variantes agrupadas":"";$("n-edges").textContent=g.edges.length;$("n-errors").textContent=g.nodes.filter(bad).length;$("workspace").hidden=false;$("toolbar").hidden=false;$("welcome").hidden=true;controls();setDownloadFilter(false);setWpContentFilter(false);manualPositions=new Map();coords=new Map();nodeElements=new Map();edgeElements=[];geometryScale=0;view=[0,0,1000,800];setView();refresh();resetLinkHistory();resetAnalysisGraph();info();if(db)apply();
 }
 async function loadDB(file){
  const bytes=await fileBytes(file,MAX_DB_FILE);if(new TextDecoder().decode(bytes.slice(0,16))!=="SQLite format 3\u0000")throw Error("No es un archivo SQLite.");
@@ -1301,7 +1453,7 @@ function pageRows(){
  if(analystData)for(const [url,m] of analystData.allPages)if(!byURL.has(url))rows.push({url,id:null,title:null,observed:null,status:null,depth:null,incoming:null,outgoing:null,error:false,...finalize(m)});
  const q=$("rank-search").value.toLowerCase(),state=$("rank-state").value,order=$("rank-sort").value,http=$("rank-http").value,term=$("rank-query-search").value.trim().toLowerCase();
  const termMatches=term?new Set():null;if(termMatches)for(const r of analystData?.records||[])if(r[2].toLowerCase().includes(term))termMatches.add(r[1]);
- return rows.filter(r=>(!termMatches||termMatches.has(r.url))&&(http==="all"||http==="none"&&r.status==null||r.status!=null&&http===Math.floor(r.status/100)+"xx"||http===String(r.status))&&(r.url+" "+(r.title||"")).toLowerCase().includes(q)&&(state==="all"||state==="matched"&&r.id||state==="unmatched"&&!r.id||state==="error"&&r.error)).sort((a,b)=>compareMetric(a,b,order,rankDirection??defaultAscending(order))||a.url.localeCompare(b.url));
+ return rows.filter(r=>(!termMatches||termMatches.has(r.url))&&(http==="all"||http==="none"&&r.status==null||r.status!=null&&http===Math.floor(r.status/100)+"xx"||http===String(r.status))&&pageMatches(r.url,r.title,q)&&(state==="all"||state==="matched"&&r.id||state==="unmatched"&&!r.id||state==="error"&&r.error)).sort((a,b)=>compareMetric(a,b,order,rankDirection??defaultAscending(order))||a.url.localeCompare(b.url));
 }
 function paginate(rows,offset,key){
  const start=Math.min(offset,Math.max(0,Math.floor((rows.length-1)/TABLE_SIZE)*TABLE_SIZE));
@@ -1329,12 +1481,12 @@ function termRows(){
  return [...terms].map(([term,m])=>({term,length:queryWordCount(term),pages:pages.get(term)?.size||0,...finalize(m)})).filter(r=>r.term.toLowerCase().includes(q)&&(!shared||r.pages>1)).sort((a,b)=>compareMetric(a,b,order,termDirection??defaultAscending(order))||a.term.localeCompare(b.term));
 }
 function clearSeriesSelections(){termScope.clear();comparisonSeries=[];breakdownPages.clear();breakdownTerms.clear();breakdownSearch="";$("breakdown-page").value="";$("breakdown-suggestions").hidden=true;renderScopeChips();}
-function availablePage(url){return byURL.has(url)||!!analystData?.allPages.has(url);}
+function availablePage(url){const logical=pageIdentityURL(url);return byURL.has(logical)||!!analystData?.allPages.has(logical); }
 function suggestedPages(input,limit=12,excluded=new Set(),graphOnly=false){
  if(!graph)return [];
  const q=input.trim().toLowerCase(),items=new Map(graph.nodes.map(n=>[n.url,n.title||""]));
  if(!graphOnly)for(const url of analystData?.allPages.keys()||[])if(!items.has(url))items.set(url,"");
- return [...items].filter(([url,title])=>!excluded.has(url)&&(url+" "+title).toLowerCase().includes(q))
+ return [...items].filter(([url,title])=>!excluded.has(url)&&pageMatches(url,title,q))
  .sort((a,b)=>(analystData?.allPages.get(b[0])?.impressions??0)-(analystData?.allPages.get(a[0])?.impressions??0)||a[0].localeCompare(b[0])).slice(0,limit);
 }
 function showPageSuggestions(){
@@ -1356,12 +1508,13 @@ function renderScopeChips(){
  for(const s of comparisonSeries)histRoot.append(rowButton(seriesLabel(s)+" ×",()=>{comparisonSeries=comparisonSeries.filter(x=>x!==s);renderScopeChips();renderHistory();}));
 }
 function addScopePage(value){
- const url=value.trim();if(!availablePage(url)){status("Introduce una URL exacta del grafo o SQLite.",true);return;}
+ const url=pageIdentityURL(value.trim());if(!availablePage(url)){status("Introduce una URL exacta del grafo o SQLite.",true);return;}
  if(termScope.size>=100&&!termScope.has(url)){status("Máximo 100 URL seleccionadas.",true);return;}
  termScope.add(url);termOffset=0;renderScopeChips();renderAnalysis();info();
 }
 function seriesLabel(s){return s.kind==="page"?"URL: "+s.value:s.kind==="pair"?"URL: "+s.page+" · Consulta: "+s.value:"Consulta: "+s.value;}
 function addSeries(kind,value,page=null){
+ if(kind==="page")value=pageIdentityURL(value);if(kind==="pair")page=pageIdentityURL(page);
  const valid=kind==="page"?availablePage(value):kind==="term"?analystData?.terms.has(value):kind==="pair"&&analystData?.records.some(r=>r[1]===page&&r[2]===value);
  if(!valid){status("Introduce una URL, consulta o combinación exacta de los datos cargados.",true);return false;}
  if(!comparisonSeries.some(s=>s.kind===kind&&s.value===value&&s.page===page)){if(comparisonSeries.length>=8){status("Máximo 8 series.",true);return false;}comparisonSeries.push({kind,value,page});}
@@ -1393,7 +1546,7 @@ function pageTermRanking(){
 }
 function resetBreakdownTerms(){breakdownSearch="";breakdownTerms=new Set(pageTermRanking().slice(0,5).map(([term])=>term));}
 function applyBreakdown(url){
- if(!url)return;
+ if(!url)return;url=pageIdentityURL(url);
  if(!availablePage(url)){status("Selecciona una URL de las sugerencias.",true);return;}
  if(breakdownPages.size>=100&&!breakdownPages.has(url)){status("Máximo 100 URL seleccionadas.",true);return;}
  if(!breakdownPages.has(url)){breakdownPages.add(url);resetBreakdownTerms();}
@@ -1403,11 +1556,11 @@ function applyBreakdown(url){
 function showBreakdownSuggestions(event){
  const input=$("breakdown-page"),root=$("breakdown-suggestions"),q=input.value.trim();
  if(!q){root.hidden=true;return;}
- const exact=availablePage(q);
+ const exact=availablePage(q),logical=pageIdentityURL(q);
  // Pasting a complete URL is unambiguous. Typing never consumes a prefix.
- if(exact&&!breakdownPages.has(q)&&event?.inputType==="insertFromPaste"){applyBreakdown(q);return;}
- const items=suggestedPages(q,exact?11:12,new Set([...breakdownPages,q]));
- if(exact&&!breakdownPages.has(q))items.unshift([q,byId.get(byURL.get(q))?.title||""]);
+ if(exact&&!breakdownPages.has(logical)&&event?.inputType==="insertFromPaste"){applyBreakdown(logical);return;}
+ const items=suggestedPages(q,exact?11:12,new Set([...breakdownPages,logical]));
+ if(exact&&!breakdownPages.has(logical))items.unshift([logical,byId.get(byURL.get(logical))?.title||""]);
  root.replaceChildren(...items.map(([url,title])=>{const b=rowButton(title?title+" · "+url:url,()=>applyBreakdown(url));b.title=url;return b;}));
  if(!items.length)root.append(text("small","Sin páginas nuevas coincidentes.","muted"));
  root.hidden=false;
@@ -1482,7 +1635,7 @@ function shortestPath(from,to,undirected=false){
 }
 function route(){
  const root=$("route-result");root.replaceChildren();lastRoute=null;
- const from=byURL.get($("route-from").value.trim()),to=byURL.get($("route-to").value.trim()),undirected=$("route-mode").value==="undirected";
+ const from=byURL.get(pageIdentityURL($("route-from").value.trim())),to=byURL.get(pageIdentityURL($("route-to").value.trim())),undirected=$("route-mode").value==="undirected";
  if(!from||!to){root.append(text("p","Introduce dos URL exactas presentes en el JSON.","notice"));return;}
  const path=shortestPath(from,to,undirected);if(!path){root.append(text("p","No existe una ruta en los enlaces observados con esta dirección. La cobertura puede ser incompleta.","notice"));return;}
  lastRoute={from:$("route-from").value.trim(),to:$("route-to").value.trim(),mode:undirected?"undirected":"directed",distance:path.distance,steps:path.steps.map(s=>({source:byId.get(s.edge.source).url,target:byId.get(s.edge.target).url,forward:s.forward}))};
@@ -1557,10 +1710,10 @@ for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("clic
 for(const [ids,fn] of [[["rank-search","rank-sort","rank-state","rank-http","rank-query-search"],()=>{rankDirection=null;rankOffset=0;renderPages();}],[["term-search","term-sort","term-overlap"],()=>{termDirection=null;termOffset=0;renderTerms();}],[["audit-kind","audit-hide-downloads","audit-hide-wp-content"],()=>{auditOffset=0;renderAudit();}],[["history-scope","history-metric"],renderHistory]])for(const id of ids)$(id).addEventListener(id.endsWith("search")?"input":"change",fn);
 for(const [key,move] of [["rank",d=>{rankOffset+=d;renderPages();}],["term",d=>{termOffset+=d;renderTerms();}],["audit",d=>{auditOffset+=d;renderAudit();}]])for(const [direction,d] of [["prev",-TABLE_SIZE],["next",TABLE_SIZE]])$(key+"-"+direction).addEventListener("click",()=>move(d));
 function clearRouteResult(){lastRoute=null;$("route-result").replaceChildren();if(routeMap){clearRouteMap();coords=new Map();if(viewerMode==="map"&&!$("workspace").hidden)renderMap(filtered());}}
-function selectRouteEndpoint(id,url){$(id).value=url;$(id+"-suggestions").hidden=true;clearRouteResult();markRouteEndpoints();}
+function selectRouteEndpoint(id,url){$(id).value=pageIdentityURL(url);$(id+"-suggestions").hidden=true;clearRouteResult();markRouteEndpoints();}
 function routeSuggestions(id){
- const input=$(id),root=$(id+"-suggestions"),q=input.value.trim(),items=suggestedPages(q,12,new Set(),true);
- if(byURL.has(q)){const i=items.findIndex(([url])=>url===q);if(i>=0)items.splice(i,1);items.unshift([q,byId.get(byURL.get(q))?.title||""]);items.length=Math.min(12,items.length);}
+ const input=$(id),root=$(id+"-suggestions"),q=input.value.trim(),logical=pageIdentityURL(q),items=suggestedPages(q,12,new Set(),true);
+ if(byURL.has(logical)){const i=items.findIndex(([url])=>url===logical);if(i>=0)items.splice(i,1);items.unshift([logical,byId.get(byURL.get(logical))?.title||""]);items.length=Math.min(12,items.length);}
  root.replaceChildren(...items.map(([url,title])=>{const b=rowButton(title?title+" · "+url:url,()=>selectRouteEndpoint(id,url));b.title=url;return b;}));
  if(!items.length)root.append(text("small","Sin páginas coincidentes en el grafo.","muted"));root.hidden=false;
 }
@@ -1568,7 +1721,7 @@ for(const [id,button] of [["route-from","route-use-from"],["route-to","route-use
  $(button).addEventListener("click",()=>selectRouteEndpoint(id,byId.get(selected)?.url||""));
  $(id).addEventListener("input",()=>{clearRouteResult();routeSuggestions(id);});
  $(id).addEventListener("focus",()=>routeSuggestions(id));
- $(id).addEventListener("keydown",e=>{if(e.key==="Escape")$(id+"-suggestions").hidden=true;if(e.key==="Enter"){e.preventDefault();const q=$(id).value.trim(),matches=suggestedPages(q,2,new Set(),true);if(byURL.has(q))selectRouteEndpoint(id,q);else if(matches.length===1)selectRouteEndpoint(id,matches[0][0]);else routeSuggestions(id);}});
+ $(id).addEventListener("keydown",e=>{if(e.key==="Escape")$(id+"-suggestions").hidden=true;if(e.key==="Enter"){e.preventDefault();const q=$(id).value.trim(),matches=suggestedPages(q,2,new Set(),true);if(byURL.has(pageIdentityURL(q)))selectRouteEndpoint(id,q);else if(matches.length===1)selectRouteEndpoint(id,matches[0][0]);else routeSuggestions(id);}});
 }
 document.addEventListener("click",e=>{for(const id of ["route-from","route-to"])if(!$(id).closest(".route-picker").contains(e.target))$(id+"-suggestions").hidden=true;});
 $("route-mode").addEventListener("input",clearRouteResult);
@@ -2298,7 +2451,7 @@ function parseGscBacklinks(source,hosts,context=""){
  }
  return {rows:[...records.values()],skipped,duplicates,inputRows:rows.length};
 }
-function nodeForURL(url){return byId.get(byURL.get(url));}
+function nodeForURL(url){return pageIdentity?.rawNodes.get(url); }
 function stateForNode(n){
  if(!n||!n.observed)return "not_attempted";
  if(redirectIndex.has(n.url)||[301,302,303,307,308].includes(n.status))return "redirect";
@@ -2395,14 +2548,14 @@ function graphHistoryRows(){
    result.push({...row,view_url:url});
   }
  }
- for(const n of graph.nodes){
+ for(const n of (rawGraph||graph).nodes){
   if(represented.has(n.url))continue;
   const state=stateForNode(n),collected=Array.isArray(n.discovery_sources)&&n.discovery_sources.includes("collected");
   if(!collected&&!problemStates.has(state)&&!unverifiedStates.has(state)&&state!=="redirect"&&!(n.canonical&&n.canonical!==n.url))continue;
   result.push({url:n.url,view_url:n.url,source:collected?"collected":"crawl",state,
    http_status:n.status??null,canonical:n.canonical??null,redirect_target:redirectTargets(n.url)[0]??null,
    final_url:null,error:n.error??null,in_navigation:null,in_expanded:true,observed:n.observed,
-   depth:n.depth,incoming_link_sources:count(n)});
+   depth:n.depth,incoming_link_sources:pageIdentity?.rawIncoming.get(n.id)??count(n)});
  }
  return result;
 }
@@ -2508,12 +2661,13 @@ for(const kind of ["backlinks","url-history"]){
 }
 
 /* Served structural audit and observed activity extensions.
- * Keep HTTP redirects separate from hyperlinks and preserve exact URL identity.
+ * Keep raw HTTP redirect evidence separate from projected hyperlinks.
  */
 const redirectAuditCache=new WeakMap();
 function redirectConnectivity(snapshot){
  const cached=redirectAuditCache.get(snapshot);if(cached)return cached;
- const nodes=new Map(snapshot.nodes.map(n=>[n.url,n])),byID=new Map(snapshot.nodes.map(n=>[n.id,n]));
+ const evidence=snapshot===graph&&rawGraph?rawGraph:snapshot;
+ const nodes=new Map(evidence.nodes.map(n=>[n.url,n])),byID=new Map(snapshot.nodes.map(n=>[n.id,n]));
  const parents=new Map(),sizes=new Map(),uncertain=new Set(),hops=[],seen=new Set(),sources=new Set();
  function find(url){
   if(!parents.has(url)){parents.set(url,url);sizes.set(url,1);}
@@ -2522,9 +2676,10 @@ function redirectConnectivity(snapshot){
   return root;
  }
  function join(a,b){a=find(a);b=find(b);if(a===b)return;if(sizes.get(a)<sizes.get(b))[a,b]=[b,a];parents.set(b,a);sizes.set(a,sizes.get(a)+sizes.get(b));}
- for(const n of snapshot.nodes)find(n.url);
+ for(const n of evidence.nodes)find(n.url);
+ if(snapshot===graph&&pageIdentity)for(const [url,representative] of pageIdentity.aliases)join(url,representative);
  // Use the same validated redirect evidence as the page inspector.
- const index=buildRedirectIndex(snapshot);
+ const index=buildRedirectIndex(evidence);
  for(const [url,targets] of index){
   find(url);sources.add(url);
   for(const hop of targets.values()){
@@ -2534,7 +2689,7 @@ function redirectConnectivity(snapshot){
    if(!seen.has(key)){seen.add(key);hops.push({source:url,target:hop.target});}
   }
  }
- for(const n of snapshot.nodes){
+ for(const n of evidence.nodes){
   if(!n.observed||n.status==null||n.status>=500||n.error||([301,302,303,307,308].includes(n.status)&&!sources.has(n.url)))uncertain.add(n.url);
  }
  const groups=new Map(),byURL=new Map();
@@ -2559,7 +2714,8 @@ function redirectProjection(snapshot,projection){
  if(projection.overflow)return [];
  const byURL=new Map(snapshot.nodes.map(n=>[n.url,n.id])),pairs=new Map();
  for(const hop of redirectConnectivity(snapshot).hops){
-  const a=projection.assignment.get(byURL.get(hop.source)),b=projection.assignment.get(byURL.get(hop.target));
+  const resolve=snapshot===graph?pageIdentityURL:url=>url;
+  const a=projection.assignment.get(byURL.get(resolve(hop.source))),b=projection.assignment.get(byURL.get(resolve(hop.target)));
   if(!a||!b||a===b)continue;
   const key=JSON.stringify([a.key,b.key]);let edge=pairs.get(key);
   if(!edge){edge={source:a.key,target:b.key,count:0,occurrences:0,redirect:true};pairs.set(key,edge);}
@@ -2664,7 +2820,7 @@ function currentActivity(){
   for(const n of graph.nodes){const g=a.byURL.get(n.url);if(g.isolated)isolated++;if(!g.complete)incomplete++;if(analytics){const v=dates.get(n.url);if(!v?.lastClick)noClicks++;if(!v?.lastImpression)noImpressions++;}}
   return {redirect_pairs:a.hops.length,redirect_components:redirectComponents,isolated_urls:isolated,isolated_components:isolatedComponents,incomplete_urls:incomplete,without_observed_clicks:analytics?noClicks:null,without_observed_impressions:analytics?noImpressions:null};
  }
- reportData=function(){return {...reportBase(),redirect_audit:auditSummary(),activity_scope:"applied_interval_visible_rows"};};
+ reportData=function(){return {...reportBase(),page_identity:{original_urls:(rawGraph||graph).nodes.length,logical_urls:graph.nodes.length,collapsed_urls:pageIdentity?.aliases.size||0},redirect_audit:auditSummary(),activity_scope:"applied_interval_visible_rows"};};
  function reportMetrics(s){return metricGrid([["Redirecciones",fmt(s.redirect_pairs)],["Componentes con redirección",fmt(s.redirect_components)],["URL aisladas",fmt(s.isolated_urls)],["Componentes aislados",fmt(s.isolated_components)],["URL de cadena no verificable",fmt(s.incomplete_urls)],["Sin clic observado",fmt(s.without_observed_clicks)],["Sin impresión observada",fmt(s.without_observed_impressions)]]);}
  renderReports=function(){reportsBase();$("report-content").append(text("h3","Redirecciones y última actividad"),reportMetrics(auditSummary()),text("p",dateNote,"muted"));};
  buildPrintReport=function(){
