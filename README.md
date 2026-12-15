@@ -10,9 +10,11 @@ database server is required.
 
 Requisitos: Git, Python 3.11+ (3.13 probado en CI) y Chrome/Edge.
 No necesitas Docker. Los comandos siguientes son para Windows PowerShell,
-desde la raíz del repositorio. En Linux/macOS, usa `python3 -m venv .venv`
-y sustituye `.\.venv\Scripts\python.exe` por `.venv/bin/python` en los bloques.
-No necesitas activar el entorno virtual.
+desde la raíz del repositorio. No necesitas activar el entorno virtual.
+En Linux/macOS, consulta la [preparación común](docs/puesta-en-marcha.md#preparación-común-para-b-c-y-d)
+y utiliza `.venv/bin/python` en lugar de `.\.venv\Scripts\python.exe` para
+los comandos de Python. La sintaxis de variables y demás comandos de
+PowerShell es específica de Windows.
 
 | Quiero… | Ir a |
 | --- | --- |
@@ -281,8 +283,8 @@ available, and never overwrites config.toml or .env.
 
 See the [detailed quick start](docs/puesta-en-marcha.md) for scenario-specific
 configuration, credentials and troubleshooting. The commands above were
-checked against the repository entry points but not executed on real data
-or against live providers.
+checked against the repository entry points; the command sequences have
+not been executed as part of this documentation update.
 
 ## Try it without network or credentials
 
