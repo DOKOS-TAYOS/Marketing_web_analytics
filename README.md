@@ -23,6 +23,7 @@ Si un comando falla, corrige el error antes de continuar.
 | Ambas operaciones | [6. Crawl y Collect](#6-crawl-y-collect) |
 | Aplicación local | [7. Servidor local](#7-servidor-local) |
 | ChatGPT Sites | [8. Sites](#8-sites) |
+| Prueba con Cloudflare | [8.4. Quick Tunnel](#84-terminal-3-cloudflare-quick-tunnel-para-pruebas) · [8.5. Comprobar](#85-terminal-4-comprobar-el-túnel) |
 | Solo visualizar | [9. Visor HTML](#9-visor-html) |
 
 Linux/macOS: consulta la [guía de puesta en marcha](docs/puesta-en-marcha.md)
@@ -237,8 +238,7 @@ añádelo al fichero privado sin cambiar la contraseña ni otros secretos.
 notepad .env
 ```
 
-No compartas la salida. Instala cloudflared según la
-[guía oficial](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+No compartas la salida. La instalación de cloudflared se explica en 8.4.
 
 ```powershell
 if (-not (Test-Path data/demo)) { .\.venv\Scripts\python.exe -m marketing_web_analytics demo --output data/demo }
@@ -268,13 +268,169 @@ Comprueba el panel en http://127.0.0.1:8000 antes de continuar.
 .\.venv\Scripts\python.exe -m marketing_web_analytics.server.sites_gateway --env-file .env
 ```
 
-### 8.4. Terminal 3: túnel HTTPS
+### 8.4. Terminal 3: Cloudflare Quick Tunnel para pruebas
+
+**Instalar cloudflared (una sola vez, Windows):**
+
+```powershell
+winget install --id Cloudflare.cloudflared --exact --source winget
+```
+
+Si no tienes WinGet, instala el MSI desde las
+[descargas oficiales de Cloudflare](https://developers.cloudflare.com/tunnel/downloads/).
+Abre un terminal nuevo para que se actualice PATH y comprueba la instalación:
+
+```powershell
+cloudflared --version
+```
+
+**Abrir el túnel temporal:**
+
+Con el servidor sintético (terminal 1) y el gateway (terminal 2) ya activos,
+ejecuta:
 
 ```powershell
 cloudflared tunnel --url http://127.0.0.1:8001
 ```
 
-### 8.5. Conectar el Site privado
+Cloudflare mostrará una URL HTTPS del tipo
+`https://nombre-aleatorio.trycloudflare.com`. Copia esa URL, sin rutas ni
+credenciales. No necesitas cuenta, dominio ni `cloudflared tunnel login`.
+Mantén el terminal abierto. Cualquier persona que conozca la URL puede
+intentar conectarse: el token Bearer del gateway es obligatorio.
+No expongas directamente el puerto 8000, ni uses datos reales.
+
+### 8.5. Terminal 4: comprobar el túnel
+
+Con los tres procesos anteriores activos, abre otro PowerShell y copia
+este bloque. Introduce la URL HTTPS que acaba de mostrar cloudflared y
+el token MWA_SITE_API_TOKEN de tu .env. No introduzcas la contraseña del
+operador. El token se solicita sin mostrarlo y no se incluye en la URL.
+
+```powershell
+$tunnel = (Read-Host "URL HTTPS del Quick Tunnel").Trim().TrimEnd("/")
+if ($tunnel -notmatch '^https://[a-zA-Z0-9-]+\.trycloudflare\.com
+
+Configura las variables privadas en el runtime servidor de Sites:
+
+| Variable | Valor |
+| --- | --- |
+| MWA_BACKEND_URL | URL HTTPS `*.trycloudflare.com` del terminal 3 |
+| MWA_SITE_API_TOKEN | El token independiente de .env |
+
+Si aún no existe el Site, sigue [SITES_PROMPT.md](docs/SITES_PROMPT.md).
+No existe un comando local que lo cree o publique automáticamente.
+Si cambia el túnel, actualiza MWA_BACKEND_URL. Verifica identidad,
+autorización, CSRF y respuestas 401/200 según [SITES.md](docs/SITES.md).
+Mantén los tres procesos abiertos mientras utilizas el Site.
+
+### 8.7. Cerrar o reiniciar el túnel
+
+Pulsa Ctrl+C en el terminal 3 para cerrar el acceso externo. Desactiva
+el acceso de prueba del Site mientras esté desconectado. Después puedes
+detener el gateway y el servidor con Ctrl+C en los terminales 2 y 1.
+Si vuelves a iniciar el túnel, Cloudflare asignará otra URL: actualiza
+MWA_BACKEND_URL en Sites y repite las comprobaciones del terminal 4.
+Conserva el token si sigue siendo privado; rótalo si sospechas exposición.
+Los Quick Tunnels no son un despliegue de producción.
+[Referencia oficial de Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+
+### 8.8. Gateway con chat y adquisición (solo después de aceptación)
+
+Para un workspace real autorizado y transporte estable ya validados,
+arranca el servidor de la sección 7 en lugar del sintético.
+Reinicia solo el gateway con este bloque si se han aceptado ambas funciones:
+
+```powershell
+.\.venv\Scripts\python.exe -m marketing_web_analytics.server.sites_gateway --env-file .env --allow-actions --allow-acquisition
+```
+
+No lo uses en la primera prueba de solo lectura. Collect remoto necesita
+cuenta de servicio y [acquisition].enabled = true.
+Consulta [el contrato de Sites](docs/SITES.md) antes de habilitar acciones.
+
+---
+
+## 9. Visor HTML
+
+Si ya tienes graph.json y analytics.sqlite, no necesitas Python ni servidor.
+
+```powershell
+Start-Process .\dist\viewer.html
+```
+
+Abre con Chrome/Edge y carga los archivos. Si estás en GitHub,
+descarga el HTML raw: [dist/viewer.html](dist/viewer.html).
+[Manual del visor](docs/portable-viewer.md).
+
+## Prueba sin red ni credenciales
+
+Crea una demo sintética nueva (el directorio de salida no debe existir):
+
+```powershell
+.\.venv\Scripts\python.exe -m marketing_web_analytics demo --output data/demo
+Start-Process .\data\demo\viewer.html
+```
+
+## Documentación y mantenimiento
+
+- [Puesta en marcha detallada](docs/puesta-en-marcha.md) y [documentación completa](docs/README.md).
+- [Configuración principal](config.workspace.example.toml), [.env.example](.env.example) y [taxonomía](config.taxonomy.example.toml).
+- [Adquisición y recuperación](docs/workspace.md), [Docker/SSH](docs/instalacion-servidor.md), [mantenimiento y arquitectura](docs/maintenance.md).
+
+Los comandos se han contrastado estáticamente con los entry points; no se
+han ejecutado como parte de esta actualización. CI cubre Windows/Linux,
+Python 3.11/3.13 y Chromium offline. La adquisición no usa IA. El presupuesto
+de aplicación cloud predeterminado es USD 5/mes, no un límite de factura.
+La inferencia facturable requiere consentimiento. La aceptación con datos y
+proveedores reales y la seguridad del despliegue requieren validación separada.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+## License
+
+Project-authored software is licensed under [MIT](LICENSE). Third-party
+dependencies and bundled assets retain their own terms and notices
+([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). This does not grant rights
+to collected content, analytics, models or external services. Commercial
+distribution/deployment requires review of exact artifacts and applicable terms.) { throw "URL de Quick Tunnel no válida" }
+$token = [System.Net.NetworkCredential]::new("", (Read-Host "Token del Site" -AsSecureString)).Password
+
+function Get-HealthStatus($url, $headers) {
+    try {
+        $response = Invoke-WebRequest -Uri "$url/health" -Headers $headers -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 -ErrorAction Stop
+        return [int]$response.StatusCode
+    } catch {
+        if ($null -eq $_.Exception.Response) { throw }
+        return [int]$_.Exception.Response.StatusCode
+    }
+}
+
+try {
+    foreach ($base in @("http://127.0.0.1:8001", $tunnel)) {
+        $without = Get-HealthStatus $base @{}
+        $wrong = Get-HealthStatus $base @{ Authorization = "Bearer invalid-test-token" }
+        $valid = Get-HealthStatus $base @{ Authorization = "Bearer $token" }
+        Write-Host "$base : sin token=$without; token incorrecto=$wrong; token válido=$valid"
+        if ($without -ne 401 -or $wrong -ne 401 -or $valid -ne 200) {
+            throw "Prueba fallida: se esperaba 401 / 401 / 200"
+        }
+    }
+} finally {
+    Remove-Variable token -ErrorAction SilentlyContinue
+}
+```
+
+Resultado esperado tanto en localhost como en HTTPS: **401 / 401 / 200**.
+Un 401 al abrir la URL directamente en el navegador es normal: el Site
+autenticado debe enviar la cabecera Bearer desde su runtime servidor.
+Si falla localhost, revisa el gateway y el backend; si solo falla HTTPS,
+revisa la URL vigente, el proceso cloudflared y la conexión. No desactives
+la autenticación para resolver un fallo.
+
+### 8.6. Conectar el Site privado
 
 Configura las variables privadas en el runtime servidor de Sites:
 
