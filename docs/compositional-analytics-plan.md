@@ -191,7 +191,7 @@ Composing structural and traffic cohorts across source
 revisions, resolving complete redirect chains and provider routing remain
 separate work. No active endpoint or provider behavior changes.
 
-## Current increment: 4.4 (temporal resolution and scoped state)
+## Foundation: 4.4 (temporal resolution and scoped state)
 
 `server.temporal_analytics` resolves typed periods using a trusted calendar
 reference and selected UI interval: selected, last calendar month, month
@@ -228,10 +228,48 @@ instance by authenticated conversation; do not expose handles or membership
 to a provider. No HTTP session storage, auth or agent route is added here.
 
 This increment establishes internal temporal/state APIs rather than adding
-a provider schema or accepting model-supplied dates. The next increment
-adds deterministic rendering; later integration must bind these APIs to
+a provider schema or accepting model-supplied dates. Later integration must bind these APIs to
 authorized request context, handle ambiguity, and keep the legacy route
 available.
+
+## Current increment: 4.5 (deterministic presentation)
+
+`server.analytical_presentation.render_result` consumes a trusted internal
+executor result, not a model-generated result. It produces a versioned,
+plain-text view model with scope, mandatory evidence-derived statements,
+table columns and raw cells, and optional chart data. English and Spanish
+labels are built in. Counts do not depend on table length, unavailable
+values differ from zero, and actual intervals, observed coverage, identity
+mode and prior missing members remain explicit. Crawl results use crawl
+creation time rather than unrelated traffic dates. Comparisons label visible
+totals separately from paired-page changes.
+
+The only optional synthesis input is an untrusted JSON-compatible hint:
+`{"chart":"auto|none|bar|line","highlight":"none|first_row"}`.
+The strings shown with pipes denote alternative enum values. Incompatible
+or extra fields cause the entire hint to be discarded; it is never echoed.
+The hint cannot add text, numerical claims, labels, dates, data, or remove
+mandatory coverage/availability statements or tables. A highlight describes
+only the first displayed row, never an inferred unique global maximum.
+Free-form model interpretation is deliberately not included in this contract.
+
+Charts use the table's exact numeric cells and metric, without resampling
+or silent clipping. Daily lines are date ordered with explicit null breaks
+at missing dates (one sentinel per internal gap, not invented zero traffic).
+Tables and charts refer to the displayed window, not the whole result.
+Chart kinds are restricted by operation; structural lists have no chart.
+A 2 MiB serialized view bound rejects oversized views rather than truncating
+evidence. Session handles are not copied into the presentation.
+
+This is an internal view model, not the existing HTTP/UI block format.
+Consumers must treat strings as plain text and escape them on rendering,
+use a date axis for daily series, and honor `connect_nulls=false`. The
+renderer checks selected consistency invariants but cannot prove the original
+intent or independently verify every executor value. Provider adaptation,
+authenticated session ownership, browser integration, and language handling
+remain explicit activation work. The next foundation is topic/commercial
+classification and page anomalies (4.6). No active chat, provider or endpoint
+behavior has changed.
 
 ## Verification
 
@@ -243,6 +281,7 @@ python -m unittest discover -s tests -p test_cohorts.py -v
 python -m unittest discover -s tests -p test_analytical_plan.py -v
 python -m unittest discover -s tests -p test_graph_analytics.py -v
 python -m unittest discover -s tests -p test_temporal_analytics.py -v
+python -m unittest discover -s tests -p test_analytical_presentation.py -v
 python -m unittest discover -s tests -v
 ```
 
