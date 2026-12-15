@@ -1,0 +1,233 @@
+"""Bounded, read-only page populations for compositional analytics.
+
+This internal foundation is deliberately independent of the chat planner.
+A population contains observed page keys, not a display window or graph nodes.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date
+from types import MappingProxyType
+from typing import Literal
+
+from ..page_identity import EMPTY_PAGE_IDENTITY
+from .data import (
+    _analytics_source,
+    _checked_coverage,
+    _metric,
+    _range,
+    _read_connection,
+    _register_page_identity,
+    dataset_page_identity,
+)
+from .settings import Dataset
+
+IdentityMode = Literal["raw", "logical"]
+RankMetric = Literal["clicks", "impressions"]
+MAX_POPULATION_PAGES = 100_000
+MAX_POPULATION_URL_BYTES = 32 * 1024**2
+MAX_WINDOW = 500
+
+
+@dataclass(frozen=True)
+class _PageMetric:
+    clicks: int
+    impressions: int
+    weighted_position: float
+
+
+@dataclass(frozen=True, eq=False)
+class _PageSnapshot:
+    dataset_id: str
+    property: str
+    start: date
+    end: date
+    identity_mode: IdentityMode
+    coverage: tuple[tuple[str, str, int], ...]
+    rows: Mapping[str, _PageMetric]
+
+
+@dataclass(frozen=True)
+class PagePopulation:
+    """Immutable selection over one materialized analytical snapshot.
+
+    Keys are exact observed URLs in raw mode and representatives in logical
+    mode. Set operations require the very same snapshot, not merely dates
+    that look equal. This object is not a client-supplied state token.
+    """
+
+    _snapshot: _PageSnapshot
+    members: frozenset[str]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.members, frozenset) or not self.members <= self._snapshot.rows.keys():
+            raise ValueError("Invalid population membership")
+
+    @property
+    def count(self) -> int:
+        return len(self.members)
+
+    def metadata(self) -> dict:
+        snapshot = self._snapshot
+        days = _range(snapshot.start, snapshot.end)
+        return {
+            "dataset_id": snapshot.dataset_id,
+            "property": snapshot.property,
+            "start": snapshot.start.isoformat(),
+            "end": snapshot.end.isoformat(),
+            "identity_mode": snapshot.identity_mode,
+            "requested_days": days,
+            "coverage": [
+                {"day": day, "status": status, "row_count": count}
+                for day, status, count in snapshot.coverage
+            ],
+            "visible_coverage_complete": (
+                len(snapshot.coverage) == days
+                and all(status == "visible_exhausted" for _, status, _ in snapshot.coverage)
+            ),
+            "total_count": self.count,
+        }
+
+    def restrict(self, keys: frozenset[str]) -> "PagePopulation":
+        """Select exact keys from this population; never invent observations."""
+        if not isinstance(keys, frozenset):
+            raise ValueError("Expected an immutable set of page keys")
+        return PagePopulation(self._snapshot, self.members & keys)
+
+    def select(
+        self,
+        *,
+        url_contains: str | None = None,
+        exclude_keys: frozenset[str] = frozenset(),
+        min_clicks: int | None = None,
+        max_clicks: int | None = None,
+        min_impressions: int | None = None,
+    ) -> "PagePopulation":
+        """Filter whole-page aggregates, before ranking or display.
+
+        URL matching is literal and case-insensitive on the selected key.
+        It is not topic classification, title search, or an alias search.
+        """
+        for value in (min_clicks, max_clicks, min_impressions):
+            if value is not None and (type(value) is not int or not 0 <= value <= 2**53 - 1):
+                raise ValueError("Invalid aggregate threshold")
+        if min_clicks is not None and max_clicks is not None and min_clicks > max_clicks:
+            raise ValueError("Inconsistent click thresholds")
+        if not isinstance(exclude_keys, frozenset):
+            raise ValueError("Expected immutable excluded keys")
+        if url_contains is not None and (
+            not isinstance(url_contains, str)
+            or not 1 <= len(url_contains) <= 200
+            or not url_contains.strip()
+            or any(ord(char) < 32 for char in url_contains)
+        ):
+            raise ValueError("Invalid literal URL filter")
+        term = url_contains.casefold() if url_contains is not None else None
+        rows = self._snapshot.rows
+        return PagePopulation(
+            self._snapshot,
+            frozenset(
+                key
+                for key in self.members - exclude_keys
+                if (term is None or term in key.casefold())
+                and (min_clicks is None or rows[key].clicks >= min_clicks)
+                and (max_clicks is None or rows[key].clicks <= max_clicks)
+                and (min_impressions is None or rows[key].impressions >= min_impressions)
+            ),
+        )
+
+    def _require_same_snapshot(self, other: "PagePopulation") -> None:
+        if self._snapshot is not other._snapshot:
+            raise ValueError("Populations must share the same analytical snapshot")
+
+    def union(self, other: "PagePopulation") -> "PagePopulation":
+        self._require_same_snapshot(other)
+        return PagePopulation(self._snapshot, self.members | other.members)
+
+    def intersection(self, other: "PagePopulation") -> "PagePopulation":
+        self._require_same_snapshot(other)
+        return PagePopulation(self._snapshot, self.members & other.members)
+
+    def difference(self, other: "PagePopulation") -> "PagePopulation":
+        self._require_same_snapshot(other)
+        return PagePopulation(self._snapshot, self.members - other.members)
+
+    def totals(self) -> dict | None:
+        """Return visible additive metrics; no fabricated zero for empty sets."""
+        if not self.members:
+            return None
+        # Stable accumulation order also makes the weighted mean reproducible.
+        rows = [self._snapshot.rows[key] for key in sorted(self.members)]
+        return _metric(
+            "total",
+            sum(row.clicks for row in rows),
+            sum(row.impressions for row in rows),
+            sum(row.weighted_position for row in rows),
+        )
+
+    def window(self, *, sort: RankMetric = "impressions", limit: int = 50, offset: int = 0) -> dict:
+        """Rank the full population and only then return a bounded window."""
+        if (
+            sort not in ("clicks", "impressions")
+            or type(limit) is not int
+            or not 1 <= limit <= MAX_WINDOW
+            or type(offset) is not int
+            or not 0 <= offset <= MAX_POPULATION_PAGES
+        ):
+            raise ValueError("Invalid population window")
+        rows = self._snapshot.rows
+        keys = sorted(
+            self.members,
+            key=lambda key: (-(rows[key].clicks if sort == "clicks" else rows[key].impressions), key),
+        )
+        return {
+            **self.metadata(),
+            "sort": sort,
+            "offset": offset,
+            "has_next": offset + limit < self.count,
+            "items": [
+                _metric(key, rows[key].clicks, rows[key].impressions, rows[key].weighted_position)
+                for key in keys[offset:offset + limit]
+            ],
+        }
+
+
+def load_page_population(
+    dataset: Dataset, start: date, end: date, *, identity_mode: IdentityMode = "logical"
+) -> PagePopulation:
+    """Load complete observed-page aggregates in one checked read transaction.
+
+    The query is fixed application SQL. It never uses the model SQL sandbox,
+    and never reads other properties or periods. Exceeding population bounds
+    raises rather than silently returning a truncated analytical population.
+    """
+    _range(start, end)
+    if identity_mode not in ("raw", "logical"):
+        raise ValueError("Invalid page identity mode")
+    uri, prop = _analytics_source(dataset)
+    identity = dataset_page_identity(dataset) if identity_mode == "logical" else EMPTY_PAGE_IDENTITY
+    column = "logical_page(page)" if identity_mode == "logical" else "page"
+    args = [prop, start.isoformat(), end.isoformat()]
+    rows: dict[str, _PageMetric] = {}
+    url_bytes = 0
+    with _read_connection(uri, deadline_seconds=60) as connection:
+        _register_page_identity(connection, identity)
+        connection.execute("BEGIN")
+        coverage = _checked_coverage(connection, args)
+        for key, clicks, impressions, weighted in connection.execute(
+            f"SELECT {column}, SUM(clicks), SUM(impressions), SUM(position*impressions) "
+            "FROM observation WHERE property=? AND day BETWEEN ? AND ? "
+            "GROUP BY 1 LIMIT ?",
+            (*args, MAX_POPULATION_PAGES + 1),
+        ):
+            if not isinstance(key, str) or not 1 <= len(key) <= 8192:
+                raise ValueError("Invalid stored page key")
+            url_bytes += len(key.encode("utf-8"))
+            if len(rows) >= MAX_POPULATION_PAGES or url_bytes > MAX_POPULATION_URL_BYTES:
+                raise ValueError("Analytical population exceeds bounds; narrow the interval")
+            _metric(key, clicks, impressions, weighted)
+            rows[key] = _PageMetric(clicks, impressions, weighted)
+    snapshot = _PageSnapshot(
+        dataset.id, prop, start, end, identity_mode, tuple(coverage), MappingProxyType(rows)
+    )
+    return PagePopulation(snapshot, frozenset(rows))
