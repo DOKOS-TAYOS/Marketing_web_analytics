@@ -6,314 +6,342 @@ explore JSON/SQLite in a portable HTML viewer, or use the authenticated
 local web app with optional Qwen or OpenAI inference. No Docker or external
 database server is required.
 
-## Puesta en marcha: comandos directos
+## Comandos rápidos
 
-Requisitos: Git, Python 3.11+ (3.13 probado en CI) y Chrome/Edge.
-No necesitas Docker. Los comandos siguientes son para Windows PowerShell,
-desde la raíz del repositorio. No necesitas activar el entorno virtual.
-En Linux/macOS, consulta la [preparación común](docs/puesta-en-marcha.md#preparación-común-para-b-c-y-d)
-y utiliza `.venv/bin/python` en lugar de `.\.venv\Scripts\python.exe` para
-los comandos de Python. La sintaxis de variables y demás comandos de
-PowerShell es específica de Windows.
+**Windows PowerShell.** Ejecuta cada bloque desde la raíz de
+`Marketing_web_analytics`, salvo el de clonado. No hace falta activar el
+entorno virtual. Requisitos: Git y Python 3.11+ (3.13 probado en CI).
+Si un comando falla, corrige el error antes de continuar.
 
-| Quiero… | Ir a |
+| Operación | Bloque para copiar |
 | --- | --- |
-| Instalar o actualizar | [1. Instalación](#1-instalación) |
-| Configurar una web por primera vez | [2. Configuración inicial](#2-configuración-inicial) |
-| Hacer Crawl | [3. Crawl](#3-crawl) |
-| Hacer Collect | [4. Collect](#4-collect) |
-| Actualizar ambos | [5. Crawl y Collect](#5-crawl-y-collect) |
-| Arrancar el servidor local | [6. Servidor local](#6-servidor-local) |
-| Arrancar el gateway y conectar Sites | [7. ChatGPT Sites](#7-chatgpt-sites) |
-| Abrir solo los archivos HTML/SQLite | [8. Visor sin servidor](#8-visor-sin-servidor) |
+| Primera instalación | [1. Instalar](#1-instalar) |
+| Actualizar instalación | [2. Actualizar](#2-actualizar) |
+| Configurar una web | [3. Configurar](#3-configurar) |
+| Rastreo web | [4. Crawl](#4-crawl) |
+| Histórico de Google | [5. Collect](#5-collect) |
+| Ambas operaciones | [6. Crawl y Collect](#6-crawl-y-collect) |
+| Aplicación local | [7. Servidor local](#7-servidor-local) |
+| ChatGPT Sites | [8. Sites](#8-sites) |
+| Solo visualizar | [9. Visor HTML](#9-visor-html) |
 
-### 1. Instalación
+Linux/macOS: consulta la [guía de puesta en marcha](docs/puesta-en-marcha.md)
+para la preparación del entorno y las diferencias de sintaxis.
 
-Primera instalación completa (crawler, Google, servidor e IA):
+---
 
-~~~powershell
+## 1. Instalar
+
+Instalación completa: crawler, Collect, servidor e IA. Ejecuta una sola vez.
+
+```powershell
 git clone https://github.com/DOKOS-TAYOS/Marketing_web_analytics.git
 cd Marketing_web_analytics
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install ".[server,ai,intelligence]" -r requirements-gsc.txt
-.\.venv\Scripts\python.exe -m marketing_web_analytics --help
-~~~
+```
 
-Si ya tienes el repositorio y el entorno virtual, actualiza desde un
-checkout limpio en main, sin trabajos de adquisición activos:
+Si solo necesitas adquisición y HTML, sin servidor ni IA, utiliza
+`pip install . -r requirements-gsc.txt` con el Python del entorno
+en lugar del último comando.
 
-~~~powershell
+---
+
+## 2. Actualizar
+
+Para una instalación existente, desde un checkout limpio en main y con
+las adquisiciones y servidores detenidos. Conserva config.toml, .env y data/.
+
+```powershell
 git pull --ff-only
 .\.venv\Scripts\python.exe -m pip install ".[server,ai,intelligence]" -r requirements-gsc.txt
-~~~
+```
 
-Si solo necesitas Crawl, Collect y HTML (sin servidor ni IA), el comando
-de instalación, después de crear .venv, es:
+---
 
-~~~powershell
-.\.venv\Scripts\python.exe -m pip install . -r requirements-gsc.txt
-~~~
+## 3. Configurar
 
-### 2. Configuración inicial
+Solo una vez. Si ya tienes config.toml, no vuelvas a generar la configuración.
+Revisa los archivos existentes y pasa a la operación que necesites.
 
-**Solo una vez.** Si ya tienes config.toml, no vuelvas a ejecutar el
-asistente ni sobrescribas .env; pasa directamente a los comandos diarios.
+### 3.1. Web nueva
 
-Para una web nueva, sustituye los tres valores de ejemplo por el ID estable
-de tu web, su URL HTTPS y su propiedad exacta de Search Console:
+El bloque solicita el ID, la URL HTTPS y la propiedad de Search Console.
+Introduce los valores de tu web autorizada. Deja la propiedad vacía
+si solo quieres Crawl. Elige un modo: local (servidor), offline (solo
+adquisición) o sites (servidor con token para Sites).
 
-~~~powershell
-$site = "example"
-$url = "https://example.com/"
-$property = "sc-domain:example.com"
-.\.venv\Scripts\python.exe scripts/setup_workspace.py --mode local --site-id $site --url $url --property $property
-~~~
+```powershell
+$site = Read-Host "ID de la web (ej. miweb)"
+$url = Read-Host "URL HTTPS de la web"
+$property = Read-Host "Propiedad de Search Console (vacío si no se usa)"
+$mode = Read-Host "Modo: local, offline o sites"
+$setupArgs = @("--mode", $mode, "--site-id", $site, "--url", $url)
+if ($property) { $setupArgs += @("--property", $property) }
+.\.venv\Scripts\python.exe scripts/setup_workspace.py @setupArgs
+```
 
-Si únicamente quieres adquirir datos sin servidor, usa `--mode offline`
-en lugar de `--mode local`. Si quieres preparar la conexión de Sites desde
-el comienzo, usa `--mode sites` en su lugar. Ejecuta un solo modo.
+### 3.2. Alternativa: reutilizar datos existentes
 
-Para reutilizar un grafo y SQLite existentes, colócalos en
-data/example/graph.json y data/example/analytics.sqlite (cambia example por
-tu ID); si tienen alcance explícito y una única propiedad válida, puedes
-usar en su lugar:
+En vez del bloque anterior, si ya tienes graph.json y analytics.sqlite
+en data/ID_DE_LA_WEB/, con alcance explícito y una única propiedad válida:
 
-~~~powershell
-.\.venv\Scripts\python.exe scripts/setup_workspace.py --mode local --site-id example
-~~~
+```powershell
+$site = Read-Host "ID del directorio existente en data/"
+.\.venv\Scripts\python.exe scripts/setup_workspace.py --mode local --site-id $site
+```
 
-Para Crawl sin Google, omite `--property $property` en la configuración
-de una web nueva. Para Collect, habilita Search Console API, consigue
-acceso de lectura a la propiedad y coloca el JSON OAuth Desktop en
-../mwa-private/client_secret.json (o indica `--client-secrets RUTA`).
-Para Collect desatendido/Sites usa una [cuenta de servicio autorizada](docs/search-console.md#service-account-for-unattended-collection).
-Los detalles de Google están en la [guía de usuario](docs/guia-usuario.md).
-No confundas la propiedad de Search Console con una de GA4.
+### 3.3. Revisar configuración y credenciales
 
-Revisa config.toml (hosts, alcance y límites); el modo local/Sites genera
-una contraseña privada en .env si este no existe. Por defecto configura
-GPT-6 Luna y Qwen 3.5 4B. Para configurar sin IA añade `--providers none`
-al asistente, o selecciona `--providers local` / `--providers cloud`.
-Para Cloud debes configurar OPENAI_API_KEY en .env; para Local debes
-arrancar llama.cpp y comprobar alias/puerto. En Windows con NVIDIA/WSL2
-puedes añadir `--managed-wsl` al asistente (con proveedor local) y ejecutar
-una vez `.\scripts\install_llama_wsl.ps1`. No inicies otro llama-server en
-el mismo puerto. Consulta [configuración de IA](docs/configuracion-ia.md)
-y [WSL/CUDA](docs/instalacion-llama-wsl.md). La adquisición no utiliza IA.
+- Para Collect: habilita Search Console API, obtén permiso de lectura y
+  coloca el JSON OAuth Desktop en `../mwa-private/client_secret.json`.
+  Para Sites o tareas desatendidas usa una cuenta de servicio autorizada.
+  [Configuración de Google](docs/search-console.md) · [Guía paso a paso](docs/guia-usuario.md).
+- Para servidor: conserva la contraseña MWA_OPERATOR_PASSWORD generada
+  en .env. Si ya existía .env, comprueba que contiene la contraseña válida.
+- Para IA: GPT-6 Luna y Qwen 3.5 4B son los perfiles predeterminados del
+  servidor. Configura OPENAI_API_KEY para Cloud y el runtime de llama.cpp
+  para Local, o elige los perfiles mediante `--providers none|local|cloud|both`
+  al crear la configuración (offline solo admite none).
+  [Configuración de IA](docs/configuracion-ia.md) · [WSL/CUDA](docs/instalacion-llama-wsl.md).
 
-Después de revisar la configuración:
+Abre los archivos privados, revisa el alcance, los hosts y límites del crawler,
+y añade únicamente las credenciales necesarias. No los subas a Git.
 
-~~~powershell
+```powershell
+notepad config.toml
+if (Test-Path .env) { notepad .env }
+```
+
+### 3.4. Validar e inicializar
+
+```powershell
 .\.venv\Scripts\python.exe -m marketing_web_analytics check-config
 .\.venv\Scripts\python.exe -m marketing_web_analytics init
-~~~
+```
 
-Estos dos comandos no rastrean webs ni consultan Google. Si algún comando
-falla, revisa su error antes de continuar.
+No realiza peticiones a la web ni a Google.
 
-### 3. Crawl
+---
 
-Desde la raíz, para un sitio configurado (cambia example por su ID).
-Ejecuta solo cuando tengas autorización sobre los hosts configurados:
+## 4. Crawl
 
-~~~powershell
-.\.venv\Scripts\python.exe -m marketing_web_analytics crawl --site example --confirm-authorized
-~~~
+Rastrea una web ya configurada. Ejecuta solo con autorización para el alcance
+configurado. No necesitas Google, IA ni servidor.
 
-Salida: data/example/graph.json y snapshots/logs del rastreo. Es incremental
-por defecto; un resultado parcial no reemplaza un grafo completo compatible.
+```powershell
+$site = Read-Host "ID de la web"
+.\.venv\Scripts\python.exe -m marketing_web_analytics crawl --site $site --confirm-authorized
+```
 
-### 4. Collect
+**Todos los sitios autorizados:**
 
-Con las credenciales de Google y la propiedad ya configuradas, primero
-consulta el plan local y luego, si tienes autorización, recoge el histórico:
+```powershell
+.\.venv\Scripts\python.exe -m marketing_web_analytics crawl --all --confirm-authorized
+```
 
-~~~powershell
-.\.venv\Scripts\python.exe -m marketing_web_analytics plan --site example
-.\.venv\Scripts\python.exe -m marketing_web_analytics collect --site example --confirm-authorized
-~~~
+Salida: data/ID_DE_LA_WEB/graph.json y snapshots/logs. Incremental por defecto.
 
-Salida: data/example/analytics.sqlite. OAuth Desktop puede abrir el
-navegador para autorizar; la cuenta de servicio no lo necesita. Se reutilizan
-los checkpoints disponibles. No necesitas iniciar el servidor.
+---
 
-### 5. Crawl y Collect
+## 5. Collect
 
-Como alternativa a los dos bloques anteriores, ejecuta ambos secuencialmente
-para un sitio autorizado:
+Recoge el histórico de Search Console de una propiedad ya configurada,
+con autorización y credenciales válidas.
 
-~~~powershell
-.\.venv\Scripts\python.exe -m marketing_web_analytics acquire-all --site example --confirm-authorized
-~~~
+**Consultar días pendientes, sin llamadas a Google:**
 
-Para todos los sitios configurados y autorizados, usa `--all` en lugar de
-`--site example`. El comando hace Crawl antes de Collect; un Crawl posterior
-puede incorporar candidatos URL de la SQLite ya recogida. No ejecutes
-adquisiciones concurrentes. Para recuperación o actualización completa,
+```powershell
+.\.venv\Scripts\python.exe -m marketing_web_analytics plan --all
+```
+
+**Recoger histórico de una web:**
+
+```powershell
+$site = Read-Host "ID de la web"
+.\.venv\Scripts\python.exe -m marketing_web_analytics collect --site $site --confirm-authorized
+```
+
+**Todos los sitios autorizados:**
+
+```powershell
+.\.venv\Scripts\python.exe -m marketing_web_analytics collect --all --confirm-authorized
+```
+
+Salida: data/ID_DE_LA_WEB/analytics.sqlite. OAuth Desktop puede abrir el
+navegador. Se reutilizan los checkpoints disponibles.
+
+---
+
+## 6. Crawl y Collect
+
+Alternativa a ejecutar 4 y 5 por separado. Realiza ambas operaciones
+secuencialmente (Crawl antes de Collect). Solo con autorización.
+
+**Una web:**
+
+```powershell
+$site = Read-Host "ID de la web"
+.\.venv\Scripts\python.exe -m marketing_web_analytics acquire-all --site $site --confirm-authorized
+```
+
+**Todos los sitios:**
+
+```powershell
+.\.venv\Scripts\python.exe -m marketing_web_analytics acquire-all --all --confirm-authorized
+```
+
+No ejecutes adquisiciones concurrentes. Para recuperación o rastreo completo,
 consulta [workspace](docs/workspace.md).
 
-### 6. Servidor local
+---
 
-Necesitas la instalación completa, config.toml, .env con contraseña y un
-grafo disponible para cada sitio del catálogo (adquirido o importado).
-No necesitas volver a hacer Crawl/Collect cada vez que arranques.
+## 7. Servidor local
 
-~~~powershell
+Necesitas la instalación completa, configuración local/Sites, contraseña
+en .env y grafos disponibles para los sitios del catálogo. No es necesario
+repetir el Crawl y Collect en cada arranque.
+
+**Comprobar configuración del servidor:**
+
+```powershell
 .\.venv\Scripts\python.exe -m marketing_web_analytics serve --check-config
+```
+
+**Arrancar servidor:**
+
+```powershell
 .\.venv\Scripts\python.exe -m marketing_web_analytics serve
-~~~
+```
 
-Abre **http://127.0.0.1:8000**. Usuario: operator; contraseña:
-MWA_OPERATOR_PASSWORD de .env (o los valores de tu configuración).
-Mantén el terminal abierto; Ctrl+C detiene el servidor. Desde el panel
-puedes usar Collect/Crawl si está habilitada la adquisición, además del
-visor, chat e inteligencia cuando estén configurados. Recarga al terminar
-la adquisición; reinicia si cambia el catálogo.
+Abre [http://127.0.0.1:8000](http://127.0.0.1:8000).
+Usuario: operator. Contraseña: MWA_OPERATOR_PASSWORD de .env
+(o tus valores configurados). Mantén el terminal abierto; Ctrl+C lo detiene.
 
-### 7. ChatGPT Sites
+---
 
-Sites es opcional: el backend sigue siendo el servidor anterior, el
-gateway escucha en 127.0.0.1:8001 y el Site se conecta al gateway por HTTPS.
-**El Quick Tunnel es exclusivamente para una prueba privada con datos
-sintéticos. No expongas tu workspace real ni el puerto 8000.**
+## 8. Sites
 
-#### Preparar la prueba (una vez)
+**Quick Tunnel: prueba privada con datos sintéticos exclusivamente.**
+No expongas el workspace real, el puerto 8000 ni llama.cpp.
 
-Usa una instalación completa. Si todavía no tienes .env, el asistente de
-la sección 2 con `--mode sites` lo genera con contraseña y token distintos.
-No hagas Crawl/Collect de los valores ficticios. Si tienes .env previo,
-conserva MWA_OPERATOR_PASSWORD y añade MWA_SITE_API_TOKEN con un secreto
-aleatorio independiente de al menos 32 caracteres (reutiliza el token del
-Site si ya existe). Puedes generar uno localmente con:
+### 8.1. Preparar (una sola vez)
 
-~~~powershell
+Necesitas la instalación completa, .env con MWA_OPERATOR_PASSWORD y
+MWA_SITE_API_TOKEN independiente (el modo sites genera ambos si .env
+no existía). Si el token ya existe, consérvalo. Si falta, genera uno y
+añádelo al fichero privado sin cambiar la contraseña ni otros secretos.
+
+```powershell
 .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"
 notepad .env
-~~~
+```
 
-Copia el resultado en MWA_SITE_API_TOKEN únicamente en el fichero privado.
-No compartas la salida. Comprueba que cloudflared está instalado
-([instalación oficial](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)).
+No compartas la salida. Instala cloudflared según la
+[guía oficial](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
 
-~~~powershell
+```powershell
 if (-not (Test-Path data/demo)) { .\.venv\Scripts\python.exe -m marketing_web_analytics demo --output data/demo }
 if (-not (Test-Path server.toml)) { Copy-Item examples/legacy/config.server.example.toml server.toml }
-~~~
+```
 
 Comprueba que data/demo contiene solo datos sintéticos y que server.toml
-contiene únicamente el catálogo demo, sin perfiles de IA activos.
-Si existe otro server.toml, no lo sobrescribas ni lo uses para esta prueba.
-El modo demo es de solo lectura y no necesita Google ni IA.
+contiene únicamente el catálogo demo, sin IA activa. Si server.toml ya
+existe con otro catálogo, no lo sobrescribas ni lo uses en esta prueba.
+Detén cualquier otro servidor en el puerto 8000.
 
-#### Arranque: tres terminales simultáneos
+### 8.2. Terminal 1: servidor sintético (8000)
 
-Todos desde la raíz. Detén antes cualquier otro servidor en el puerto 8000.
+Introduce la misma contraseña que figura en .env.
 
-**Terminal 1: servidor sintético (8000).** Introduce la misma contraseña
-privada MWA_OPERATOR_PASSWORD de .env:
-
-~~~powershell
+```powershell
 $env:MWA_OPERATOR_PASSWORD = [System.Net.NetworkCredential]::new("", (Read-Host "Contraseña de operador" -AsSecureString)).Password
 .\.venv\Scripts\python.exe -m marketing_web_analytics.server.app --config server.toml --check-config
 .\.venv\Scripts\python.exe -m marketing_web_analytics.server.app --config server.toml
-~~~
+```
 
 Comprueba el panel en http://127.0.0.1:8000 antes de continuar.
 
-**Terminal 2: gateway Sites (8001), inicialmente de solo lectura.**
+### 8.3. Terminal 2: gateway Sites (8001)
 
-~~~powershell
+```powershell
 .\.venv\Scripts\python.exe -m marketing_web_analytics.server.sites_gateway --env-file .env
-~~~
+```
 
-**Terminal 3: túnel HTTPS.**
+### 8.4. Terminal 3: túnel HTTPS
 
-~~~powershell
+```powershell
 cloudflared tunnel --url http://127.0.0.1:8001
-~~~
+```
 
-En el Site privado configura estas variables en su runtime servidor:
+### 8.5. Conectar el Site privado
+
+Configura las variables privadas en el runtime servidor de Sites:
 
 | Variable | Valor |
 | --- | --- |
-| MWA_BACKEND_URL | URL HTTPS `*.trycloudflare.com` que muestra el túnel |
+| MWA_BACKEND_URL | URL HTTPS `*.trycloudflare.com` del terminal 3 |
 | MWA_SITE_API_TOKEN | El token independiente de .env |
 
-Si aún no existe el Site, créalo siguiendo [SITES_PROMPT.md](docs/SITES_PROMPT.md).
-No hay un comando local que lo cree o publique automáticamente. Si reinicias
-el túnel, actualiza MWA_BACKEND_URL. Verifica identidad y autorización de
-visitantes, CSRF y respuestas 401/200 según el [contrato Sites](docs/SITES.md).
-Mantén los tres procesos abiertos y deténlos con Ctrl+C al terminar la prueba.
+Si aún no existe el Site, sigue [SITES_PROMPT.md](docs/SITES_PROMPT.md).
+No existe un comando local que lo cree o publique automáticamente.
+Si cambia el túnel, actualiza MWA_BACKEND_URL. Verifica identidad,
+autorización, CSRF y respuestas 401/200 según [SITES.md](docs/SITES.md).
+Mantén los tres terminales abiertos; Ctrl+C para detenerlos.
 
-**Solo para un workspace autorizado y un transporte estable ya validados**,
-el servidor habitual se arranca como en la sección 6 y el gateway con
-acciones y adquisición, si ambas han sido aceptadas, así:
+### 8.6. Gateway con chat y adquisición (solo después de aceptación)
 
-~~~powershell
+Para un workspace real autorizado y transporte estable ya validados,
+arranca el servidor de la sección 7 en lugar del sintético.
+Reinicia solo el gateway con este bloque si se han aceptado ambas funciones:
+
+```powershell
 .\.venv\Scripts\python.exe -m marketing_web_analytics.server.sites_gateway --env-file .env --allow-actions --allow-acquisition
-~~~
+```
 
-No uses estas opciones como paso de la primera prueba de solo lectura.
-Collect remoto requiere una cuenta de servicio en el host, y el workspace
-debe tener [acquisition].enabled = true. No compartas credenciales ni datos.
-En Linux, consulta los comandos nativos y el procedimiento de autenticación
-en [Sites](docs/SITES.md).
+No lo uses en la primera prueba de solo lectura. Collect remoto necesita
+cuenta de servicio y [acquisition].enabled = true.
+Consulta [el contrato de Sites](docs/SITES.md) antes de habilitar acciones.
 
-### 8. Visor sin servidor
+---
 
-Abre [dist/viewer.html](dist/viewer.html) directamente en Chrome/Edge
-(descarga el HTML raw desde GitHub), carga graph.json y opcionalmente
-analytics.sqlite. No necesitas instalar Python ni arrancar el servidor
-si ya tienes los archivos. [Manual del visor](docs/portable-viewer.md).
+## 9. Visor HTML
 
-## One configuration
+Si ya tienes graph.json y analytics.sqlite, no necesitas Python ni servidor.
 
-Use [config.workspace.example.toml](config.workspace.example.toml) for all
-native workflows. The setup helper creates a private config.toml for
-offline, local or Sites use, reuses existing data scope and property when
-available, and never overwrites config.toml or .env.
+```powershell
+Start-Process .\dist\viewer.html
+```
 
-- [Main configuration](config.workspace.example.toml): bounded operational
-  crawler, Search Console, local server, GPT-6 Luna, Qwen 3.5 4B, diagnostics
-  and commercial intelligence; monthly application budget of USD 5 (not a provider billing cap).
-- [.env.example](.env.example): private credentials only.
-- [Taxonomy](config.taxonomy.example.toml): default commercial classification.
-- [Legacy examples](examples/legacy/README.md) and [Docker deployment](docs/instalacion-servidor.md#3-docker-compose):
-  specialized formats, not the normal installation path.
+Abre con Chrome/Edge y carga los archivos. Si estás en GitHub,
+descarga el HTML raw: [dist/viewer.html](dist/viewer.html).
+[Manual del visor](docs/portable-viewer.md).
 
-See the [detailed quick start](docs/puesta-en-marcha.md) for scenario-specific
-configuration, credentials and troubleshooting. The commands above were
-checked against the repository entry points; the command sequences have
-not been executed as part of this documentation update.
+## Prueba sin red ni credenciales
 
-## Try it without network or credentials
+Crea una demo sintética nueva (el directorio de salida no debe existir):
 
-~~~sh
-python -m marketing_web_analytics demo --output data/demo
-~~~
+```powershell
+.\.venv\Scripts\python.exe -m marketing_web_analytics demo --output data/demo
+Start-Process .\data\demo\viewer.html
+```
 
-Open data/demo/viewer.html. The command creates a new synthetic directory
-with a graph, historical analytics and a self-contained HTML; it does not
-replace existing data. The committed portable viewer can open these files.
+## Documentación y mantenimiento
 
-## Operation and maintenance
+- [Puesta en marcha detallada](docs/puesta-en-marcha.md) y [documentación completa](docs/README.md).
+- [Configuración principal](config.workspace.example.toml), [.env.example](.env.example) y [taxonomía](config.taxonomy.example.toml).
+- [Adquisición y recuperación](docs/workspace.md), [Docker/SSH](docs/instalacion-servidor.md), [mantenimiento y arquitectura](docs/maintenance.md).
 
-Read the [documentation index](docs/README.md) for AI setup, Google OAuth,
-recovery, exports, Docker, the Sites gateway, diagnostics, architecture
-and maintenance. The native crawler respects explicit host/scope policy,
-robots.txt, sequential pacing and budgets. The local web app adds
-authenticated same-origin APIs, read-only analytics tools, optional
-inference and commercial reports. Workspace acquisition does not call AI.
+Los comandos se han contrastado estáticamente con los entry points; no se
+han ejecutado como parte de esta actualización. CI cubre Windows/Linux,
+Python 3.11/3.13 y Chromium offline. La adquisición no usa IA. El presupuesto
+de aplicación cloud predeterminado es USD 5/mes, no un límite de factura.
+La inferencia facturable requiere consentimiento. La aceptación con datos y
+proveedores reales y la seguridad del despliegue requieren validación separada.
 
-~~~sh
-python -m unittest discover -s tests -v
-~~~
-
-CI exercises Python 3.11/3.13, Windows/Linux, and offline Chromium. See
-[maintenance](docs/maintenance.md) for additional tests. Real providers,
-corporate data, paid inference, operational and security acceptance require
-separate authorization and validation. Quick Tunnels are for private
-synthetic trials, not production. Do not commit credentials or data.
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
 
 ## License
 
