@@ -276,9 +276,8 @@ Comprueba el panel en http://127.0.0.1:8000 antes de continuar.
 winget install --id Cloudflare.cloudflared --exact --source winget
 ```
 
-Si no tienes WinGet, instala el MSI desde las
-[descargas oficiales de Cloudflare](https://developers.cloudflare.com/tunnel/downloads/).
-Abre un terminal nuevo para que se actualice PATH y comprueba la instalación:
+Si no tienes WinGet, instala el MSI desde las [descargas oficiales](https://developers.cloudflare.com/tunnel/downloads/).
+Abre un terminal nuevo y comprueba la instalación:
 
 ```powershell
 cloudflared --version
@@ -286,116 +285,26 @@ cloudflared --version
 
 **Abrir el túnel temporal:**
 
-Con el servidor sintético (terminal 1) y el gateway (terminal 2) ya activos,
-ejecuta:
+Con el servidor sintético (terminal 1) y el gateway (terminal 2) activos:
 
 ```powershell
 cloudflared tunnel --url http://127.0.0.1:8001
 ```
 
-Cloudflare mostrará una URL HTTPS del tipo
-`https://nombre-aleatorio.trycloudflare.com`. Copia esa URL, sin rutas ni
-credenciales. No necesitas cuenta, dominio ni `cloudflared tunnel login`.
-Mantén el terminal abierto. Cualquier persona que conozca la URL puede
-intentar conectarse: el token Bearer del gateway es obligatorio.
-No expongas directamente el puerto 8000, ni uses datos reales.
+Copia la URL HTTPS del tipo `https://nombre-aleatorio.trycloudflare.com`
+que aparece en el terminal, sin rutas ni credenciales. No necesitas cuenta,
+dominio ni iniciar sesión en Cloudflare. Mantén el terminal abierto.
+Cualquier persona con la URL puede intentar conectarse; la autenticación
+Bearer del gateway es obligatoria. No expongas el puerto 8000 ni datos reales.
 
 ### 8.5. Terminal 4: comprobar el túnel
 
-Con los tres procesos anteriores activos, abre otro PowerShell y copia
-este bloque. Introduce la URL HTTPS que acaba de mostrar cloudflared y
-el token MWA_SITE_API_TOKEN de tu .env. No introduzcas la contraseña del
-operador. El token se solicita sin mostrarlo y no se incluye en la URL.
+Introduce la URL del túnel actual y el token MWA_SITE_API_TOKEN de .env
+(no la contraseña del operador). Se solicita sin mostrarlo.
 
 ```powershell
 $tunnel = (Read-Host "URL HTTPS del Quick Tunnel").Trim().TrimEnd("/")
-if ($tunnel -notmatch '^https://[a-zA-Z0-9-]+\.trycloudflare\.com
-
-Configura las variables privadas en el runtime servidor de Sites:
-
-| Variable | Valor |
-| --- | --- |
-| MWA_BACKEND_URL | URL HTTPS `*.trycloudflare.com` del terminal 3 |
-| MWA_SITE_API_TOKEN | El token independiente de .env |
-
-Si aún no existe el Site, sigue [SITES_PROMPT.md](docs/SITES_PROMPT.md).
-No existe un comando local que lo cree o publique automáticamente.
-Si cambia el túnel, actualiza MWA_BACKEND_URL. Verifica identidad,
-autorización, CSRF y respuestas 401/200 según [SITES.md](docs/SITES.md).
-Mantén los tres procesos abiertos mientras utilizas el Site.
-
-### 8.7. Cerrar o reiniciar el túnel
-
-Pulsa Ctrl+C en el terminal 3 para cerrar el acceso externo. Desactiva
-el acceso de prueba del Site mientras esté desconectado. Después puedes
-detener el gateway y el servidor con Ctrl+C en los terminales 2 y 1.
-Si vuelves a iniciar el túnel, Cloudflare asignará otra URL: actualiza
-MWA_BACKEND_URL en Sites y repite las comprobaciones del terminal 4.
-Conserva el token si sigue siendo privado; rótalo si sospechas exposición.
-Los Quick Tunnels no son un despliegue de producción.
-[Referencia oficial de Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
-
-### 8.8. Gateway con chat y adquisición (solo después de aceptación)
-
-Para un workspace real autorizado y transporte estable ya validados,
-arranca el servidor de la sección 7 en lugar del sintético.
-Reinicia solo el gateway con este bloque si se han aceptado ambas funciones:
-
-```powershell
-.\.venv\Scripts\python.exe -m marketing_web_analytics.server.sites_gateway --env-file .env --allow-actions --allow-acquisition
-```
-
-No lo uses en la primera prueba de solo lectura. Collect remoto necesita
-cuenta de servicio y [acquisition].enabled = true.
-Consulta [el contrato de Sites](docs/SITES.md) antes de habilitar acciones.
-
----
-
-## 9. Visor HTML
-
-Si ya tienes graph.json y analytics.sqlite, no necesitas Python ni servidor.
-
-```powershell
-Start-Process .\dist\viewer.html
-```
-
-Abre con Chrome/Edge y carga los archivos. Si estás en GitHub,
-descarga el HTML raw: [dist/viewer.html](dist/viewer.html).
-[Manual del visor](docs/portable-viewer.md).
-
-## Prueba sin red ni credenciales
-
-Crea una demo sintética nueva (el directorio de salida no debe existir):
-
-```powershell
-.\.venv\Scripts\python.exe -m marketing_web_analytics demo --output data/demo
-Start-Process .\data\demo\viewer.html
-```
-
-## Documentación y mantenimiento
-
-- [Puesta en marcha detallada](docs/puesta-en-marcha.md) y [documentación completa](docs/README.md).
-- [Configuración principal](config.workspace.example.toml), [.env.example](.env.example) y [taxonomía](config.taxonomy.example.toml).
-- [Adquisición y recuperación](docs/workspace.md), [Docker/SSH](docs/instalacion-servidor.md), [mantenimiento y arquitectura](docs/maintenance.md).
-
-Los comandos se han contrastado estáticamente con los entry points; no se
-han ejecutado como parte de esta actualización. CI cubre Windows/Linux,
-Python 3.11/3.13 y Chromium offline. La adquisición no usa IA. El presupuesto
-de aplicación cloud predeterminado es USD 5/mes, no un límite de factura.
-La inferencia facturable requiere consentimiento. La aceptación con datos y
-proveedores reales y la seguridad del despliegue requieren validación separada.
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
-
-## License
-
-Project-authored software is licensed under [MIT](LICENSE). Third-party
-dependencies and bundled assets retain their own terms and notices
-([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). This does not grant rights
-to collected content, analytics, models or external services. Commercial
-distribution/deployment requires review of exact artifacts and applicable terms.) { throw "URL de Quick Tunnel no válida" }
+if ($tunnel -notmatch '^https://[a-zA-Z0-9-]+\.trycloudflare\.com$') { throw "URL de Quick Tunnel no válida" }
 $token = [System.Net.NetworkCredential]::new("", (Read-Host "Token del Site" -AsSecureString)).Password
 
 function Get-HealthStatus($url, $headers) {
@@ -425,7 +334,7 @@ try {
 
 Resultado esperado tanto en localhost como en HTTPS: **401 / 401 / 200**.
 Un 401 al abrir la URL directamente en el navegador es normal: el Site
-autenticado debe enviar la cabecera Bearer desde su runtime servidor.
+debe enviar la cabecera Bearer desde su runtime servidor.
 Si falla localhost, revisa el gateway y el backend; si solo falla HTTPS,
 revisa la URL vigente, el proceso cloudflared y la conexión. No desactives
 la autenticación para resolver un fallo.
@@ -443,9 +352,20 @@ Si aún no existe el Site, sigue [SITES_PROMPT.md](docs/SITES_PROMPT.md).
 No existe un comando local que lo cree o publique automáticamente.
 Si cambia el túnel, actualiza MWA_BACKEND_URL. Verifica identidad,
 autorización, CSRF y respuestas 401/200 según [SITES.md](docs/SITES.md).
-Mantén los tres terminales abiertos; Ctrl+C para detenerlos.
+Mantén los tres procesos abiertos mientras utilizas el Site.
 
-### 8.6. Gateway con chat y adquisición (solo después de aceptación)
+### 8.7. Cerrar o reiniciar el túnel
+
+Pulsa Ctrl+C en el terminal 3 para cerrar el acceso externo. Desactiva
+el acceso de prueba del Site mientras esté desconectado. Después puedes
+detener el gateway y el servidor con Ctrl+C en los terminales 2 y 1.
+Al reiniciar el túnel, Cloudflare asignará otra URL: actualiza
+MWA_BACKEND_URL en Sites y repite las comprobaciones del terminal 4.
+Conserva el token si sigue siendo privado; rótalo si sospechas exposición.
+Los Quick Tunnels no son un despliegue de producción.
+[Referencia oficial](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+
+### 8.8. Gateway con chat y adquisición (solo después de aceptación)
 
 Para un workspace real autorizado y transporte estable ya validados,
 arranca el servidor de la sección 7 en lugar del sintético.
