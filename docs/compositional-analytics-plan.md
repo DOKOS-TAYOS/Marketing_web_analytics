@@ -149,7 +149,7 @@ work. No model is yet connected. The graph intent branch below extends the
 closed vocabulary. Date resolution, conversational handles and semantic topics
 remain future increments.
 
-## Current increment: 4.3 (structural analytics)
+## Foundation: 4.3 (structural analytics)
 
 The same `parse_plan` / `compile_plan` entry points now accept structural
 `count` and `list` operations. The trusted executor chooses raw or logical
@@ -186,10 +186,52 @@ outside the graph; it is recorded without any network request. Sources outside
 the stored graph are ignored and counted in diagnostics. A missing acquisition
 array makes hop counts unavailable, not zero; raw redirect-source statuses
 remain usable. Malformed records are reported, and acquisition/hop bounds
-fail closed. The next increment handles temporal resolution and scoped
-conversational state. Composing structural and traffic cohorts across source
+fail closed. Temporal resolution and scoped conversational state are described below.
+Composing structural and traffic cohorts across source
 revisions, resolving complete redirect chains and provider routing remain
 separate work. No active endpoint or provider behavior changes.
+
+## Current increment: 4.4 (temporal resolution and scoped state)
+
+`server.temporal_analytics` resolves typed periods using a trusted calendar
+reference and selected UI interval: selected, last calendar month, month
+before last, previous equal-length interval, or explicit dates. A different
+interval requires explicit server-side override permission; no implicit
+natural-language date parsing or model authorization is introduced. Intervals
+are inclusive and bounded to 3,660 days.
+
+`compare_intervals` accepts a compiled page ranking plan and two trusted,
+chronological, non-overlapping intervals. It reads both populations in one
+SQLite read transaction under one identity mapping. The union of keys
+matching the plan in either interval defines the fixed comparison cohort.
+Per-page changes use only paired observations, never zero-fill absence.
+Both intervals must have complete visible coverage to calculate changes.
+The result distinguishes paired, previous-only and current-only pages,
+visible totals and their delta, and the ranked page deltas. Visible total
+changes compare sums of stored rows, not a fixed paired-only total or all
+search traffic. A zero baseline yields no percentage change. Different
+calendar month lengths are allowed and reported, without normalization.
+The ranking window applies after delta calculation and direction filtering.
+
+`server.analytical_state.AnalyticalSession` is an ephemeral, server-owned
+instance for one authorized conversation, dataset and identity policy. It
+runs existing compiled traffic plans and can remember the complete selected
+cohort or explicitly the shown page ranking window. Subsequent plans may
+restrict computation to an opaque prior handle, including on a separately
+authorized interval. Members absent from the new interval are reported,
+not imputed. Handles expire after 900 seconds, are limited to eight and a
+32 MiB estimated key budget, and are evicted oldest-first. Foreign, expired
+and stale handles are rejected. File metadata signatures (graph, database,
+WAL) conservatively invalidate changed sources; they are not cryptographic
+source revisions. The trusted owner must serialize calls and isolate the
+instance by authenticated conversation; do not expose handles or membership
+to a provider. No HTTP session storage, auth or agent route is added here.
+
+This increment establishes internal temporal/state APIs rather than adding
+a provider schema or accepting model-supplied dates. The next increment
+adds deterministic rendering; later integration must bind these APIs to
+authorized request context, handle ambiguity, and keep the legacy route
+available.
 
 ## Verification
 
@@ -200,6 +242,7 @@ python -m unittest discover -s tests -p test_populations.py -v
 python -m unittest discover -s tests -p test_cohorts.py -v
 python -m unittest discover -s tests -p test_analytical_plan.py -v
 python -m unittest discover -s tests -p test_graph_analytics.py -v
+python -m unittest discover -s tests -p test_temporal_analytics.py -v
 python -m unittest discover -s tests -v
 ```
 

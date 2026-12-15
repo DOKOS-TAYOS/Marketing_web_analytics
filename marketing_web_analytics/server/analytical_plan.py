@@ -4,6 +4,7 @@ No model calls, generated SQL, external URLs fetched, or client-owned scope.
 The JSON-compatible input is data only; the compiler owns the operations.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -220,11 +221,18 @@ class CompiledPlan:
         self, dataset: Dataset, start: date, end: date, *, identity_mode: IdentityMode = "logical"
     ) -> dict:
         """Run only the operation represented by the plan, never a fallback."""
+        return self._execute_selected(dataset, start, end, identity_mode, self.select)
+
+    def _execute_selected(
+        self, dataset: Dataset, start: date, end: date, identity_mode: IdentityMode,
+        selector: Callable[[PagePopulation], PagePopulation],
+    ) -> dict:
+        """Internal trusted selector hook for scoped conversational state."""
         plan = self.plan
         if plan.entity == "page":
-            population = self.select(
-                load_page_population(dataset, start, end, identity_mode=identity_mode)
-            )
+            universe = load_page_population(dataset, start, end, identity_mode=identity_mode)
+            population = selector(universe)
+            universe._require_same_snapshot(population)
             result = population.metadata()
             result["population_count"] = population.count
             if plan.operation == "count":
@@ -240,7 +248,7 @@ class CompiledPlan:
         else:
             assert plan.entity in ("query", "day")
             result = aggregate_cohort(
-                dataset, start, end, self.select,
+                dataset, start, end, selector,
                 group=plan.entity, identity_mode=identity_mode,
                 sort=plan.metric or "impressions",
                 limit=plan.limit if plan.limit is not None else 1,

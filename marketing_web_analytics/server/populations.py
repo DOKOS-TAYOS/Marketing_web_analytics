@@ -196,40 +196,57 @@ class PagePopulation:
 
 
 @contextmanager
+def _population_session(
+    dataset: Dataset, identity_mode: IdentityMode
+) -> Iterator[tuple[sqlite3.Connection, str]]:
+    """One read transaction and one identity policy for analytical intervals."""
+    if identity_mode not in ("raw", "logical"):
+        raise ValueError("Invalid page identity mode")
+    uri, prop = _analytics_source(dataset)
+    identity = dataset_page_identity(dataset) if identity_mode == "logical" else EMPTY_PAGE_IDENTITY
+    with _read_connection(uri, deadline_seconds=60) as connection:
+        _register_page_identity(connection, identity)
+        connection.execute("BEGIN")
+        yield connection, prop
+
+
+def _read_population(
+    connection: sqlite3.Connection, dataset: Dataset, prop: str,
+    start: date, end: date, identity_mode: IdentityMode,
+) -> PagePopulation:
+    _range(start, end)
+    column = "logical_page(page)" if identity_mode == "logical" else "page"
+    args = [prop, start.isoformat(), end.isoformat()]
+    rows: dict[str, _PageMetric] = {}
+    url_bytes = 0
+    coverage = _checked_coverage(connection, args)
+    for key, clicks, impressions, weighted in connection.execute(
+        f"SELECT {column}, SUM(clicks), SUM(impressions), SUM(position*impressions) "
+        "FROM observation WHERE property=? AND day BETWEEN ? AND ? "
+        "GROUP BY 1 LIMIT ?",
+        (*args, MAX_POPULATION_PAGES + 1),
+    ):
+        if not isinstance(key, str) or not 1 <= len(key) <= 8192:
+            raise ValueError("Invalid stored page key")
+        url_bytes += len(key.encode("utf-8"))
+        if len(rows) >= MAX_POPULATION_PAGES or url_bytes > MAX_POPULATION_URL_BYTES:
+            raise ValueError("Analytical population exceeds bounds; narrow the interval")
+        _metric(key, clicks, impressions, weighted)
+        rows[key] = _PageMetric(clicks, impressions, weighted)
+    snapshot = _PageSnapshot(
+        dataset.id, prop, start, end, identity_mode, tuple(coverage), MappingProxyType(rows)
+    )
+    return PagePopulation(snapshot, frozenset(rows))
+
+
+@contextmanager
 def _population_read(
     dataset: Dataset, start: date, end: date, identity_mode: IdentityMode
 ) -> Iterator[tuple[sqlite3.Connection, PagePopulation]]:
     """Keep cohort selection and subsequent aggregation in one read snapshot."""
     _range(start, end)
-    if identity_mode not in ("raw", "logical"):
-        raise ValueError("Invalid page identity mode")
-    uri, prop = _analytics_source(dataset)
-    identity = dataset_page_identity(dataset) if identity_mode == "logical" else EMPTY_PAGE_IDENTITY
-    column = "logical_page(page)" if identity_mode == "logical" else "page"
-    args = [prop, start.isoformat(), end.isoformat()]
-    rows: dict[str, _PageMetric] = {}
-    url_bytes = 0
-    with _read_connection(uri, deadline_seconds=60) as connection:
-        _register_page_identity(connection, identity)
-        connection.execute("BEGIN")
-        coverage = _checked_coverage(connection, args)
-        for key, clicks, impressions, weighted in connection.execute(
-            f"SELECT {column}, SUM(clicks), SUM(impressions), SUM(position*impressions) "
-            "FROM observation WHERE property=? AND day BETWEEN ? AND ? "
-            "GROUP BY 1 LIMIT ?",
-            (*args, MAX_POPULATION_PAGES + 1),
-        ):
-            if not isinstance(key, str) or not 1 <= len(key) <= 8192:
-                raise ValueError("Invalid stored page key")
-            url_bytes += len(key.encode("utf-8"))
-            if len(rows) >= MAX_POPULATION_PAGES or url_bytes > MAX_POPULATION_URL_BYTES:
-                raise ValueError("Analytical population exceeds bounds; narrow the interval")
-            _metric(key, clicks, impressions, weighted)
-            rows[key] = _PageMetric(clicks, impressions, weighted)
-        snapshot = _PageSnapshot(
-            dataset.id, prop, start, end, identity_mode, tuple(coverage), MappingProxyType(rows)
-        )
-        yield connection, PagePopulation(snapshot, frozenset(rows))
+    with _population_session(dataset, identity_mode) as (connection, prop):
+        yield connection, _read_population(connection, dataset, prop, start, end, identity_mode)
 
 
 def load_page_population(
