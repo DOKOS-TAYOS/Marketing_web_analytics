@@ -4,7 +4,9 @@ This internal foundation is deliberately independent of the chat planner.
 A population contains observed page keys, not a display window or graph nodes.
 """
 
-from collections.abc import Mapping
+import sqlite3
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from types import MappingProxyType
@@ -24,6 +26,7 @@ from .settings import Dataset
 
 IdentityMode = Literal["raw", "logical"]
 RankMetric = Literal["clicks", "impressions"]
+CohortGroup = Literal["query", "day", "total"]
 MAX_POPULATION_PAGES = 100_000
 MAX_POPULATION_URL_BYTES = 32 * 1024**2
 MAX_WINDOW = 500
@@ -192,15 +195,11 @@ class PagePopulation:
         }
 
 
-def load_page_population(
-    dataset: Dataset, start: date, end: date, *, identity_mode: IdentityMode = "logical"
-) -> PagePopulation:
-    """Load complete observed-page aggregates in one checked read transaction.
-
-    The query is fixed application SQL. It never uses the model SQL sandbox,
-    and never reads other properties or periods. Exceeding population bounds
-    raises rather than silently returning a truncated analytical population.
-    """
+@contextmanager
+def _population_read(
+    dataset: Dataset, start: date, end: date, identity_mode: IdentityMode
+) -> Iterator[tuple[sqlite3.Connection, PagePopulation]]:
+    """Keep cohort selection and subsequent aggregation in one read snapshot."""
     _range(start, end)
     if identity_mode not in ("raw", "logical"):
         raise ValueError("Invalid page identity mode")
@@ -227,7 +226,103 @@ def load_page_population(
                 raise ValueError("Analytical population exceeds bounds; narrow the interval")
             _metric(key, clicks, impressions, weighted)
             rows[key] = _PageMetric(clicks, impressions, weighted)
-    snapshot = _PageSnapshot(
-        dataset.id, prop, start, end, identity_mode, tuple(coverage), MappingProxyType(rows)
-    )
-    return PagePopulation(snapshot, frozenset(rows))
+        snapshot = _PageSnapshot(
+            dataset.id, prop, start, end, identity_mode, tuple(coverage), MappingProxyType(rows)
+        )
+        yield connection, PagePopulation(snapshot, frozenset(rows))
+
+
+def load_page_population(
+    dataset: Dataset, start: date, end: date, *, identity_mode: IdentityMode = "logical"
+) -> PagePopulation:
+    """Load complete observed-page aggregates in one checked read transaction.
+
+    The query is fixed application SQL. It never uses the model SQL sandbox,
+    and never reads other properties or periods. Exceeding population bounds
+    raises rather than silently returning a truncated analytical population.
+    """
+    with _population_read(dataset, start, end, identity_mode) as (_, population):
+        return population
+
+
+def aggregate_cohort(
+    dataset: Dataset,
+    start: date,
+    end: date,
+    selector: Callable[[PagePopulation], PagePopulation],
+    *,
+    group: CohortGroup,
+    identity_mode: IdentityMode = "logical",
+    sort: RankMetric = "impressions",
+    limit: int = 50,
+    offset: int = 0,
+) -> dict:
+    """Aggregate all observations in a server-selected page cohort.
+
+    The selector is trusted internal code, never a callable supplied by a
+    client or language model. It must return a subset of the current
+    snapshot. All observations, including alias contributions in logical
+    mode, are selected before grouping. Counts are independent of pagination.
+    Days with no matching observations are absent, not synthesized as zero.
+    """
+    if (
+        group not in ("query", "day", "total")
+        or sort not in ("clicks", "impressions")
+        or type(limit) is not int
+        or not 1 <= limit <= MAX_WINDOW
+        or type(offset) is not int
+        or not 0 <= offset <= MAX_POPULATION_PAGES
+    ):
+        raise ValueError("Invalid cohort aggregation")
+    with _population_read(dataset, start, end, identity_mode) as (connection, universe):
+        population = selector(universe)
+        if not isinstance(population, PagePopulation):
+            raise ValueError("Invalid selected population")
+        universe._require_same_snapshot(population)
+        args = (
+            population._snapshot.property,
+            start.isoformat(),
+            end.isoformat(),
+        )
+        page_key = "logical_page(page)" if identity_mode == "logical" else "page"
+        group_key = {"query": "query", "day": "day", "total": "'total'"}[group]
+        order = (
+            ("SUM(clicks) DESC" if sort == "clicks" else "SUM(impressions) DESC")
+            + ", query"
+            if group == "query"
+            else group_key
+        )
+        # Only application-owned expressions are interpolated. The model
+        # cannot provide SQL, a property override or a list of SQL fragments.
+        members = population.members
+        connection.create_function(
+            "cohort_member", 1, lambda key: int(key in members), deterministic=True
+        )
+        where = (
+            "property=? AND day BETWEEN ? AND ? "
+            f"AND cohort_member({page_key})=1"
+        )
+        count = connection.execute(
+            f"SELECT COUNT(DISTINCT {group_key}) FROM observation WHERE {where}", args
+        ).fetchone()[0]
+        rows = connection.execute(
+            f"SELECT {group_key}, SUM(clicks), SUM(impressions), SUM(position*impressions) "
+            f"FROM observation WHERE {where} GROUP BY 1 ORDER BY {order} LIMIT ? OFFSET ?",
+            (*args, limit, offset),
+        ).fetchall()
+        items = []
+        for key, clicks, impressions, weighted in rows:
+            if not isinstance(key, str) or len(key) > 8192:
+                raise ValueError("Invalid stored group key")
+            items.append(_metric(key, clicks, impressions, weighted))
+        metadata = population.metadata()
+        metadata["population_count"] = metadata.pop("total_count")
+        return {
+            **metadata,
+            "group": group,
+            "sort": sort if group == "query" else None,
+            "total_count": count,
+            "offset": offset,
+            "has_next": offset + limit < count,
+            "items": items,
+        }

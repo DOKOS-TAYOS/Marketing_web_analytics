@@ -41,7 +41,7 @@ optional prose cannot replace its verified values.
 | 4.6 | Evidence-bearing topic and commercial classification and reproducible page-level anomalies | Multi-label topics, unknown class, explicit lexical vs semantic selection, anomaly definition and reproducible ranking |
 | 5 | Paired independent benchmarks and staged activation | No regressions in existing tests or security; frozen synthetic corpus plus unseen cases; private evaluation local only; per-stage accuracy and cost reported |
 
-## Current increment: 4.1a
+## Foundation: 4.1a
 
 The internal module `marketing_web_analytics.server.populations` adds
 `load_page_population(dataset, start, end, identity_mode=...)`. Its universe is
@@ -71,10 +71,34 @@ an empty selection has no metrics.
 
 The implementation is additive and internal. It does not change chat requests,
 provider payloads, UI, persisted schema or existing aggregation results.
-The next increment must solve scoped cohort aggregation and state before any
-planner can use these operations in production. A future result handle must
+The cohort aggregation increment below builds on this foundation.
+A future result handle must
 bind authorization, dataset, property, identity policy and source revision;
 in-memory object identity is only the first increment's protection.
+
+## Current increment: 4.1b (cohort aggregation)
+
+`aggregate_cohort(dataset, start, end, selector, group=...)` operates on a
+server-selected subset of the observed-page universe. The internal selector
+receives the current population and may apply its existing filters, exact
+membership and set operations. It cannot be supplied by a model or client.
+Title/topic classification and graph-only populations remain future work.
+
+Selection, coverage checks, distinct-group count and aggregation use the
+same SQLite read transaction and the same resolved page identity policy.
+This prevents a concurrent collection update from changing the data between
+selecting and aggregating. The output separates `population_count` (pages)
+from `total_count` (query, day or total groups). The latter is computed before
+pagination, including when a requested page of results is empty. Query
+rankings are deterministic; daily results are ordered chronologically.
+Only days with matching observations are returned; missing observations,
+including on an otherwise collected day, are not imputed as zero. Coverage
+remains explicit. Windows and offsets are bounded (500 and 100,000);
+an exhaustive result must not be claimed for a window with further rows.
+
+This is still an internal module. No planner, endpoint, provider or privacy
+policy is modified. The next increment is the typed intent contract and
+compiler, initially tested without inference.
 
 ## Verification
 
@@ -82,6 +106,7 @@ From the repository root with Python 3.11 or later:
 
 ```sh
 python -m unittest discover -s tests -p test_populations.py -v
+python -m unittest discover -s tests -p test_cohorts.py -v
 python -m unittest discover -s tests -v
 ```
 
