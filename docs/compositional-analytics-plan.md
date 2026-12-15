@@ -76,7 +76,7 @@ A future result handle must
 bind authorization, dataset, property, identity policy and source revision;
 in-memory object identity is only the first increment's protection.
 
-## Current increment: 4.1b (cohort aggregation)
+## Foundation: 4.1b (cohort aggregation)
 
 `aggregate_cohort(dataset, start, end, selector, group=...)` operates on a
 server-selected subset of the observed-page universe. The internal selector
@@ -97,8 +97,58 @@ remains explicit. Windows and offsets are bounded (500 and 100,000);
 an exhaustive result must not be claimed for a window with further rows.
 
 This is still an internal module. No planner, endpoint, provider or privacy
-policy is modified. The next increment is the typed intent contract and
-compiler, initially tested without inference.
+policy is modified. The typed intent contract below compiles to these operations.
+
+## Current increment: 4.2 (typed intent and compiler)
+
+`server.analytical_plan` validates a closed, provider-neutral JSON-compatible
+contract and compiles it into trusted population operations, without model
+calls or data access at compilation time. It uses standard-library immutable
+dataclasses so the deterministic path needs no optional inference dependency.
+The executor receives the administrator-selected dataset, interval and
+identity mode separately. Those fields, SQL, arbitrary callables, unknown
+operations and unknown filter fields are rejected in the plan input.
+
+Supported combinations:
+
+| Operation | Entity | Metric | Pagination |
+| --- | --- | --- | --- |
+| count | page, query | none | none |
+| rank | page, query | clicks or impressions | explicit limit and optional offset |
+| series | day | clicks or impressions | explicit limit and optional offset |
+| total | page | clicks or impressions | none |
+
+A population is a union of one to eight conjunctions (`any_of`); an empty
+clause `{}` explicitly selects the observed universe. Each clause may specify
+`url_all`, `url_none`, `exact_keys`, `exclude_keys`, `min_clicks`,
+`max_clicks` and `min_impressions`. Literal URL filters are not semantic
+topic classifiers. Exact keys are not normalized by the plan and match the
+server-selected raw/logical representation. An empty exact-key array selects
+nothing. All predicates are applied before counting, aggregation or ranking.
+
+For example, count the observed pages with positive impressions and no clicks:
+
+```json
+{"operation":"count","entity":"page","any_of":[{"min_impressions":1,"max_clicks":0}]}
+```
+
+The internal execution path is
+`compile_plan(parse_plan(payload)).execute(dataset, start, end)`.
+The result preserves population and group cardinalities, actual dates,
+identity policy and coverage; scalar counts are not table row counts.
+Ranked and daily windows are bounded (500 rows, offset at most 100,000);
+an incomplete window does not imply an incomplete calculation. An empty
+traffic total is unavailable, not a fabricated zero. Counts are counts of
+stored visible observations, not exhaustive counts of all indexed pages.
+
+Validation establishes that a plan is supported and well formed, not that it
+faithfully represents an arbitrary natural-language question. Provider-facing
+schema adaptation, intent grounding against the user request, ambiguity
+handling, presentation hints and legacy routing remain separate integration
+work. No model is yet connected. Graph operations, date resolution,
+conversational handles and semantic topics are explicitly deferred to the
+following increments. The next foundational increment is graph and redirect
+operations (4.3).
 
 ## Verification
 
@@ -107,6 +157,7 @@ From the repository root with Python 3.11 or later:
 ```sh
 python -m unittest discover -s tests -p test_populations.py -v
 python -m unittest discover -s tests -p test_cohorts.py -v
+python -m unittest discover -s tests -p test_analytical_plan.py -v
 python -m unittest discover -s tests -v
 ```
 

@@ -1,0 +1,262 @@
+"""Validated, provider-neutral analytical intent and deterministic execution.
+
+No model calls, generated SQL, external URLs fetched, or client-owned scope.
+The JSON-compatible input is data only; the compiler owns the operations.
+"""
+
+from dataclasses import dataclass
+from datetime import date
+from typing import Literal
+from urllib.parse import urlsplit
+
+from .populations import (
+    MAX_POPULATION_PAGES,
+    MAX_WINDOW,
+    IdentityMode,
+    PagePopulation,
+    RankMetric,
+    aggregate_cohort,
+    load_page_population,
+)
+from .settings import Dataset
+
+Operation = Literal["count", "rank", "series", "total"]
+Entity = Literal["page", "query", "day"]
+MAX_CLAUSES = 8
+MAX_TERMS = 8
+MAX_KEYS = 64
+MAX_KEY_BYTES = 16_384
+
+_SUPPORTED = {
+    ("count", "page"),
+    ("count", "query"),
+    ("rank", "page"),
+    ("rank", "query"),
+    ("series", "day"),
+    ("total", "page"),
+}
+
+
+def _terms(values: tuple[str, ...]) -> None:
+    if type(values) is not tuple or len(values) > MAX_TERMS:
+        raise ValueError("Invalid literal filters")
+    for value in values:
+        if (
+            type(value) is not str
+            or not 1 <= len(value) <= 200
+            or not value.strip()
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)
+        ):
+            raise ValueError("Invalid literal filter")
+
+
+def _keys(values: tuple[str, ...]) -> None:
+    if type(values) is not tuple or len(values) > MAX_KEYS:
+        raise ValueError("Invalid exact page keys")
+    size = 0
+    for value in values:
+        if (
+            type(value) is not str
+            or not 1 <= len(value) <= 8192
+            or any(ord(char) <= 32 or ord(char) == 127 for char in value)
+        ):
+            raise ValueError("Invalid exact page key")
+        parts = urlsplit(value)
+        if (
+            parts.scheme not in ("http", "https")
+            or not parts.hostname
+            or parts.username is not None
+            or parts.password is not None
+        ):
+            raise ValueError("Invalid exact page key")
+        size += len(value.encode("utf-8"))
+        if size > MAX_KEY_BYTES:
+            raise ValueError("Exact page keys exceed size limit")
+
+
+@dataclass(frozen=True)
+class PopulationClause:
+    """Conjunction of literal filters and whole-page metric predicates.
+
+    An absent exact_keys restriction differs from an explicitly empty one.
+    URL keys match the chosen raw/logical representation exactly.
+    """
+
+    url_all: tuple[str, ...] = ()
+    url_none: tuple[str, ...] = ()
+    exact_keys: tuple[str, ...] | None = None
+    exclude_keys: tuple[str, ...] = ()
+    min_clicks: int | None = None
+    max_clicks: int | None = None
+    min_impressions: int | None = None
+
+    def __post_init__(self) -> None:
+        _terms(self.url_all)
+        _terms(self.url_none)
+        if self.exact_keys is not None:
+            _keys(self.exact_keys)
+        _keys(self.exclude_keys)
+        for value in (self.min_clicks, self.max_clicks, self.min_impressions):
+            if value is not None and (type(value) is not int or not 0 <= value <= 2**53 - 1):
+                raise ValueError("Invalid aggregate threshold")
+        if (
+            self.min_clicks is not None
+            and self.max_clicks is not None
+            and self.min_clicks > self.max_clicks
+        ):
+            raise ValueError("Inconsistent click thresholds")
+
+
+@dataclass(frozen=True)
+class AnalyticalPlan:
+    """Union of bounded conjunctions, followed by one supported operation."""
+
+    operation: Operation
+    entity: Entity
+    any_of: tuple[PopulationClause, ...]
+    metric: RankMetric | None = None
+    limit: int | None = None
+    offset: int = 0
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.operation) is not str
+            or type(self.entity) is not str
+            or (self.operation, self.entity) not in _SUPPORTED
+        ):
+            raise ValueError("Unsupported analytical operation or entity")
+        if (
+            type(self.any_of) is not tuple
+            or not 1 <= len(self.any_of) <= MAX_CLAUSES
+            or any(type(clause) is not PopulationClause for clause in self.any_of)
+        ):
+            raise ValueError("Expected bounded population clauses")
+        if self.operation == "count":
+            if self.metric is not None:
+                raise ValueError("A cardinality has no traffic metric")
+        elif type(self.metric) is not str or self.metric not in ("clicks", "impressions"):
+            raise ValueError("Expected clicks or impressions")
+        if type(self.offset) is not int or not 0 <= self.offset <= MAX_POPULATION_PAGES:
+            raise ValueError("Invalid analytical offset")
+        if self.operation in ("rank", "series"):
+            if type(self.limit) is not int or not 1 <= self.limit <= MAX_WINDOW:
+                raise ValueError("A ranked or daily window requires a bounded limit")
+        elif self.limit is not None or self.offset:
+            raise ValueError("Scalar operations do not accept pagination")
+
+
+def _object(value: object, allowed: set[str], required: set[str]) -> dict:
+    if type(value) is not dict or not required <= value.keys() <= allowed:
+        raise ValueError("Unexpected or missing analytical fields")
+    return value
+
+
+def _parse_clause(value: object) -> PopulationClause:
+    fields = {
+        "url_all", "url_none", "exact_keys", "exclude_keys",
+        "min_clicks", "max_clicks", "min_impressions",
+    }
+    data = _object(value, fields, set()).copy()
+    for key in ("url_all", "url_none", "exact_keys", "exclude_keys"):
+        if key not in data:
+            continue
+        if key == "exact_keys" and data[key] is None:
+            continue
+        if type(data[key]) is not list:
+            raise ValueError("Expected a JSON array")
+        if len(data[key]) > (MAX_KEYS if key.endswith("keys") else MAX_TERMS):
+            raise ValueError("Analytical array exceeds limit")
+        data[key] = tuple(data[key])
+    return PopulationClause(**data)
+
+
+def parse_plan(value: object) -> AnalyticalPlan:
+    """Parse strict JSON-compatible data, without reading any dataset."""
+    data = _object(
+        value,
+        {"operation", "entity", "any_of", "metric", "limit", "offset"},
+        {"operation", "entity", "any_of"},
+    ).copy()
+    clauses = data["any_of"]
+    if type(clauses) is not list or not 1 <= len(clauses) <= MAX_CLAUSES:
+        raise ValueError("Expected one to eight population clauses")
+    data["any_of"] = tuple(_parse_clause(clause) for clause in clauses)
+    return AnalyticalPlan(**data)
+
+
+@dataclass(frozen=True)
+class CompiledPlan:
+    """Only validated intent; trusted server scope is supplied at execution."""
+
+    plan: AnalyticalPlan
+
+    def __post_init__(self) -> None:
+        if type(self.plan) is not AnalyticalPlan:
+            raise ValueError("Expected a validated analytical plan")
+
+    def select(self, universe: PagePopulation) -> PagePopulation:
+        selected = universe.restrict(frozenset())
+        for clause in self.plan.any_of:
+            subset = universe
+            if clause.exact_keys is not None:
+                subset = subset.restrict(frozenset(clause.exact_keys))
+            subset = subset.select(
+                exclude_keys=frozenset(clause.exclude_keys),
+                min_clicks=clause.min_clicks,
+                max_clicks=clause.max_clicks,
+                min_impressions=clause.min_impressions,
+            )
+            for term in clause.url_all:
+                subset = subset.select(url_contains=term)
+            for term in clause.url_none:
+                subset = subset.difference(subset.select(url_contains=term))
+            selected = selected.union(subset)
+        return selected
+
+    def execute(
+        self, dataset: Dataset, start: date, end: date, *, identity_mode: IdentityMode = "logical"
+    ) -> dict:
+        """Run only the operation represented by the plan, never a fallback."""
+        plan = self.plan
+        if plan.entity == "page":
+            population = self.select(
+                load_page_population(dataset, start, end, identity_mode=identity_mode)
+            )
+            result = population.metadata()
+            result["population_count"] = population.count
+            if plan.operation == "count":
+                result["value"] = population.count
+            elif plan.operation == "total":
+                metrics = population.totals()
+                result["metrics"] = metrics
+                result["value"] = None if metrics is None else metrics[plan.metric]
+            else:
+                assert plan.operation == "rank" and plan.metric is not None and plan.limit is not None
+                result = population.window(sort=plan.metric, limit=plan.limit, offset=plan.offset)
+                result["population_count"] = population.count
+        else:
+            assert plan.entity in ("query", "day")
+            result = aggregate_cohort(
+                dataset, start, end, self.select,
+                group=plan.entity, identity_mode=identity_mode,
+                sort=plan.metric or "impressions",
+                limit=plan.limit if plan.limit is not None else 1,
+                offset=plan.offset,
+            )
+            if plan.operation == "count":
+                # A scalar count is independent of the internal one-row window.
+                for field in ("items", "sort", "offset", "has_next"):
+                    result.pop(field)
+                result["value"] = result["total_count"]
+        return {
+            **result,
+            "plan_version": 1,
+            "operation": plan.operation,
+            "entity": plan.entity,
+            "metric": plan.metric,
+        }
+
+
+def compile_plan(plan: AnalyticalPlan) -> CompiledPlan:
+    """Compile the closed operation vocabulary; no data access or inference."""
+    return CompiledPlan(plan)
