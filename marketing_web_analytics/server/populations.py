@@ -273,6 +273,7 @@ def aggregate_cohort(
     sort: RankMetric = "impressions",
     limit: int = 50,
     offset: int = 0,
+    query_selector: Callable[[frozenset[str]], frozenset[str]] | None = None,
 ) -> dict:
     """Aggregate all observations in a server-selected page cohort.
 
@@ -284,6 +285,7 @@ def aggregate_cohort(
     """
     if (
         group not in ("query", "day", "total")
+        or (query_selector is not None and group != "query")
         or sort not in ("clicks", "impressions")
         or type(limit) is not int
         or not 1 <= limit <= MAX_WINDOW
@@ -319,6 +321,26 @@ def aggregate_cohort(
             "property=? AND day BETWEEN ? AND ? "
             f"AND cohort_member({page_key})=1"
         )
+        if query_selector is not None:
+            terms = set()
+            term_bytes = 0
+            for (term,) in connection.execute(
+                f"SELECT DISTINCT query FROM observation WHERE {where} LIMIT 100001", args
+            ):
+                if type(term) is not str or len(term) > 8192:
+                    raise ValueError("Invalid stored query key")
+                term_bytes += len(term.encode("utf-8"))
+                if len(terms) >= 100_000 or term_bytes > 32 * 1024**2:
+                    raise ValueError("Query classification population exceeds bounds")
+                terms.add(term)
+            candidates = frozenset(terms)
+            selected_terms = query_selector(candidates)
+            if type(selected_terms) is not frozenset or not selected_terms <= candidates:
+                raise ValueError("Invalid query selection")
+            connection.create_function(
+                "query_member", 1, lambda key: int(key in selected_terms), deterministic=True
+            )
+            where += " AND query_member(query)=1"
         count = connection.execute(
             f"SELECT COUNT(DISTINCT {group_key}) FROM observation WHERE {where}", args
         ).fetchone()[0]

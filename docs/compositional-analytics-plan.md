@@ -39,6 +39,7 @@ optional prose cannot replace its verified values.
 | 4.4 | Explicit calendar intervals and comparisons, trusted scoped result handles and bounded conversational state | Changed dates, prior cohort reuse, stale/foreign handles rejected, missing days and incomparable periods identified |
 | 4.5 | Deterministic rendering of numerical answers and evidence; optional constrained interpretation | Values, metric, period and cohort agree across text/table/chart; pagination and tie semantics explicit |
 | 4.6 | Evidence-bearing topic and commercial classification and reproducible page-level anomalies | Multi-label topics, unknown class, explicit lexical vs semantic selection, anomaly definition and reproducible ranking |
+| 4.7 | Opt-in provider/server/UI integration and compatibility | Mocked inference, authenticated scope, consent and rollback tests; deterministic evidence in actual browser blocks |
 | 5 | Paired independent benchmarks and staged activation | No regressions in existing tests or security; frozen synthetic corpus plus unseen cases; private evaluation local only; per-stage accuracy and cost reported |
 
 ## Foundation: 4.1a
@@ -232,7 +233,7 @@ a provider schema or accepting model-supplied dates. Later integration must bind
 authorized request context, handle ambiguity, and keep the legacy route
 available.
 
-## Current increment: 4.5 (deterministic presentation)
+## Foundation: 4.5 (deterministic presentation)
 
 `server.analytical_presentation.render_result` consumes a trusted internal
 executor result, not a model-generated result. It produces a versioned,
@@ -267,9 +268,75 @@ use a date axis for daily series, and honor `connect_nulls=false`. The
 renderer checks selected consistency invariants but cannot prove the original
 intent or independently verify every executor value. Provider adaptation,
 authenticated session ownership, browser integration, and language handling
-remain explicit activation work. The next foundation is topic/commercial
-classification and page anomalies (4.6). No active chat, provider or endpoint
+remain explicit activation work. No active chat, provider or endpoint
 behavior has changed.
+
+## Current increment: 4.6 (evidence categories and page anomalies)
+
+`server.classification_analytics.execute_classified` extends the existing
+compiled traffic plan with positive category conjunctions (`categories_all`
+per page clause, OR across clauses) and query intent conjunctions
+(`query_categories_all`, query count/rank only). Category IDs belong to the
+trusted configured taxonomy; unknown categories and missing context fail
+closed. For example, when the configured taxonomy includes these IDs:
+
+```json
+{"operation":"rank","entity":"query","metric":"clicks","limit":10,
+ "any_of":[{"categories_all":["robotics"]}],"query_categories_all":["commercial"]}
+```
+
+Page evidence is whole-token taxonomy alias matching (with accent folding)
+against live crawl URL paths, titles, descriptions, H1 and optional cached
+documents for the same site and crawl. This is taxonomy-based selection, not
+embedding retrieval or independently verified semantic truth. A separate
+operator-reviewed page label store can override it, including an explicit
+empty label set; page review scope is `page_review_scope(dataset.id, crawl_id)`
+and taxonomy revision. Review keys follow the requested identity mode.
+Query evidence precedence is operator review, existing cached model labels
+(if the trusted owner supplies the exact existing `label_scope`), then
+taxonomy phrases. No model is called and no labels are synthesized from page
+metrics. Commercial intent is not a conversion or sale. Missing evidence
+is unknown, not evidence that a category is absent. Metadata identifies
+the taxonomy revision, crawl, candidate and unclassified counts, and
+category/source records for displayed rows, without returning document bodies.
+Page and query cohorts are selected before count/rank/aggregation; query
+membership is applied inside the same read transaction. Source signatures
+conservatively reject detected changes, but independent label/document
+stores are not transactionally frozen together. Only the trusted owner
+may configure those stores and scopes. Bounds: 32 MiB scanned text, 250,000
+evidence links, 10,000 document lookups, 60-second cooperative deadline, and
+100,000 distinct candidate queries / 32 MiB query keys. Exceeding bounds
+rejects the operation rather than silently truncating it.
+
+`server.page_anomalies.detect_page_anomalies` accepts a compiled page count
+plan (optionally with trusted classification context) and two explicitly
+authorized, equal-length non-overlapping intervals. It uses the union of
+matching keys in both intervals and scores only pages observed in both,
+with complete visible collection coverage. The default screen requires
+100 impressions per interval, absolute CTR change at least 0.02 and
+absolute pooled two-proportion score at least 3.0:
+
+`score = (CTR_current - CTR_previous) / sqrt(p*(1-p)*(1/n_previous + 1/n_current))`,
+where `p` is pooled clicks / pooled impressions and `n` is impressions.
+Degenerate variance yields no signal; a zero baseline is not imputed.
+Rank by absolute score descending, then URL, before pagination. Report
+eligible, paired and unpaired counts and parameters. No eligible pages
+or incomplete coverage means unavailable, distinct from zero flagged
+pages. This is a descriptive heuristic, not a significance test, causal
+claim or exhaustive detector of all kinds of anomalies. Reusing the
+current crawl's category evidence across historical intervals does not
+establish historical page content. The deterministic renderer includes
+classification limitations and anomaly counts, thresholds, evidence table
+and CTR chart, without accepting factual model prose.
+
+The active chatbot, HTTP/UI contract and provider adapters remain unchanged.
+Classified execution and anomaly screening are explicit internal entry
+points; session reuse and arbitrary interval comparisons with classification
+filters still require integration. Before a model benchmark, add a separate
+activation/integration increment (4.7) binding typed provider intents to the
+server-owned contexts, adapting deterministic results to the existing UI,
+testing consent and fallback behavior, and keeping the legacy route and
+rollback path. Do not equate foundation CI with end-to-end chatbot validation.
 
 ## Verification
 
@@ -282,6 +349,7 @@ python -m unittest discover -s tests -p test_analytical_plan.py -v
 python -m unittest discover -s tests -p test_graph_analytics.py -v
 python -m unittest discover -s tests -p test_temporal_analytics.py -v
 python -m unittest discover -s tests -p test_analytical_presentation.py -v
+python -m unittest discover -s tests -p test_classification_analytics.py -v
 python -m unittest discover -s tests -v
 ```
 

@@ -17,7 +17,7 @@ MAX_VIEW_BYTES = 2 * 1024**2
 _TRAFFIC = {
     ("count", "page"), ("count", "query"),
     ("rank", "page"), ("rank", "query"),
-    ("series", "day"), ("total", "page"), ("compare", "page"),
+    ("series", "day"), ("total", "page"), ("compare", "page"), ("anomaly", "page"),
 }
 _GRAPH = {"graph_url", "neighbor", "hyperlink", "redirect_source", "redirect_hop"}
 _LABELS = {
@@ -38,6 +38,14 @@ _LABELS = {
     "current": ("Actual", "Current"),
     "delta": ("Diferencia", "Change"),
     "percent_change": ("Variación (%)", "Change (%)"),
+    "previous_clicks": ("Clics anteriores", "Previous clicks"),
+    "previous_impressions": ("Impresiones anteriores", "Previous impressions"),
+    "current_clicks": ("Clics actuales", "Current clicks"),
+    "current_impressions": ("Impresiones actuales", "Current impressions"),
+    "previous_ctr": ("CTR anterior", "Previous CTR"),
+    "current_ctr": ("CTR actual", "Current CTR"),
+    "ctr_change": ("Diferencia de CTR", "CTR change"),
+    "score": ("Puntuación descriptiva", "Descriptive score"),
     "status": ("Estado HTTP", "HTTP status"),
     "observed": ("Observada", "Observed"),
     "source": ("Origen", "Source"),
@@ -182,6 +190,7 @@ def render_result(
         raise ValueError("Invalid result operation")
     graph = entity in _GRAPH and operation in ("count", "list")
     comparison = operation == "compare" and entity == "page"
+    anomaly = operation == "anomaly" and entity == "page"
     if not graph and (operation, entity) not in _TRAFFIC:
         raise ValueError("Unsupported result operation")
     mode = result["identity_mode"]
@@ -191,7 +200,7 @@ def render_result(
     if graph or operation == "count":
         if metric is not None:
             raise ValueError("Unexpected result metric")
-    elif metric not in ("clicks", "impressions"):
+    elif metric not in (("ctr",) if anomaly else ("clicks", "impressions")):
         raise ValueError("Invalid result metric")
     dataset = _text(result["dataset_id"])
     text = [tr("Dataset", "Dataset") + ": " + dataset,
@@ -230,16 +239,16 @@ def render_result(
         text.append(tr("Recuento del snapshot almacenado, no de toda la web.",
                        "Count of the stored snapshot, not the entire web."))
     else:
-        periods = [result["previous"], result["current"]] if comparison else [result]
+        periods = [result["previous"], result["current"]] if comparison or anomaly else [result]
         for index, meta in enumerate(periods):
             start, end, covered, days, complete = _interval(meta)
-            name = (tr("Anterior", "Previous") if index == 0 else tr("Actual", "Current")) if comparison else tr("Periodo", "Period")
+            name = (tr("Anterior", "Previous") if index == 0 else tr("Actual", "Current")) if comparison or anomaly else tr("Periodo", "Period")
             text.append(f"{name}: {start.isoformat()} / {end.isoformat()} ({covered}/{days} " +
                         tr("días recogidos", "days collected") + ").")
             if not complete:
                 text.append(tr("Cobertura visible incompleta: faltan días o hay límites de recogida.",
                                "Incomplete visible coverage: missing days or collection caps."))
-            if not comparison:
+            if not (comparison or anomaly):
                 scope.update(start=start.isoformat(), end=end.isoformat())
             else:
                 scope["previous" if index == 0 else "current"] = {
@@ -257,7 +266,7 @@ def render_result(
             text.append(tr("Cohorte anterior", "Prior cohort") + f": {prior_count}; " +
                         tr("sin observaciones en el intervalo", "without observations in interval") + f": {missing}.")
 
-    total_count = _count(result["total_count"], nullable=graph or comparison)
+    total_count = _count(result["total_count"], nullable=graph or comparison or anomaly)
     rows = result.get("items", [])
     if type(rows) is not list or len(rows) > MAX_WINDOW or any(type(row) is not dict for row in rows):
         raise ValueError("Invalid result window")
@@ -287,6 +296,55 @@ def render_result(
             columns = _METRIC_FIELDS
         summary["value"] = value
         text.append(tr("Total de ", "Total ") + label(metric) + ": " + show(value))
+    elif anomaly:
+        complete = all(_interval(meta)[4] for meta in periods)
+        paired = _count(result["paired_count"])
+        old_only = _count(result["previous_only_count"])
+        new_only = _count(result["current_only_count"])
+        eligible = _count(result["eligible_count"], nullable=True)
+        if paired + old_only + new_only != population or result["visible_coverage_complete"] is not complete:
+            raise ValueError("Inconsistent anomaly population")
+        if (not complete and eligible is not None) or (complete and (eligible is None or eligible > paired)):
+            raise ValueError("Inconsistent anomaly eligibility")
+        if (total_count is None) != (not eligible) or (total_count is not None and total_count > eligible):
+            raise ValueError("Inconsistent anomaly cardinality")
+        parameters = result["parameters"]
+        minimum = _count(parameters["min_impressions"])
+        change_threshold = _number(parameters["min_abs_change"])
+        score_threshold = _number(parameters["z_threshold"])
+        if minimum < 1 or not 0 < change_threshold <= 1 or not 0 < score_threshold <= 100:
+            raise ValueError("Invalid anomaly thresholds")
+        columns = ("key", "previous_clicks", "previous_impressions", "current_clicks",
+                   "current_impressions", "previous_ctr", "current_ctr", "ctr_change", "score")
+        for row in rows:
+            a, b, c, d = (_count(row[field]) for field in columns[1:5])
+            if min(b, d) < minimum or a > b or c > d:
+                raise ValueError("Invalid anomaly counts")
+            old_ctr, new_ctr = a / b, c / d
+            delta = new_ctr - old_ctr
+            pooled = (a + c) / (b + d)
+            variance = pooled * (1 - pooled) * (1 / b + 1 / d)
+            if variance <= 0 or any(not math.isclose(_number(row[field], signed=True), value)
+                for field, value in (("previous_ctr", old_ctr), ("current_ctr", new_ctr),
+                                     ("ctr_change", delta), ("score", delta / math.sqrt(variance)))):
+                raise ValueError("Inconsistent anomaly score")
+            if abs(delta) < change_threshold or abs(row["score"]) < score_threshold:
+                raise ValueError("Anomaly below threshold")
+        text.append(tr("Señales descriptivas de cambio de CTR, no pruebas de significación ni causalidad.",
+                       "Descriptive CTR change signals, not significance tests or causal evidence."))
+        text.append(tr("Páginas emparejadas", "Paired pages") + f": {paired}; " +
+                    tr("solo anterior", "previous only") + f": {old_only}; " +
+                    tr("solo actual", "current only") + f": {new_only}; " +
+                    tr("elegibles", "eligible") + f": {show(eligible)}.")
+        text.append(tr("Impresiones mínimas por intervalo", "Minimum impressions per interval") +
+                    f": {minimum}; " + tr("cambio absoluto mínimo", "minimum absolute change") +
+                    f": {change_threshold}; " + tr("puntuación absoluta mínima", "minimum absolute score") +
+                    f": {score_threshold}.")
+        summary.update(eligible_count=eligible, paired_count=paired, previous_only_count=old_only,
+                       current_only_count=new_only, parameters=dict(parameters))
+        if total_count is None:
+            text.append(tr("Detección no disponible.", "Anomaly screening unavailable."))
+        compatible = {"bar"}
     elif comparison:
         direction = result["direction"]
         if direction not in ("all", "gains", "losses"):
@@ -348,7 +406,7 @@ def render_result(
                            "Days without observations are not represented as zero."))
         compatible = {"line", "bar"} if operation == "series" else {"bar"}
 
-    if operation in ("list", "rank", "series", "compare"):
+    if operation in ("list", "rank", "series", "compare", "anomaly"):
         offset = _count(result["offset"])
         if total_count is None:
             if rows or result["has_next"] is not False:
@@ -379,16 +437,16 @@ def render_result(
         "rows": [[row[key] for key in columns] for row in rows],
     }
     chart_choice, highlight, hint_status = _hint(
-        hint, compatible if rows else set(), bool(rows) and operation in ("rank", "compare"),
+        hint, compatible if rows else set(), bool(rows) and operation in ("rank", "compare", "anomaly"),
     )
     if highlight:
-        field = "delta" if comparison else metric
+        field = "score" if anomaly else "delta" if comparison else metric
         text.append(tr("Primera fila mostrada", "First displayed row") +
                     f": {_text(rows[0]['key'])}; {label(field)}: {show(rows[0][field])}.")
     chart = None
     if rows and compatible and chart_choice != "none":
         kind = ("line" if operation == "series" else "bar") if chart_choice == "auto" else chart_choice
-        fields = ("previous", "current") if comparison else (metric,)
+        fields = ("previous_ctr", "current_ctr") if anomaly else ("previous", "current") if comparison else (metric,)
         points = []
         last_day = None
         for row in rows:
@@ -409,6 +467,24 @@ def render_result(
             "series": [{"key": field, "label": label(field)} for field in fields],
             "points": points, "connect_nulls": False,
         }
+    if "classification" in result:
+        classification = result["classification"]
+        page_categories = classification["page_categories"]
+        query_categories = classification["query_categories"]
+        text.append(tr("Clasificación basada en evidencia positiva; una etiqueta ausente no demuestra ausencia temática.",
+                       "Classification uses positive evidence; a missing label does not prove topic absence."))
+        text.append(tr("Revisión de taxonomía", "Taxonomy revision") + ": " + _text(classification["taxonomy_revision"]))
+        for categories, name, counts in (
+            (page_categories, tr("Categorías de página", "Page categories"), classification["page_evidence"]),
+            (query_categories, tr("Categorías de consulta", "Query categories"), classification["query_evidence"]),
+        ):
+            if categories:
+                text.append(name + ": " + ", ".join(_text(category) for category in categories))
+                text.append(tr("Candidatas", "Candidates") + f": {_count(counts['candidates'])}; " +
+                            tr("sin etiqueta", "unclassified") + f": {_count(counts['unclassified'])}.")
+        # Only the trusted executor's bounded evidence records, never documents
+        # or session handles. These cells are plain text, like table cells.
+        summary["classification"] = classification
     view = {
         "presentation_version": 1, "scope": scope, "operation": operation, "entity": entity,
         "metric": metric, "summary": summary, "window": window,

@@ -4,7 +4,8 @@ No model calls, generated SQL, external URLs fetched, or client-owned scope.
 The JSON-compatible input is data only; the compiler owns the operations.
 """
 
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -76,6 +77,14 @@ def _keys(values: tuple[str, ...]) -> None:
             raise ValueError("Exact page keys exceed size limit")
 
 
+def _categories(values: tuple[str, ...]) -> None:
+    if type(values) is not tuple or len(values) > MAX_TERMS or any(
+        type(value) is not str or re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", value) is None
+        for value in values
+    ):
+        raise ValueError("Invalid category IDs")
+
+
 @dataclass(frozen=True)
 class PopulationClause:
     """Conjunction of literal filters and whole-page metric predicates.
@@ -91,10 +100,12 @@ class PopulationClause:
     min_clicks: int | None = None
     max_clicks: int | None = None
     min_impressions: int | None = None
+    categories_all: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _terms(self.url_all)
         _terms(self.url_none)
+        _categories(self.categories_all)
         if self.exact_keys is not None:
             _keys(self.exact_keys)
         _keys(self.exclude_keys)
@@ -119,6 +130,7 @@ class AnalyticalPlan:
     metric: RankMetric | None = None
     limit: int | None = None
     offset: int = 0
+    query_categories_all: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if (
@@ -133,6 +145,9 @@ class AnalyticalPlan:
             or any(type(clause) is not PopulationClause for clause in self.any_of)
         ):
             raise ValueError("Expected bounded population clauses")
+        _categories(self.query_categories_all)
+        if self.query_categories_all and self.entity != "query":
+            raise ValueError("Query categories require query analytics")
         if self.operation == "count":
             if self.metric is not None:
                 raise ValueError("A cardinality has no traffic metric")
@@ -156,10 +171,10 @@ def _object(value: object, allowed: set[str], required: set[str]) -> dict:
 def _parse_clause(value: object) -> PopulationClause:
     fields = {
         "url_all", "url_none", "exact_keys", "exclude_keys",
-        "min_clicks", "max_clicks", "min_impressions",
+        "min_clicks", "max_clicks", "min_impressions", "categories_all",
     }
     data = _object(value, fields, set()).copy()
-    for key in ("url_all", "url_none", "exact_keys", "exclude_keys"):
+    for key in ("url_all", "url_none", "exact_keys", "exclude_keys", "categories_all"):
         if key not in data:
             continue
         if key == "exact_keys" and data[key] is None:
@@ -178,13 +193,18 @@ def parse_plan(value: object) -> AnalyticalPlan | GraphPlan:
         return parse_graph_plan(value)
     data = _object(
         value,
-        {"operation", "entity", "any_of", "metric", "limit", "offset"},
+        {"operation", "entity", "any_of", "metric", "limit", "offset", "query_categories_all"},
         {"operation", "entity", "any_of"},
     ).copy()
     clauses = data["any_of"]
     if type(clauses) is not list or not 1 <= len(clauses) <= MAX_CLAUSES:
         raise ValueError("Expected one to eight population clauses")
     data["any_of"] = tuple(_parse_clause(clause) for clause in clauses)
+    if "query_categories_all" in data:
+        values = data["query_categories_all"]
+        if type(values) is not list or len(values) > MAX_TERMS:
+            raise ValueError("Expected bounded query category array")
+        data["query_categories_all"] = tuple(values)
     return AnalyticalPlan(**data)
 
 
@@ -198,7 +218,13 @@ class CompiledPlan:
         if type(self.plan) is not AnalyticalPlan:
             raise ValueError("Expected a validated analytical plan")
 
-    def select(self, universe: PagePopulation) -> PagePopulation:
+    def select(
+        self, universe: PagePopulation, *,
+        category_members: Mapping[str, frozenset[str]] | None = None,
+    ) -> PagePopulation:
+        required = {category for clause in self.plan.any_of for category in clause.categories_all}
+        if required and (category_members is None or not required <= category_members.keys()):
+            raise ValueError("Page classification evidence required")
         selected = universe.restrict(frozenset())
         for clause in self.plan.any_of:
             subset = universe
@@ -214,6 +240,9 @@ class CompiledPlan:
                 subset = subset.select(url_contains=term)
             for term in clause.url_none:
                 subset = subset.difference(subset.select(url_contains=term))
+            for category in clause.categories_all:
+                assert category_members is not None
+                subset = subset.restrict(category_members[category])
             selected = selected.union(subset)
         return selected
 
@@ -221,14 +250,19 @@ class CompiledPlan:
         self, dataset: Dataset, start: date, end: date, *, identity_mode: IdentityMode = "logical"
     ) -> dict:
         """Run only the operation represented by the plan, never a fallback."""
+        if self.plan.query_categories_all or any(clause.categories_all for clause in self.plan.any_of):
+            raise ValueError("Classification context required; use execute_classified")
         return self._execute_selected(dataset, start, end, identity_mode, self.select)
 
     def _execute_selected(
         self, dataset: Dataset, start: date, end: date, identity_mode: IdentityMode,
         selector: Callable[[PagePopulation], PagePopulation],
+        *, query_selector: Callable[[frozenset[str]], frozenset[str]] | None = None,
     ) -> dict:
         """Internal trusted selector hook for scoped conversational state."""
         plan = self.plan
+        if plan.query_categories_all and query_selector is None:
+            raise ValueError("Query classification context required")
         if plan.entity == "page":
             universe = load_page_population(dataset, start, end, identity_mode=identity_mode)
             population = selector(universe)
@@ -252,7 +286,7 @@ class CompiledPlan:
                 group=plan.entity, identity_mode=identity_mode,
                 sort=plan.metric or "impressions",
                 limit=plan.limit if plan.limit is not None else 1,
-                offset=plan.offset,
+                offset=plan.offset, query_selector=query_selector,
             )
             if plan.operation == "count":
                 # A scalar count is independent of the internal one-row window.
