@@ -99,7 +99,7 @@ an exhaustive result must not be claimed for a window with further rows.
 This is still an internal module. No planner, endpoint, provider or privacy
 policy is modified. The typed intent contract below compiles to these operations.
 
-## Current increment: 4.2 (typed intent and compiler)
+## Foundation: 4.2 (typed intent and compiler)
 
 `server.analytical_plan` validates a closed, provider-neutral JSON-compatible
 contract and compiles it into trusted population operations, without model
@@ -145,10 +145,51 @@ Validation establishes that a plan is supported and well formed, not that it
 faithfully represents an arbitrary natural-language question. Provider-facing
 schema adaptation, intent grounding against the user request, ambiguity
 handling, presentation hints and legacy routing remain separate integration
-work. No model is yet connected. Graph operations, date resolution,
-conversational handles and semantic topics are explicitly deferred to the
-following increments. The next foundational increment is graph and redirect
-operations (4.3).
+work. No model is yet connected. The graph intent branch below extends the
+closed vocabulary. Date resolution, conversational handles and semantic topics
+remain future increments.
+
+## Current increment: 4.3 (structural analytics)
+
+The same `parse_plan` / `compile_plan` entry points now accept structural
+`count` and `list` operations. The trusted executor chooses raw or logical
+identity, and the result identifies the crawl snapshot and its creation time,
+not the unrelated Search Console interval.
+
+| Entity | Population | Optional filters |
+| --- | --- | --- |
+| graph_url | Stored graph nodes | HTTP statuses (raw only), observed flag |
+| neighbor | Distinct direct adjacent nodes, excluding the root itself | Required exact root and incoming/outgoing/both direction; HTTP statuses (raw only) |
+| hyperlink | Distinct directed source/target pairs, with occurrence count | Optional root and direction together; target HTTP statuses (raw only) |
+| redirect_source | Known raw sources with a redirect status or recorded redirect evidence | Optional exact source URL |
+| redirect_hop | Distinct recorded (source, direct target, status) triples from known raw sources | Optional exact source URL |
+
+For example, count stored 404 and 410 URLs with server-selected raw identity:
+
+```json
+{"operation":"count","entity":"graph_url","statuses":[404,410]}
+```
+
+All counts refer to the full stored population, even if a list shows only
+50 rows. Lists have deterministic lexical order and bounded windows; a
+hyperlink occurrence is distinct from a directed pair or a unique neighbor.
+Raw HTTP status filters and redirect evidence cannot use a logical projection
+that hides redirect aliases. Logical neighbor roots resolve through the
+existing identity policy. Unknown roots are rejected rather than searched
+or fetched. A crawl's reported completeness is not independently proven
+by these counts. Graph-only entities are not treated as traffic observations.
+
+Redirect destinations are direct observed hops, not inferred terminal URLs.
+Repeated identical records are deduplicated; conflicting or missing targets
+are explicitly marked, including partial evidence. A valid target can be
+outside the graph; it is recorded without any network request. Sources outside
+the stored graph are ignored and counted in diagnostics. A missing acquisition
+array makes hop counts unavailable, not zero; raw redirect-source statuses
+remain usable. Malformed records are reported, and acquisition/hop bounds
+fail closed. The next increment handles temporal resolution and scoped
+conversational state. Composing structural and traffic cohorts across source
+revisions, resolving complete redirect chains and provider routing remain
+separate work. No active endpoint or provider behavior changes.
 
 ## Verification
 
@@ -158,6 +199,7 @@ From the repository root with Python 3.11 or later:
 python -m unittest discover -s tests -p test_populations.py -v
 python -m unittest discover -s tests -p test_cohorts.py -v
 python -m unittest discover -s tests -p test_analytical_plan.py -v
+python -m unittest discover -s tests -p test_graph_analytics.py -v
 python -m unittest discover -s tests -v
 ```
 

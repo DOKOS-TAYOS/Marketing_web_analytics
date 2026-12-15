@@ -9,6 +9,7 @@ from datetime import date
 from typing import Literal
 from urllib.parse import urlsplit
 
+from .graph_analytics import GRAPH_ENTITIES, CompiledGraphPlan, GraphPlan, parse_graph_plan
 from .populations import (
     MAX_POPULATION_PAGES,
     MAX_WINDOW,
@@ -170,8 +171,10 @@ def _parse_clause(value: object) -> PopulationClause:
     return PopulationClause(**data)
 
 
-def parse_plan(value: object) -> AnalyticalPlan:
+def parse_plan(value: object) -> AnalyticalPlan | GraphPlan:
     """Parse strict JSON-compatible data, without reading any dataset."""
+    if type(value) is dict and type(value.get("entity")) is str and value["entity"] in GRAPH_ENTITIES:
+        return parse_graph_plan(value)
     data = _object(
         value,
         {"operation", "entity", "any_of", "metric", "limit", "offset"},
@@ -257,6 +260,8 @@ class CompiledPlan:
         }
 
 
-def compile_plan(plan: AnalyticalPlan) -> CompiledPlan:
+def compile_plan(plan: AnalyticalPlan | GraphPlan) -> CompiledPlan | CompiledGraphPlan:
     """Compile the closed operation vocabulary; no data access or inference."""
+    if type(plan) is GraphPlan:
+        return CompiledGraphPlan(plan)
     return CompiledPlan(plan)
