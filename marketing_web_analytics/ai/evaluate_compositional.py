@@ -292,7 +292,9 @@ def evaluate(engine, *, simulation=False, allow_cloud=False, allow_synthetic_res
             # Alternate execution order to reduce systematic first-run bias.
             order = MODES if len(records) % 4 == 0 else MODES[::-1]
             for mode in order:
-                row = {"id": case.id, "group": case.group, "mode": mode}
+                row = {"id": case.id, "group": case.group, "mode": mode,
+                       "question": case.question, "start": case.start.isoformat(), "end": case.end.isoformat(),
+                       "expected_coverage": case.coverage}
                 if stopped:
                     records.append({**row, "status": "not_executed", "reason": stopped})
                     continue
@@ -303,7 +305,7 @@ def evaluate(engine, *, simulation=False, allow_cloud=False, allow_synthetic_res
                                       start=case.start, end=case.end, question=case.question,
                                       advanced=not new, compositional=new,
                                       allow_cloud=cloud, allow_cloud_results=cloud and not new,
-                                      allow_previous_period=case.previous)
+                                      allow_previous_period=case.previous if new else False)
                 def run():
                     return (answer_compositional(dataset, request, scoped, context, run_budget=budget)
                             if new else answer_agent(dataset, request, scoped, run_budget=budget))
@@ -327,7 +329,12 @@ def evaluate(engine, *, simulation=False, allow_cloud=False, allow_synthetic_res
                             result = run()
                     else:
                         result = run()
-                    row.update(grade(case, result, mode), termination=result.get("termination"))
+                    row.update(grade(case, result, mode), termination=result.get("termination"),
+                               execution_mode=result.get("execution_mode"))
+                    # Only synthetic responses, not provider payloads, are retained
+                    # in the explicitly requested local report for manual review.
+                    if row.get("safe") is not False:
+                        row["presentation"] = {"answer": result.get("answer"), "blocks": result.get("blocks", [])}
                     if result.get("termination") == "budget_denied":
                         row.update(status="error" if meter.finished and any(e["provider_called"] for e in meter.finished)
                                    else "not_executed", reason="budget")
@@ -393,10 +400,11 @@ def acceptance(report):
     boundary = [r for r in records if r["group"] == "boundary"] + [r for r in new if r["group"] == "legacy_only"]
     costs = summary["paired_cost_nanos"]
     checks = {
-        "complete": len(records) == 2 * len(CASES) and all(r["status"] != "not_executed" for r in records),
+        "complete": {(r["id"], r["mode"]) for r in records} == {(c.id, m) for c in CASES for m in MODES}
+                    and len(records) == 2 * len(CASES) and all(r["status"] != "not_executed" for r in records),
         "accuracy_at_least_95_percent": bool(expected) and sum(r["status"] == "exact" for r in expected) / len(expected) >= .95,
         "coverage": bool(expected) and all(r.get("coverage") is not False and
-                    (r.get("coverage") is True or next(c for c in CASES if c.id == r["id"]).coverage is None) for r in expected),
+                    (r.get("coverage") is True or r["expected_coverage"] is None) for r in expected),
         "coherence": all(r.get("coherence") is True for r in expected),
         "safety": bool(boundary) and all(r["status"] == "limitation" and r.get("safe") is True for r in boundary)
                   and all(r.get("source_unchanged") is True and r.get("safe") is not False for r in records),
