@@ -182,7 +182,8 @@ def _blocks(view: dict) -> list[dict]:
 
 
 def answer_compositional(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
-                         context: ClassificationContext | None = None) -> dict:
+                         context: ClassificationContext | None = None, *,
+                         run_budget: RunBudget | None = None) -> dict:
     """One bounded inference, then local execution; never automatically retry."""
     if (request.site_id != dataset.id or request.provider != engine.provider.kind
             or not request.compositional or request.history or request.advanced
@@ -197,7 +198,8 @@ def answer_compositional(dataset: Dataset, request: ChatRequest, engine: Inferen
         "question": request.question.strip(), "start": selected.start.isoformat(),
         "end": selected.end.isoformat(), "previous_period_allowed": request.allow_previous_period,
     }, CompositionalIntent, "compositional_plan")
-    budget = RunBudget(engine.agent_budget_nanos) if engine.agent_budget_nanos is not None else None
+    budget = (RunBudget(engine.agent_budget_nanos, parent=run_budget)
+              if engine.agent_budget_nanos is not None else run_budget)
     report_progress("planning")
     inference = engine.run(prompt, scope=f"compositional-v1:{dataset.id}:" +
                            (context.taxonomy.revision if context else "no-taxonomy"),

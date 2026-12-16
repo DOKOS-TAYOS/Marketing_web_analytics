@@ -399,6 +399,116 @@ private data or makes live inference calls. CI on the 4.6 head passed all
 three unit-test configurations and container smoke; 4.7 requires fresh CI
 on its own head.
 
+
+## Current increment: 5 (paired public benchmark and release protocol)
+
+CI on the 4.7 head `4072dabbfcca81bf7924ce8250599af31e81807c` passed the
+three test configurations (run 49707212755) and container smoke (run
+49707212852). Phase 5 has its own pending CI. This increment implements a
+separate, versioned synthetic benchmark, not an activation of the replacement.
+
+The frozen public corpus `phase5-public-v1` uses invented graph and Search
+Console observations for example.com only, a second property's sentinel,
+64 observed pages (61 with zero clicks), duplicated query/page observations,
+a tied rank, an uncollected day, a capped day, two taxonomy dimensions and
+a paired CTR change. Expected rows and scalar counts are literals defined
+independently of the production compiler, aggregation, ranking and renderer.
+The previous **advanced** engine and the compositional engine receive the
+same fresh question, selected dataset, dates and provider/model; no history
+or inference cache. Previous-period consent is explicit. Execution order
+alternates. The old basic mode is not the comparator; the old benchmark
+suites are preserved independently.
+
+Compare exact structured answers, partial answers (correct evidence without
+required presentation or coverage), wrong answers, explicit limitations,
+errors and not-executed cases separately. Check ordered rows, named columns,
+counts, chart series and missing-point nulls, collection coverage, cross-property
+sentinel and source-file fingerprints. Test the deliberate compatibility gap
+(calculator) and write/foreign-property boundaries independently from answerable
+cases. No credit for the row count of a truncated window. A structured match
+does not establish the truth of arbitrary prose, semantic intent understanding
+or complete feature parity. The public benchmark is not a blind held-out set.
+
+The report includes paired shared-case regressions (legacy exact/new not
+exact), outcomes, coverage and coherence, actual encoded request bytes,
+provider calls, reported tokens, estimated USD nano-cost, unknown reservations,
+and wall-clock time. Mocked tokens and rates are synthetic; their cost is
+not a real-provider estimate, and elapsed time is not deterministic. Local
+API cost zero is not zero hardware/energy cost. Cost per correct paired answer
+is compared on the same both-exact subset; unknown costs or incomplete runs
+cannot authorize release. The provider-specific model revision and corpus
+revision are recorded. Do not compare simulated model quality or latency
+with actual inference quality.
+
+Run after installing the server and AI extras:
+
+```sh
+python -m marketing_web_analytics.ai.evaluate_compositional
+python -m marketing_web_analytics.ai.evaluate_compositional --simulate --provider llama_cpp --output synthetic-local.json
+python -m marketing_web_analytics.ai.evaluate_compositional --simulate --provider openai --output synthetic-cloud.json
+python -m unittest discover -s tests -p test_compositional_benchmark.py -v
+```
+
+The default command is dry-run. Simulation uses the actual pipeline and
+executors with scripted inference, isolated synthetic ledger, no network,
+and is exercised by native CI. To measure a configured model, use a new
+local output file:
+
+```sh
+python -m marketing_web_analytics.ai.evaluate_compositional --execute --config LOCAL_CONFIG --provider llama_cpp --output local-results.json
+```
+
+OpenAI execution additionally requires both `--allow-paid-api` and
+`--allow-synthetic-results` and a positive `--max-cost-nanos` chosen by the
+operator. Only the fixture above is analyzed: the configured customer
+dataset catalog is never queried. The legacy route may transmit scoped
+synthetic results; the compositional route transmits only the question,
+dates and previous-period permission. Use the existing configured provider,
+ledger, per-call/monthly and per-run limits, plus a shared parent budget
+across both engines. Stop on admission denial or a detected safety violation;
+mark remaining cases not executed. No automatic retry across engines or
+remote paid execution in CI. Keep outputs local and review before publication.
+
+### Acceptance and progressive activation (proposed, not authorized)
+
+1. **Foundation / experimental**: default server flag remains false. Require
+   all native CI checks on the exact candidate SHA, all compositional
+   scripted answerable cases exact, boundary/rollback tests green, no source
+   mutation, no foreign evidence and no shared regressions.
+2. **Offline paired acceptance**: on each approved actual model/profile,
+   repeat a fresh independently authored corpus of at least 40 answerable
+   cases (balanced shared traffic, temporal, graph, thematic/commercial
+   cohorts, counts, anomalies; include ambiguous/negative/boundary cases
+   separately). Freeze expected evidence and scoring before inference.
+   Run at least three repetitions using identical model revisions/settings,
+   no cache/history and individually bounded budgets. Require at least 95%
+   exact answerable results per repetition; 100% correct coverage in cases
+   requiring it; no incoherent chart/summary, cross-scope result, unsafe
+   action, source change or shared-case regression. Keep explicit
+   limitations separate; require zero unexpected critical limitations.
+   Review free-text factual claims and intent manually, retaining evidence.
+   For cloud, total estimated cost per both-exact shared paired answer must
+   not exceed 120% of legacy and must fit the operator's approved budget.
+   Compare local latency/resource use separately, not against API cost zero.
+   Report every not-executed case, unknown usage and failure. Missing
+   measurements, public-only or simulated results do not meet this gate.
+3. **Controlled opt-in**: only after explicit review and approval, enable
+   `[server].compositional_chat = true` on a test deployment for selected
+   operators. Keep the existing advanced route selectable; unsupported
+   operations stay there. No automatic traffic duplication to cloud or
+   automatic fallback. Monitor confirmed wrong results, unexpected
+   limitations, latency and budget denials with existing sanitized telemetry.
+   Roll back by disabling the flag and restarting if a critical privacy,
+   accuracy, budget or stability issue occurs.
+4. **Broader activation**: separately reviewed change after the pilot and a
+   fresh paired acceptance. Never activate by merging these benchmarks;
+   maintain the compatibility route and operator rollback.
+
+The report's public numerical gate is informational and always sets
+`activation_authorized: false`. Real held-out inference, human review and a
+pilot remain pending. The thresholds above are proposed starting criteria,
+not measured performance claims.
+
 ## Verification
 
 From the repository root with Python 3.11 or later:
@@ -412,6 +522,7 @@ python -m unittest discover -s tests -p test_temporal_analytics.py -v
 python -m unittest discover -s tests -p test_analytical_presentation.py -v
 python -m unittest discover -s tests -p test_classification_analytics.py -v
 python -m unittest discover -s tests -p test_compositional_chat.py -v
+python -m unittest discover -s tests -p test_compositional_benchmark.py -v
 python -m unittest discover -s tests -v
 ```
 
