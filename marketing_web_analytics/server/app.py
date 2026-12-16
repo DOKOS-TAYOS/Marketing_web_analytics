@@ -125,7 +125,9 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/api/v1/ai/providers", dependencies=[Depends(authenticate)])
     def providers() -> list[dict]:
-        return [{"provider": key, "model": engine.model} for key, engine in engines.items()]
+        return [{"provider": key, "model": engine.model,
+                 **({"compositional": True} if settings.compositional_chat else {})}
+                for key, engine in engines.items()]
 
     def openai_budget() -> dict | None:
         engine = engines.get("openai")
@@ -214,10 +216,26 @@ def create_app(settings: Settings) -> FastAPI:
 
         documents = DocumentStore(private_database(settings.ai.state_directory, 'documents.sqlite'))
         engines = build_engines(settings.ai, telemetry=telemetry)
-        app.include_router(chat_router(engines, authenticate, dataset, documents, gate=gate))
+        classification = None
         if settings.taxonomy is not None:
-            from ..intelligence.semantic import LabelStore
+            from ..intelligence.semantic import LabelStore, label_scope
             labels = LabelStore(private_database(settings.ai.state_directory, "query-labels.sqlite"))
+            if settings.compositional_chat:
+                from ..intelligence.taxonomy import load_taxonomy
+                from ..intelligence.review import ReviewStore
+                from .classification_analytics import ClassificationContext
+                taxonomy = load_taxonomy(settings.taxonomy)
+                reviews = (ReviewStore(private_database(settings.analysis_state, "manual-labels.sqlite"))
+                           if settings.analysis_state is not None else None)
+
+                def classification(selected, engine):
+                    return ClassificationContext(
+                        taxonomy, documents, reviews, reviews, labels,
+                        label_scope(selected.id, taxonomy, engine),
+                    )
+        app.include_router(chat_router(engines, authenticate, dataset, documents, gate=gate,
+                                       compositional_enabled=settings.compositional_chat,
+                                       classification=classification))
     if settings.taxonomy is not None and settings.analysis_state is not None:
         from ..intelligence.jobs import JobRunner, JobStore
         from ..intelligence.taxonomy import load_taxonomy

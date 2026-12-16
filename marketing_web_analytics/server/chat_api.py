@@ -15,6 +15,8 @@ from ..ai.pipeline import InferenceEngine
 from ..ai.providers import ProviderError
 from ..ai.usage import BudgetExceeded
 from .request_body import read_json_body
+from .classification_analytics import ClassificationContext
+from .compositional_chat import answer_compositional
 from .settings import Dataset
 
 
@@ -35,7 +37,9 @@ def _progress_key(request: Request) -> ProgressKey | None:
 def chat_router(engines: dict[str, InferenceEngine], authenticate: Callable,
                 dataset: Callable[[str], Dataset],
                 documents: DocumentStore | None = None, *,
-                gate: BoundedSemaphore | None = None) -> APIRouter:
+                gate: BoundedSemaphore | None = None,
+                compositional_enabled: bool = False,
+                classification: Callable[[Dataset, InferenceEngine], ClassificationContext] | None = None) -> APIRouter:
     router = APIRouter(prefix="/api/v1", dependencies=[Depends(authenticate)])
     gate = gate if gate is not None else BoundedSemaphore(1)
 
@@ -45,11 +49,16 @@ def chat_router(engines: dict[str, InferenceEngine], authenticate: Callable,
         engine = engines.get(chat.provider)
         if engine is None:
             raise HTTPException(400, {"message": "Selected provider is not configured", "code": "provider_not_configured"})
+        if chat.compositional and not compositional_enabled:
+            raise HTTPException(400, {"message": "Compositional chat not enabled", "code": "compositional_disabled"})
         selected = dataset(chat.site_id)
         if not gate.acquire(blocking=False):
             raise HTTPException(429, {"message": "Another inference is in progress", "code": "inference_busy"})
         try:
             with progress.track(key):
+                if chat.compositional:
+                    context = classification(selected, engine) if classification is not None else None
+                    return answer_compositional(selected, chat, engine, context)
                 if chat.advanced:
                     return answer_agent(selected, chat, engine, documents)
                 return answer(selected, chat, engine, documents)

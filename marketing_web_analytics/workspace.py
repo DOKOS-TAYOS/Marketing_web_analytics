@@ -157,7 +157,9 @@ def load_workspace(path: Path, raw: dict | None = None) -> Workspace:
     acquisition = _table(data.get("acquisition", {}), set(), {"enabled"})
     if type(acquisition.get("enabled", False)) is not bool:
         raise ValueError("Invalid acquisition enabled flag")
-    server = _table(data["server"], {"data_root", "hosts", "username"}, {"port"})
+    server = _table(data["server"], {"data_root", "hosts", "username"}, {"port", "compositional_chat"})
+    if type(server.get("compositional_chat", False)) is not bool:
+        raise ValueError("Invalid compositional chat flag")
     root = _path(path.parent, server["data_root"])
     port = _integer(server.get("port", 8000), 1, 65535)
     google = None

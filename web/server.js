@@ -22,6 +22,20 @@ chatResultTable=function(value){
 };
 const sharedChatRichBlocks=chatRichBlocks;
 chatRichBlocks=function(blocks){
+ if(Array.isArray(blocks)&&blocks.length<=12&&blocks.some(b=>b?.type==="plain_text")){
+  const root=sharedChatRichBlocks([]);
+  for(const block of blocks){
+   if(block?.type==="plain_text"&&Array.isArray(block.lines)){
+    for(const line of block.lines)if(typeof line==="string")root.append(text("p",line));
+   }else if(block?.type==="classification_evidence"||block?.type==="plan_evidence"){
+    root.append(chatDetails(block.type==="classification_evidence"?"Evidencia de clasificación":"Plan interpretado",
+     text("pre",JSON.stringify(block.value,null,2))));
+   }else if(block?.type==="result"){
+    root.append(...sharedChatRichBlocks([block]).childNodes);
+   }
+  }
+  return root;
+ }
  if(!Array.isArray(blocks)||blocks.length>12||!blocks.some(block=>block?.type==="evidence"||block?.value?.topic_pages||block?.value?.quartiles))return sharedChatRichBlocks(blocks);
  const root=sharedChatRichBlocks([]);
  const topics=blocks.map(b=>b?.value).filter(v=>v?.topic_pages&&typeof v.summary_es==="string");
@@ -408,11 +422,13 @@ chatAdapter={
   if(!period)throw Error("Selecciona un intervalo de fechas válido.");
   const diagnosis=serverChatFailureReply(question,period);
   if(diagnosis)return diagnosis;
-  const advanced=$("chat-advanced").checked,epoch=chatEpoch;
-  const independent=$("chat-independent").checked||serverChatNewTopic(question);
+  const compositional=serverChatCompositional();
+  const advanced=!compositional&&$("chat-advanced").checked,epoch=chatEpoch;
+  const independent=compositional||$("chat-independent").checked||serverChatNewTopic(question);
   $("chat-independent").checked=false;
   if(independent)history=[];
   const body={provider,site_id:serverCurrent.id,...period,question,allow_cloud:allowCloud,history,advanced,allow_cloud_results:advanced&&allowCloud};
+  if(compositional){body.compositional=true;body.allow_previous_period=previousInput.checked;previousInput.checked=false;}
   while(history.length&&chatBytes(body)>16000){history.shift();pruneChatPlans(history);}
   const progress=startServerChatProgress();
   try{

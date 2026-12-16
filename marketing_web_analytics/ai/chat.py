@@ -94,6 +94,8 @@ class ChatRequest(BaseModel):
     history: list[ChatHistoryTurn] = []
     advanced: bool = False
     allow_cloud_results: bool = False
+    compositional: bool = False
+    allow_previous_period: bool = False
 
     @model_validator(mode="after")
     def check_request(self) -> Self:
@@ -102,6 +104,9 @@ class ChatRequest(BaseModel):
                 or not 1 <= len(self.site_id) <= 64
                 or self.start > self.end):
             raise ValueError("Invalid chat question, history, site or dates")
+        if (self.compositional and (self.history or self.advanced or self.allow_cloud_results)
+                or self.allow_previous_period and not self.compositional):
+            raise ValueError("Compositional chat requires independent scope and explicit mode")
         evidence: list[str] = []
         for turn in self.history:
             evidence.append(turn.question)

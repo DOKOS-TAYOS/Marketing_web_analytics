@@ -11,7 +11,20 @@ independentInput.type="checkbox";independentInput.id="chat-independent";
 contextLabel.append(independentInput,document.createTextNode(" Consulta independiente"));
 const contextStatus=text("span",null,"muted");
 contextStatus.id="chat-context-status";contextStatus.setAttribute("role","status");
-contextControls.append(contextLabel,contextStatus);
+const compositionalLabel=text("label",null,"chat-checkbox");
+compositionalLabel.hidden=true;
+const compositionalInput=document.createElement("input");
+compositionalInput.type="checkbox";compositionalInput.id="chat-compositional";
+compositionalLabel.append(compositionalInput,document.createTextNode(" Motor composicional (experimental, independiente)"));
+const previousLabel=text("label",null,"chat-checkbox");
+previousLabel.hidden=true;
+const previousInput=document.createElement("input");
+previousInput.type="checkbox";previousInput.id="chat-compositional-previous";
+previousLabel.append(previousInput,document.createTextNode(" Autorizar también el intervalo anterior de igual duración"));
+function serverChatCompositional(){
+ return compositionalInput.checked&&serverProfiles.some(p=>p.provider===$("chat-provider").value&&p.compositional===true);
+}
+contextControls.append(contextLabel,contextStatus,compositionalLabel,previousLabel);
 $("chat-message").before(contextControls);
 
 const SERVER_CHAT_TAG="server-chat-v2";
@@ -36,6 +49,7 @@ function serverChatStamp(result){
 // topics must not leak back into the next request.
 function serverChatUsable(result){
  if(!result||result._diagnostic_reply===true||result._context_usable===false)return false;
+ if(result.execution_mode==="compositional")return result.termination==="completed";
  if(result.termination&&result.termination!=="completed")return false;
  if(result.plan?.operation==="unsupported")return false;
  if(Array.isArray(result.blocks)){
@@ -103,6 +117,7 @@ function serverChatContextTurns(turns){
   const r=turn.result;
   if(r?._diagnostic_reply===true)continue;
   if(r?._context_start===true)eligible.length=0;
+  if(r?.execution_mode==="compositional"){eligible.length=0;continue;}
   if(serverChatUsable(r))eligible.push(turn);
   else eligible.length=0;
   if(r?._context_end===true)eligible.length=0;
@@ -218,7 +233,17 @@ function serverChatControls(){
  });
  serverChatSelect.replaceChildren(...options);serverChatSelect.value=String(serverChatSlot);
  const blocked=chatBusy||serverBusy||!chatScopeKey;
- $("chat-independent").disabled=blocked;
+ const available=serverProfiles.some(p=>p.provider===$("chat-provider").value&&p.compositional===true);
+ compositionalLabel.hidden=!available;
+ if(!available)compositionalInput.checked=false;
+ compositionalInput.disabled=blocked;
+ const enabled=serverChatCompositional();
+ previousLabel.hidden=!enabled;
+ previousInput.disabled=blocked||!enabled;
+ if(!enabled)previousInput.checked=false;
+ $("chat-advanced").disabled=enabled;
+ $("chat-independent").disabled=blocked||enabled;
+ if(enabled)$("chat-cloud-text").textContent="Autorizar solo la pregunta y fechas a OpenAI";
  serverChatSelect.disabled=blocked;
  $("chat-clear").disabled=blocked;
  serverChatDelete.disabled=blocked||!chatTurns.length;
@@ -232,6 +257,7 @@ chatHistoryStatus=function(){
   "Contexto activo: "+count+" pregunta"+(count===1?"":"s")+".":"La siguiente consulta empezará sin contexto.";
 };
 $("chat-independent").addEventListener("change",chatHistoryStatus);
+compositionalInput.addEventListener("change",syncChat);
 persistChat=function(){
  if(!chatScopeKey)return;
  if(chatTurns.length)chatMemory[chatScopeKey]={updated:Date.now(),turns:chatTurns.slice()};
@@ -239,7 +265,7 @@ persistChat=function(){
  serverChatSaveMemory();chatHistoryStatus();
 };
 chatContext=function(){
- if($("chat-independent").checked||serverChatNewTopic($("chat-question").value))return [];
+ if(serverChatCompositional()||$("chat-independent").checked||serverChatNewTopic($("chat-question").value))return [];
  return pruneChatPlans(serverChatContextTurns(chatTurns).map(t=>{
   const turn={question:t.question,plan:compactChatPlan(t.result.plan)};
   const dates=serverChatStamp(t.result);

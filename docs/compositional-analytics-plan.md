@@ -1,7 +1,8 @@
 # Compositional analytics development plan
 
-Status: incremental development. The new internal foundation is not enabled
-in the existing chatbot or exposed through a new HTTP endpoint.
+Status: opt-in integration in development. The compositional route is disabled
+by default. The existing authenticated chat endpoint and legacy engines remain
+available; production activation requires the benchmark and review gate.
 
 ## Motivation and scope
 
@@ -271,7 +272,7 @@ authenticated session ownership, browser integration, and language handling
 remain explicit activation work. No active chat, provider or endpoint
 behavior has changed.
 
-## Current increment: 4.6 (evidence categories and page anomalies)
+## Foundation: 4.6 (evidence categories and page anomalies)
 
 `server.classification_analytics.execute_classified` extends the existing
 compiled traffic plan with positive category conjunctions (`categories_all`
@@ -329,14 +330,74 @@ establish historical page content. The deterministic renderer includes
 classification limitations and anomaly counts, thresholds, evidence table
 and CTR chart, without accepting factual model prose.
 
-The active chatbot, HTTP/UI contract and provider adapters remain unchanged.
 Classified execution and anomaly screening are explicit internal entry
-points; session reuse and arbitrary interval comparisons with classification
-filters still require integration. Before a model benchmark, add a separate
-activation/integration increment (4.7) binding typed provider intents to the
-server-owned contexts, adapting deterministic results to the existing UI,
-testing consent and fallback behavior, and keeping the legacy route and
-rollback path. Do not equate foundation CI with end-to-end chatbot validation.
+points; the following increment binds them to the authenticated chat. Session
+reuse and arbitrary interval comparisons with classification filters remain
+separate work. Do not equate foundation CI with end-to-end chatbot validation.
+
+## Current increment: 4.7 (opt-in authenticated integration)
+
+The existing `POST /api/v1/chat` now accepts an explicit
+`compositional: true` only when the trusted server or workspace configuration
+sets `[server].compositional_chat = true`. The default remains false.
+Provider discovery advertises the capability only when configured. The server
+viewer offers an unchecked experimental mode; deselect it to return to the
+existing basic/advanced chat. Setting the flag to false and restarting is
+the administrator rollback. The portable viewer and its generated artifact
+are unchanged. No new endpoint, dependency, data migration or gateway route.
+
+Both existing provider profiles use their existing structured inference
+transport and schema. All fields in the planner's closed schema are required,
+with null or empty arrays for unused fields. The provider proposes one intent
+(count, rank, series, total, structural count/list, paired page comparison,
+or CTR anomaly screen); only the existing deterministic compiler/executors
+perform calculations. Literal URL keys and terms must appear in the current
+question. Category wording must be present in the question and uniquely match
+a locally configured category ID, label or alias. The taxonomy, cached labels,
+review store and document store are local trusted inputs, not sent to the
+provider. Query labels reuse the existing provider-specific cache scope.
+
+The selected dataset and interval are resolved by the authenticated server
+catalog; traffic uses logical identity, while graph HTTP statuses and
+redirects use raw identity. The immediately preceding equal-duration interval
+is available only when explicitly authorized by the separate
+`allow_previous_period` flag (unchecked in the viewer, one request at a
+time). No model-supplied dates, property, identity, result handles or options
+that bypass these restrictions. All compositional turns are independent;
+old conversation context is not transmitted, and compositional answers are
+not reused automatically by the compatibility route. Arbitrary relative or
+explicit date overrides, classified comparisons, session handles and multi-step
+plans are not yet exposed by this incremental route. An ambiguous/unsupported
+intent is explicit; validation, provider or budget failures use existing
+sanitized HTTP errors. No automatic fallback or second inference.
+
+One existing, budgeted structured inference per request (or an existing plan
+cache hit), with the same semaphore, provider token/transport caps, cloud
+consent and sensitive-text guard, ledger and configured per-run budget. The
+only inference context is the user's question, selected dates and previous
+period permission; no source rows, results, documents, dataset identifiers
+or taxonomy are included. The local execution receives the server-owned
+classification context. No free-form model answer or model-produced numbers.
+
+The server adapts `render_result` to existing table/chart blocks, limits
+windows to 250 rows (at most 499 daily chart points including gap sentinels),
+and renders deterministic statements as plain text, never Markdown or HTML.
+Plan evidence and classification provenance are separate plain-text details;
+the chart and table use the same calculated cells and retain null values.
+The block payload is bounded at 2 MiB. Existing browser-only history policy
+and storage limits remain unchanged. The schema, grounding checks and evidence
+presentation do not guarantee that the model understood every question;
+this is precisely the next benchmark gate.
+
+Independent synthetic HTTP tests exercise both provider profiles via the
+actual inference pipeline with mocked generation, exact cardinality,
+classified rank, query categories, graph statuses, anomaly, consent,
+authentication, same-origin checks, budget denial, invalid plans, unsupported
+intent and manual compatibility. The served Chromium smoke test checks real
+deterministic table/chart blocks and context isolation. Neither test sends
+private data or makes live inference calls. CI on the 4.6 head passed all
+three unit-test configurations and container smoke; 4.7 requires fresh CI
+on its own head.
 
 ## Verification
 
@@ -350,6 +411,7 @@ python -m unittest discover -s tests -p test_graph_analytics.py -v
 python -m unittest discover -s tests -p test_temporal_analytics.py -v
 python -m unittest discover -s tests -p test_analytical_presentation.py -v
 python -m unittest discover -s tests -p test_classification_analytics.py -v
+python -m unittest discover -s tests -p test_compositional_chat.py -v
 python -m unittest discover -s tests -v
 ```
 
@@ -365,7 +427,7 @@ established.
 
 ## Activation gate
 
-Do not enable the replacement automatically on merge of foundational modules.
+Do not enable the replacement automatically on merge of foundational or integration modules.
 Require a separately reviewed integration, compatible request/result contracts,
 passing native CI, paired held-out benchmark evidence and an explicit rollback
 path. Keep the existing provider budget and privacy gates unchanged.

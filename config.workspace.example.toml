@@ -6,6 +6,8 @@ data_root = "data"
 hosts = ["127.0.0.1", "localhost"]
 username = "operator"
 port = 8000
+# Experimental independent compositional chat. Keep off until benchmark review.
+compositional_chat = false
 
 [secrets]
 env_file = ".env"
