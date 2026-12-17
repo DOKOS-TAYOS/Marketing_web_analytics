@@ -1,25 +1,29 @@
 """Independent regressions for the archived ITCL follow-up findings."""
 
+import importlib.util
 import unittest
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from marketing_web_analytics.ai.chat import ChatRequest, answer
-from marketing_web_analytics.ai.evaluate_compositional import project
-from marketing_web_analytics.server.analytical_plan import CompiledPlan
-from marketing_web_analytics.server.compositional_chat import (
-    CompositionalIntent,
-    _compile,
+OPTIONAL = all(
+    importlib.util.find_spec(m) is not None for m in ("fastapi", "httpx", "pydantic")
 )
-from marketing_web_analytics.server.settings import Dataset
 
 FIRST = date(2026, 1, 1)
 
 
+@unittest.skipUnless(OPTIONAL, "Install the server and ai extras")
 class ItclFollowupFixTests(unittest.TestCase):
     def test_query_metric_filter_is_separate_from_page_population(self) -> None:
+        from marketing_web_analytics.ai.chat import ChatRequest
+        from marketing_web_analytics.server.analytical_plan import CompiledPlan
+        from marketing_web_analytics.server.compositional_chat import (
+            CompositionalIntent,
+            _compile,
+        )
+
         query = "Show queries with at least 61 impressions ranked by CTR."
         intent = CompositionalIntent.model_validate(
             {
@@ -63,6 +67,8 @@ class ItclFollowupFixTests(unittest.TestCase):
         self.assertIsNone(page_compiled.plan.query_min_impressions)
 
     def test_evaluator_projects_visible_ctr_and_weighted_position_labels(self) -> None:
+        from marketing_web_analytics.ai.evaluate_compositional import project
+
         table = {
             "columns": ["Query", "CTR (fraction)", "Weighted Position"],
             "rows": [["example term", 0.25, 4.5]],
@@ -75,6 +81,9 @@ class ItclFollowupFixTests(unittest.TestCase):
     def test_legacy_engine_refuses_contradictory_metric_filters_pre_inference(
         self,
     ) -> None:
+        from marketing_web_analytics.ai.chat import ChatRequest, answer
+        from marketing_web_analytics.server.settings import Dataset
+
         with TemporaryDirectory() as directory:
             graph = Path(directory) / "graph.json"
             dataset = Dataset("demo", "Demo", graph, None, None)
