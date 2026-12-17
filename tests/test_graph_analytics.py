@@ -104,6 +104,42 @@ class GraphPlanTests(unittest.TestCase):
             "operation": "count", "entity": "neighbor", "root": ALIAS, "direction": "outgoing",
         }, mode="logical")["value"], 1)
 
+    def test_two_way_neighbors_aliases_and_repeated_links(self) -> None:
+        # A redirect alias and its target contribute one logical endpoint.
+        # A bidirectional neighbor still contributes two directed pairs.
+        graph = build_graph(
+            ROOT,
+            "three-vertices",
+            [Page(ROOT, 200), Page(LIVE, 200), Page(ALIAS, 301)],
+            [(ROOT, LIVE), (ROOT, LIVE), (ROOT, ALIAS), (LIVE, ROOT), (ROOT, ROOT)],
+        )
+        graph["crawl"] = {
+            "acquisitions": [
+                {"redirects": [{"source": ALIAS, "target": LIVE, "status": 301}]}
+            ]
+        }
+        write_snapshot(self.dataset.graph, graph)
+        neighbors = {"entity": "neighbor", "root": ROOT, "direction": "both"}
+        self.assertEqual(self.run_plan({**neighbors, "operation": "count"})["value"], 2)
+        self.assertEqual(
+            self.run_plan({**neighbors, "operation": "count"}, mode="logical")["value"],
+            1,
+        )
+        self.assertEqual(
+            self.run_plan(
+                {**neighbors, "operation": "count", "entity": "hyperlink"},
+                mode="logical",
+            )["value"],
+            3,
+        )
+        listed = self.run_plan(
+            {**neighbors, "operation": "list", "limit": 1}, mode="logical"
+        )
+        self.assertEqual(
+            listed["items"], [{"key": LIVE, "status": 200, "observed": True}]
+        )
+        self.assertFalse(listed["has_next"])
+
     def test_redirect_sources_hops_and_unresolved_destinations(self) -> None:
         sources = self.run_plan({"operation": "list", "entity": "redirect_source", "limit": 20})
         self.assertEqual(sources["total_count"], 4)

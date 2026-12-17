@@ -21,6 +21,7 @@ from ..ai.chat_scope import (
     exact_url_literal,
     metric_clarification,
     temporal_scope_denied,
+    unavailable_traffic_metric,
     unquoted_prose,
 )
 from ..ai.pipeline import InferenceEngine, InferenceResult, RejectedInference, RunBudget
@@ -371,6 +372,90 @@ _GRAPH_LINK_COUNT = re.compile(
     re.IGNORECASE,
 )
 
+# Bind complete, explicit structural requests. A direction describes the edge
+# relative to the named root, regardless of subject order in the sentence.
+_ROOT_URL = r"""["'«“]?(?P<root>https?://[^\s"'«»“”<>]+)["'»”]?"""
+_OTHER_ENDPOINTS = re.compile(
+    r"(?P<count>cu[aá]nt[ao]s)\s+(?:p[aá]ginas?|urls?)\s+"
+    r"(?:(?:l[oó]gicas?|distintas?|[úu]nicas?)\s+)+"
+    r"|(?P<list>lista|muestra)\s+(?:las?\s+)?(?:primeras?\s+)?"
+    r"(?P<limit>[0-9]{1,3})\s+(?:p[aá]ginas?|urls?)\s+"
+    r"(?:l[oó]gicas?\s+)?(?:por orden alfab[eé]tico\s+)?",
+    re.IGNORECASE,
+)
+_EDGE_ENDPOINT = re.compile(
+    r"(?:(?:que\s+)?enlazan\s+(?:directamente\s+)?(?P<incoming>a|hacia)|"
+    r"(?:(?:que\s+)?reciben\s+un\s+enlace\s+(?:directo\s+)?|"
+    r"enlazadas?\s+(?:directamente\s+)?)(?P<outgoing>desde))\s+"
+    rf"{_ROOT_URL}\s*(?:,?\s*(?:sin\s+(?:contar|incluir)|excluy(?:e|endo)|excluida)"
+    r"\s+la\s+propia(?:\s+(?:url|p[aá]gina))?)?[?.]?",
+    re.IGNORECASE,
+)
+_BOTH_NEIGHBORS = re.compile(
+    r"cu[aá]ntos\s+vecinos\s+(?:(?:l[oó]gicos|distintos|[úu]nicos)\s+)*"
+    rf"tiene\s+{_ROOT_URL}\s+entre\s+enlaces\s+entrantes\s+y\s+salientes"
+    r"(?:\s+directos)?(?:,\s*sin\s+contar\s+la\s+propia(?:\s+url)?)?[?.]?",
+    re.IGNORECASE,
+)
+_REDIRECT_HOP_COUNT = re.compile(
+    r"(?:cu[aá]ntos|cuenta(?:\s+los)?)\s+saltos\s+(?:directos\s+)?"
+    r"de\s+redirecci[oó]n(?:\s+distintos)?(?:\s+(?:se observaron\s+)?en\s+el\s+rastreo)?"
+    r"(?:\s*\(origen,\s*destino\s+y\s+c[oó]digo\s+http\))?[?.]?",
+    re.IGNORECASE,
+)
+
+
+def _explicit_structure(question: str) -> GraphCount | GraphList | None:
+    prose = question.strip().lstrip("¿¡")
+    if _REDIRECT_HOP_COUNT.fullmatch(prose):
+        return GraphCount(
+            operation="graph_count",
+            entity="redirect_hop",
+            root=None,
+            direction=None,
+            statuses=[],
+            observed=None,
+        )
+    prefix = _OTHER_ENDPOINTS.match(prose)
+    if prefix is not None and (edge := _EDGE_ENDPOINT.fullmatch(prose, prefix.end())):
+        root = exact_url_literal(question, edge["root"])
+        if root is None:
+            return None
+        direction: Literal["incoming", "outgoing"] = (
+            "incoming" if edge["incoming"] else "outgoing"
+        )
+        if prefix["list"]:
+            return GraphList(
+                operation="graph_list",
+                entity="neighbor",
+                root=root,
+                direction=direction,
+                statuses=[],
+                observed=None,
+                limit=int(prefix["limit"]),
+                offset=0,
+            )
+        return GraphCount(
+            operation="graph_count",
+            entity="neighbor",
+            root=root,
+            direction=direction,
+            statuses=[],
+            observed=None,
+        )
+    if (match := _BOTH_NEIGHBORS.fullmatch(prose)) and (
+        root := exact_url_literal(question, match["root"])
+    ):
+        return GraphCount(
+            operation="graph_count",
+            entity="neighbor",
+            root=root,
+            direction="both",
+            statuses=[],
+            observed=None,
+        )
+    return None
+
 
 def _bind_rank(data: dict, question: str) -> None:
     prose = unquoted_prose(question)
@@ -539,7 +624,7 @@ def _compile(
     request: ChatRequest,
     context: ClassificationContext | None,
 ) -> tuple[CompiledPlan | CompiledGraphPlan | None, dict | None]:
-    choice = intent.intent
+    choice = _explicit_structure(request.question) or intent.intent
     if isinstance(choice, Unsupported):
         return None, None
     data = choice.model_dump()
@@ -723,6 +808,11 @@ def answer_compositional(
         return {**unsupported(READ_ONLY_MESSAGE), "decline_reason": "read_only"}
     if clarification := metric_clarification(request.question):
         return {**unsupported(clarification), "decline_reason": "metric_clarification"}
+    if unavailable_traffic_metric(request.question):
+        return {
+            **unsupported("Los datos guardados no incluyen la métrica solicitada."),
+            "decline_reason": "unsupported_metric",
+        }
     if request.provider == "openai":
         check_cloud_text(request.question)
     prompt = StructuredRequest(
@@ -839,7 +929,7 @@ def answer_compositional(
             break
     assert isinstance(inference.value, CompositionalIntent)
     choice = inference.value.intent
-    if retrying and isinstance(choice, Unsupported):
+    if retrying and isinstance(choice, Unsupported) and compiled is None:
         return population_limit("population_ambiguous")
     update_usage()
     if compiled is None:
@@ -884,7 +974,8 @@ def answer_compositional(
                 "type": "plan_evidence",
                 "value": {
                     "mode": choice.operation
-                    if isinstance(choice, (Compare, Anomaly))
+                    if not isinstance(compiled, CompiledGraphPlan)
+                    and isinstance(choice, (Compare, Anomaly))
                     else "selected",
                     "plan": data,
                     "change_direction": choice.direction
@@ -933,6 +1024,17 @@ def _execute(
     selected: DateInterval,
     context: ClassificationContext | None,
 ) -> dict:
+    if isinstance(compiled, CompiledGraphPlan):
+        raw = compiled.plan.statuses or compiled.plan.entity in (
+            "redirect_source",
+            "redirect_hop",
+        )
+        return compiled.execute(
+            dataset,
+            selected.start,
+            selected.end,
+            identity_mode="raw" if raw else "logical",
+        )
     classified = isinstance(compiled, CompiledPlan) and (
         compiled.plan.query_categories_all
         or any(c.categories_all for c in compiled.plan.any_of)
@@ -960,10 +1062,4 @@ def _execute(
         return execute_classified(
             compiled, dataset, selected.start, selected.end, context
         )
-    raw = isinstance(compiled, CompiledGraphPlan) and (
-        compiled.plan.statuses
-        or compiled.plan.entity in ("redirect_source", "redirect_hop")
-    )
-    return compiled.execute(
-        dataset, selected.start, selected.end, identity_mode="raw" if raw else "logical"
-    )
+    return compiled.execute(dataset, selected.start, selected.end)
