@@ -25,11 +25,26 @@ from .data import (
 from .settings import Dataset
 
 IdentityMode = Literal["raw", "logical"]
-RankMetric = Literal["clicks", "impressions"]
+RankMetric = Literal["clicks", "impressions", "ctr", "position"]
+RankOrder = Literal["asc", "desc"]
+RANK_EXPRESSIONS: Mapping[RankMetric, str] = MappingProxyType(
+    {
+        "clicks": "SUM(clicks)",
+        "impressions": "SUM(impressions)",
+        "ctr": "1.0 * SUM(clicks) / NULLIF(SUM(impressions), 0)",
+        "position": "SUM(position * impressions) / NULLIF(SUM(impressions), 0)",
+    }
+)
 CohortGroup = Literal["query", "day", "total"]
 MAX_POPULATION_PAGES = 100_000
 MAX_POPULATION_URL_BYTES = 32 * 1024**2
 MAX_WINDOW = 500
+
+
+def rank_order(metric: RankMetric, order: RankOrder | None) -> RankOrder:
+    if order is not None and order not in ("asc", "desc"):
+        raise ValueError("Invalid rank direction")
+    return order or ("asc" if metric == "position" else "desc")
 
 
 @dataclass(frozen=True)
@@ -63,7 +78,10 @@ class PagePopulation:
     members: frozenset[str]
 
     def __post_init__(self) -> None:
-        if not isinstance(self.members, frozenset) or not self.members <= self._snapshot.rows.keys():
+        if (
+            not isinstance(self.members, frozenset)
+            or not self.members <= self._snapshot.rows.keys()
+        ):
             raise ValueError("Invalid population membership")
 
     @property
@@ -86,7 +104,9 @@ class PagePopulation:
             ],
             "visible_coverage_complete": (
                 len(snapshot.coverage) == days
-                and all(status == "visible_exhausted" for _, status, _ in snapshot.coverage)
+                and all(
+                    status == "visible_exhausted" for _, status, _ in snapshot.coverage
+                )
             ),
             "total_count": self.count,
         }
@@ -105,17 +125,30 @@ class PagePopulation:
         min_clicks: int | None = None,
         max_clicks: int | None = None,
         min_impressions: int | None = None,
+        max_impressions: int | None = None,
     ) -> "PagePopulation":
         """Filter whole-page aggregates, before ranking or display.
 
         URL matching is literal and case-insensitive on the selected key.
         It is not topic classification, title search, or an alias search.
         """
-        for value in (min_clicks, max_clicks, min_impressions):
-            if value is not None and (type(value) is not int or not 0 <= value <= 2**53 - 1):
+        for value in (min_clicks, max_clicks, min_impressions, max_impressions):
+            if value is not None and (
+                type(value) is not int or not 0 <= value <= 2**53 - 1
+            ):
                 raise ValueError("Invalid aggregate threshold")
-        if min_clicks is not None and max_clicks is not None and min_clicks > max_clicks:
+        if (
+            min_clicks is not None
+            and max_clicks is not None
+            and min_clicks > max_clicks
+        ):
             raise ValueError("Inconsistent click thresholds")
+        if (
+            min_impressions is not None
+            and max_impressions is not None
+            and min_impressions > max_impressions
+        ):
+            raise ValueError("Inconsistent impression thresholds")
         if not isinstance(exclude_keys, frozenset):
             raise ValueError("Expected immutable excluded keys")
         if url_contains is not None and (
@@ -135,7 +168,12 @@ class PagePopulation:
                 if (term is None or term in key.casefold())
                 and (min_clicks is None or rows[key].clicks >= min_clicks)
                 and (max_clicks is None or rows[key].clicks <= max_clicks)
-                and (min_impressions is None or rows[key].impressions >= min_impressions)
+                and (
+                    min_impressions is None or rows[key].impressions >= min_impressions
+                )
+                and (
+                    max_impressions is None or rows[key].impressions <= max_impressions
+                )
             ),
         )
 
@@ -168,10 +206,17 @@ class PagePopulation:
             sum(row.weighted_position for row in rows),
         )
 
-    def window(self, *, sort: RankMetric = "impressions", limit: int = 50, offset: int = 0) -> dict:
+    def window(
+        self,
+        *,
+        sort: RankMetric = "impressions",
+        order: RankOrder | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
         """Rank the full population and only then return a bounded window."""
         if (
-            sort not in ("clicks", "impressions")
+            sort not in RANK_EXPRESSIONS
             or type(limit) is not int
             or not 1 <= limit <= MAX_WINDOW
             or type(offset) is not int
@@ -179,19 +224,33 @@ class PagePopulation:
         ):
             raise ValueError("Invalid population window")
         rows = self._snapshot.rows
-        keys = sorted(
-            self.members,
-            key=lambda key: (-(rows[key].clicks if sort == "clicks" else rows[key].impressions), key),
-        )
+        direction = rank_order(sort, order)
+        items = [
+            _metric(
+                key,
+                rows[key].clicks,
+                rows[key].impressions,
+                rows[key].weighted_position,
+            )
+            for key in self.members
+        ]
+
+        def ranking(row: dict) -> tuple[bool, int | float, str]:
+            value = row[sort]
+            return (
+                value is None,
+                (value or 0) * (-1 if direction == "desc" else 1),
+                row["key"],
+            )
+
+        items.sort(key=ranking)
         return {
             **self.metadata(),
             "sort": sort,
+            "sort_order": direction,
             "offset": offset,
             "has_next": offset + limit < self.count,
-            "items": [
-                _metric(key, rows[key].clicks, rows[key].impressions, rows[key].weighted_position)
-                for key in keys[offset:offset + limit]
-            ],
+            "items": items[offset : offset + limit],
         }
 
 
@@ -203,7 +262,11 @@ def _population_session(
     if identity_mode not in ("raw", "logical"):
         raise ValueError("Invalid page identity mode")
     uri, prop = _analytics_source(dataset)
-    identity = dataset_page_identity(dataset) if identity_mode == "logical" else EMPTY_PAGE_IDENTITY
+    identity = (
+        dataset_page_identity(dataset)
+        if identity_mode == "logical"
+        else EMPTY_PAGE_IDENTITY
+    )
     with _read_connection(uri, deadline_seconds=60) as connection:
         _register_page_identity(connection, identity)
         connection.execute("BEGIN")
@@ -211,8 +274,12 @@ def _population_session(
 
 
 def _read_population(
-    connection: sqlite3.Connection, dataset: Dataset, prop: str,
-    start: date, end: date, identity_mode: IdentityMode,
+    connection: sqlite3.Connection,
+    dataset: Dataset,
+    prop: str,
+    start: date,
+    end: date,
+    identity_mode: IdentityMode,
 ) -> PagePopulation:
     _range(start, end)
     column = "logical_page(page)" if identity_mode == "logical" else "page"
@@ -230,11 +297,19 @@ def _read_population(
             raise ValueError("Invalid stored page key")
         url_bytes += len(key.encode("utf-8"))
         if len(rows) >= MAX_POPULATION_PAGES or url_bytes > MAX_POPULATION_URL_BYTES:
-            raise ValueError("Analytical population exceeds bounds; narrow the interval")
+            raise ValueError(
+                "Analytical population exceeds bounds; narrow the interval"
+            )
         _metric(key, clicks, impressions, weighted)
         rows[key] = _PageMetric(clicks, impressions, weighted)
     snapshot = _PageSnapshot(
-        dataset.id, prop, start, end, identity_mode, tuple(coverage), MappingProxyType(rows)
+        dataset.id,
+        prop,
+        start,
+        end,
+        identity_mode,
+        tuple(coverage),
+        MappingProxyType(rows),
     )
     return PagePopulation(snapshot, frozenset(rows))
 
@@ -246,7 +321,10 @@ def _population_read(
     """Keep cohort selection and subsequent aggregation in one read snapshot."""
     _range(start, end)
     with _population_session(dataset, identity_mode) as (connection, prop):
-        yield connection, _read_population(connection, dataset, prop, start, end, identity_mode)
+        yield (
+            connection,
+            _read_population(connection, dataset, prop, start, end, identity_mode),
+        )
 
 
 def load_page_population(
@@ -271,9 +349,14 @@ def aggregate_cohort(
     group: CohortGroup,
     identity_mode: IdentityMode = "logical",
     sort: RankMetric = "impressions",
+    order: RankOrder | None = None,
     limit: int = 50,
     offset: int = 0,
     query_selector: Callable[[frozenset[str]], frozenset[str]] | None = None,
+    query_min_clicks: int | None = None,
+    query_max_clicks: int | None = None,
+    query_min_impressions: int | None = None,
+    query_max_impressions: int | None = None,
 ) -> dict:
     """Aggregate all observations in a server-selected page cohort.
 
@@ -286,11 +369,38 @@ def aggregate_cohort(
     if (
         group not in ("query", "day", "total")
         or (query_selector is not None and group != "query")
-        or sort not in ("clicks", "impressions")
+        or sort not in RANK_EXPRESSIONS
+        or (group != "query" and (order is not None or sort in ("ctr", "position")))
         or type(limit) is not int
         or not 1 <= limit <= MAX_WINDOW
         or type(offset) is not int
         or not 0 <= offset <= MAX_POPULATION_PAGES
+        or any(
+            value is not None
+            and (type(value) is not int or not 0 <= value <= 2**53 - 1)
+            for value in (
+                query_min_clicks,
+                query_max_clicks,
+                query_min_impressions,
+                query_max_impressions,
+            )
+        )
+        or any(
+            value is not None
+            for value in (
+                query_min_clicks,
+                query_max_clicks,
+                query_min_impressions,
+                query_max_impressions,
+            )
+        )
+        and group != "query"
+        or query_min_clicks is not None
+        and query_max_clicks is not None
+        and query_min_clicks > query_max_clicks
+        or query_min_impressions is not None
+        and query_max_impressions is not None
+        and query_min_impressions > query_max_impressions
     ):
         raise ValueError("Invalid cohort aggregation")
     with _population_read(dataset, start, end, identity_mode) as (connection, universe):
@@ -305,9 +415,10 @@ def aggregate_cohort(
         )
         page_key = "logical_page(page)" if identity_mode == "logical" else "page"
         group_key = {"query": "query", "day": "day", "total": "'total'"}[group]
-        order = (
-            ("SUM(clicks) DESC" if sort == "clicks" else "SUM(impressions) DESC")
-            + ", query"
+        direction = rank_order(sort, order)
+        expression = RANK_EXPRESSIONS[sort]
+        ordering = (
+            f"({expression}) IS NULL, ({expression}) {direction.upper()}, query"
             if group == "query"
             else group_key
         )
@@ -317,15 +428,13 @@ def aggregate_cohort(
         connection.create_function(
             "cohort_member", 1, lambda key: int(key in members), deterministic=True
         )
-        where = (
-            "property=? AND day BETWEEN ? AND ? "
-            f"AND cohort_member({page_key})=1"
-        )
+        where = f"property=? AND day BETWEEN ? AND ? AND cohort_member({page_key})=1"
         if query_selector is not None:
             terms = set()
             term_bytes = 0
             for (term,) in connection.execute(
-                f"SELECT DISTINCT query FROM observation WHERE {where} LIMIT 100001", args
+                f"SELECT DISTINCT query FROM observation WHERE {where} LIMIT 100001",
+                args,
             ):
                 if type(term) is not str or len(term) > 8192:
                     raise ValueError("Invalid stored query key")
@@ -335,19 +444,41 @@ def aggregate_cohort(
                 terms.add(term)
             candidates = frozenset(terms)
             selected_terms = query_selector(candidates)
-            if type(selected_terms) is not frozenset or not selected_terms <= candidates:
+            if (
+                type(selected_terms) is not frozenset
+                or not selected_terms <= candidates
+            ):
                 raise ValueError("Invalid query selection")
             connection.create_function(
-                "query_member", 1, lambda key: int(key in selected_terms), deterministic=True
+                "query_member",
+                1,
+                lambda key: int(key in selected_terms),
+                deterministic=True,
             )
             where += " AND query_member(query)=1"
+        having_parts = []
+        having_values = []
+        for value, expression in (
+            (query_min_clicks, "SUM(clicks) >= ?"),
+            (query_max_clicks, "SUM(clicks) <= ?"),
+            (query_min_impressions, "SUM(impressions) >= ?"),
+            (query_max_impressions, "SUM(impressions) <= ?"),
+        ):
+            if value is not None:
+                having_parts.append(expression)
+                having_values.append(value)
+        having = " HAVING " + " AND ".join(having_parts) if having_parts else ""
+        grouped = (
+            f"SELECT {group_key} FROM observation WHERE {where} GROUP BY 1{having}"
+        )
         count = connection.execute(
-            f"SELECT COUNT(DISTINCT {group_key}) FROM observation WHERE {where}", args
+            f"SELECT COUNT(*) FROM ({grouped})", (*args, *having_values)
         ).fetchone()[0]
         rows = connection.execute(
             f"SELECT {group_key}, SUM(clicks), SUM(impressions), SUM(position*impressions) "
-            f"FROM observation WHERE {where} GROUP BY 1 ORDER BY {order} LIMIT ? OFFSET ?",
-            (*args, limit, offset),
+            f"FROM observation WHERE {where} GROUP BY 1{having} "
+            f"ORDER BY {ordering} LIMIT ? OFFSET ?",
+            (*args, *having_values, limit, offset),
         ).fetchall()
         items = []
         for key, clicks, impressions, weighted in rows:
@@ -360,6 +491,7 @@ def aggregate_cohort(
             **metadata,
             "group": group,
             "sort": sort if group == "query" else None,
+            **({"sort_order": direction} if group == "query" else {}),
             "total_count": count,
             "offset": offset,
             "has_next": offset + limit < count,

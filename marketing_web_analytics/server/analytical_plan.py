@@ -11,13 +11,20 @@ from datetime import date
 from typing import Literal
 from urllib.parse import urlsplit
 
-from .graph_analytics import GRAPH_ENTITIES, CompiledGraphPlan, GraphPlan, parse_graph_plan
+from .graph_analytics import (
+    GRAPH_ENTITIES,
+    CompiledGraphPlan,
+    GraphPlan,
+    parse_graph_plan,
+)
 from .populations import (
     MAX_POPULATION_PAGES,
     MAX_WINDOW,
+    RANK_EXPRESSIONS,
     IdentityMode,
     PagePopulation,
     RankMetric,
+    RankOrder,
     aggregate_cohort,
     load_page_population,
 )
@@ -78,9 +85,14 @@ def _keys(values: tuple[str, ...]) -> None:
 
 
 def _categories(values: tuple[str, ...]) -> None:
-    if type(values) is not tuple or len(values) > MAX_TERMS or any(
-        type(value) is not str or re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", value) is None
-        for value in values
+    if (
+        type(values) is not tuple
+        or len(values) > MAX_TERMS
+        or any(
+            type(value) is not str
+            or re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", value) is None
+            for value in values
+        )
     ):
         raise ValueError("Invalid category IDs")
 
@@ -101,6 +113,7 @@ class PopulationClause:
     max_clicks: int | None = None
     min_impressions: int | None = None
     categories_all: tuple[str, ...] = ()
+    max_impressions: int | None = None
 
     def __post_init__(self) -> None:
         _terms(self.url_all)
@@ -109,8 +122,15 @@ class PopulationClause:
         if self.exact_keys is not None:
             _keys(self.exact_keys)
         _keys(self.exclude_keys)
-        for value in (self.min_clicks, self.max_clicks, self.min_impressions):
-            if value is not None and (type(value) is not int or not 0 <= value <= 2**53 - 1):
+        for value in (
+            self.min_clicks,
+            self.max_clicks,
+            self.min_impressions,
+            self.max_impressions,
+        ):
+            if value is not None and (
+                type(value) is not int or not 0 <= value <= 2**53 - 1
+            ):
                 raise ValueError("Invalid aggregate threshold")
         if (
             self.min_clicks is not None
@@ -118,6 +138,12 @@ class PopulationClause:
             and self.min_clicks > self.max_clicks
         ):
             raise ValueError("Inconsistent click thresholds")
+        if (
+            self.min_impressions is not None
+            and self.max_impressions is not None
+            and self.min_impressions > self.max_impressions
+        ):
+            raise ValueError("Inconsistent impression thresholds")
 
 
 @dataclass(frozen=True)
@@ -131,6 +157,11 @@ class AnalyticalPlan:
     limit: int | None = None
     offset: int = 0
     query_categories_all: tuple[str, ...] = ()
+    rank_order: RankOrder | None = None
+    query_min_clicks: int | None = None
+    query_max_clicks: int | None = None
+    query_min_impressions: int | None = None
+    query_max_impressions: int | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -148,11 +179,43 @@ class AnalyticalPlan:
         _categories(self.query_categories_all)
         if self.query_categories_all and self.entity != "query":
             raise ValueError("Query categories require query analytics")
+        query_bounds = (
+            self.query_min_clicks,
+            self.query_max_clicks,
+            self.query_min_impressions,
+            self.query_max_impressions,
+        )
+        if any(value is not None for value in query_bounds) and (
+            self.entity != "query" or self.operation != "rank"
+        ):
+            raise ValueError("Query aggregate thresholds require query ranking")
+        if any(
+            value is not None
+            and (type(value) is not int or not 0 <= value <= 2**53 - 1)
+            for value in query_bounds
+        ):
+            raise ValueError("Invalid query aggregate threshold")
+        if (
+            self.query_min_clicks is not None
+            and self.query_max_clicks is not None
+            and self.query_min_clicks > self.query_max_clicks
+        ) or (
+            self.query_min_impressions is not None
+            and self.query_max_impressions is not None
+            and self.query_min_impressions > self.query_max_impressions
+        ):
+            raise ValueError("Inconsistent query aggregate thresholds")
         if self.operation == "count":
             if self.metric is not None:
                 raise ValueError("A cardinality has no traffic metric")
-        elif type(self.metric) is not str or self.metric not in ("clicks", "impressions"):
-            raise ValueError("Expected clicks or impressions")
+        elif type(self.metric) is not str or self.metric not in (
+            RANK_EXPRESSIONS if self.operation == "rank" else ("clicks", "impressions")
+        ):
+            raise ValueError("Unsupported analytical metric")
+        if self.rank_order is not None and (
+            self.operation != "rank" or self.rank_order not in ("asc", "desc")
+        ):
+            raise ValueError("Invalid rank direction")
         if type(self.offset) is not int or not 0 <= self.offset <= MAX_POPULATION_PAGES:
             raise ValueError("Invalid analytical offset")
         if self.operation in ("rank", "series"):
@@ -170,8 +233,15 @@ def _object(value: object, allowed: set[str], required: set[str]) -> dict:
 
 def _parse_clause(value: object) -> PopulationClause:
     fields = {
-        "url_all", "url_none", "exact_keys", "exclude_keys",
-        "min_clicks", "max_clicks", "min_impressions", "categories_all",
+        "url_all",
+        "url_none",
+        "exact_keys",
+        "exclude_keys",
+        "min_clicks",
+        "max_clicks",
+        "min_impressions",
+        "max_impressions",
+        "categories_all",
     }
     data = _object(value, fields, set()).copy()
     for key in ("url_all", "url_none", "exact_keys", "exclude_keys", "categories_all"):
@@ -189,11 +259,28 @@ def _parse_clause(value: object) -> PopulationClause:
 
 def parse_plan(value: object) -> AnalyticalPlan | GraphPlan:
     """Parse strict JSON-compatible data, without reading any dataset."""
-    if type(value) is dict and type(value.get("entity")) is str and value["entity"] in GRAPH_ENTITIES:
+    if (
+        type(value) is dict
+        and type(value.get("entity")) is str
+        and value["entity"] in GRAPH_ENTITIES
+    ):
         return parse_graph_plan(value)
     data = _object(
         value,
-        {"operation", "entity", "any_of", "metric", "limit", "offset", "query_categories_all"},
+        {
+            "operation",
+            "entity",
+            "any_of",
+            "metric",
+            "limit",
+            "offset",
+            "query_categories_all",
+            "rank_order",
+            "query_min_clicks",
+            "query_max_clicks",
+            "query_min_impressions",
+            "query_max_impressions",
+        },
         {"operation", "entity", "any_of"},
     ).copy()
     clauses = data["any_of"]
@@ -219,11 +306,19 @@ class CompiledPlan:
             raise ValueError("Expected a validated analytical plan")
 
     def select(
-        self, universe: PagePopulation, *,
+        self,
+        universe: PagePopulation,
+        *,
         category_members: Mapping[str, frozenset[str]] | None = None,
     ) -> PagePopulation:
-        required = {category for clause in self.plan.any_of for category in clause.categories_all}
-        if required and (category_members is None or not required <= category_members.keys()):
+        required = {
+            category
+            for clause in self.plan.any_of
+            for category in clause.categories_all
+        }
+        if required and (
+            category_members is None or not required <= category_members.keys()
+        ):
             raise ValueError("Page classification evidence required")
         selected = universe.restrict(frozenset())
         for clause in self.plan.any_of:
@@ -235,6 +330,7 @@ class CompiledPlan:
                 min_clicks=clause.min_clicks,
                 max_clicks=clause.max_clicks,
                 min_impressions=clause.min_impressions,
+                max_impressions=clause.max_impressions,
             )
             for term in clause.url_all:
                 subset = subset.select(url_contains=term)
@@ -247,24 +343,38 @@ class CompiledPlan:
         return selected
 
     def execute(
-        self, dataset: Dataset, start: date, end: date, *, identity_mode: IdentityMode = "logical"
+        self,
+        dataset: Dataset,
+        start: date,
+        end: date,
+        *,
+        identity_mode: IdentityMode = "logical",
     ) -> dict:
         """Run only the operation represented by the plan, never a fallback."""
-        if self.plan.query_categories_all or any(clause.categories_all for clause in self.plan.any_of):
+        if self.plan.query_categories_all or any(
+            clause.categories_all for clause in self.plan.any_of
+        ):
             raise ValueError("Classification context required; use execute_classified")
         return self._execute_selected(dataset, start, end, identity_mode, self.select)
 
     def _execute_selected(
-        self, dataset: Dataset, start: date, end: date, identity_mode: IdentityMode,
+        self,
+        dataset: Dataset,
+        start: date,
+        end: date,
+        identity_mode: IdentityMode,
         selector: Callable[[PagePopulation], PagePopulation],
-        *, query_selector: Callable[[frozenset[str]], frozenset[str]] | None = None,
+        *,
+        query_selector: Callable[[frozenset[str]], frozenset[str]] | None = None,
     ) -> dict:
         """Internal trusted selector hook for scoped conversational state."""
         plan = self.plan
         if plan.query_categories_all and query_selector is None:
             raise ValueError("Query classification context required")
         if plan.entity == "page":
-            universe = load_page_population(dataset, start, end, identity_mode=identity_mode)
+            universe = load_page_population(
+                dataset, start, end, identity_mode=identity_mode
+            )
             population = selector(universe)
             universe._require_same_snapshot(population)
             result = population.metadata()
@@ -276,21 +386,40 @@ class CompiledPlan:
                 result["metrics"] = metrics
                 result["value"] = None if metrics is None else metrics[plan.metric]
             else:
-                assert plan.operation == "rank" and plan.metric is not None and plan.limit is not None
-                result = population.window(sort=plan.metric, limit=plan.limit, offset=plan.offset)
+                assert (
+                    plan.operation == "rank"
+                    and plan.metric is not None
+                    and plan.limit is not None
+                )
+                result = population.window(
+                    sort=plan.metric,
+                    order=plan.rank_order,
+                    limit=plan.limit,
+                    offset=plan.offset,
+                )
                 result["population_count"] = population.count
         else:
             assert plan.entity in ("query", "day")
             result = aggregate_cohort(
-                dataset, start, end, selector,
-                group=plan.entity, identity_mode=identity_mode,
+                dataset,
+                start,
+                end,
+                selector,
+                group=plan.entity,
+                identity_mode=identity_mode,
                 sort=plan.metric or "impressions",
+                order=plan.rank_order,
                 limit=plan.limit if plan.limit is not None else 1,
-                offset=plan.offset, query_selector=query_selector,
+                offset=plan.offset,
+                query_selector=query_selector,
+                query_min_clicks=plan.query_min_clicks,
+                query_max_clicks=plan.query_max_clicks,
+                query_min_impressions=plan.query_min_impressions,
+                query_max_impressions=plan.query_max_impressions,
             )
             if plan.operation == "count":
                 # A scalar count is independent of the internal one-row window.
-                for field in ("items", "sort", "offset", "has_next"):
+                for field in ("items", "sort", "sort_order", "offset", "has_next"):
                     result.pop(field)
                 result["value"] = result["total_count"]
         return {

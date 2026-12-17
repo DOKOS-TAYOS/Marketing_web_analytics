@@ -2,17 +2,17 @@
 
 import hashlib
 import json
+from collections.abc import Callable
+from dataclasses import dataclass
 from time import monotonic
 from uuid import uuid4
-from dataclasses import dataclass
-from collections.abc import Callable
 
 from pydantic import BaseModel
 
 from ..telemetry import Telemetry
 from .cache import InferenceCache
 from .providers import ProviderError, StructuredProvider, StructuredRequest, Usage
-from .usage import BudgetExceeded, MAX_NANOS, Rates, UsageLedger
+from .usage import MAX_NANOS, BudgetExceeded, Rates, UsageLedger
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,12 @@ class InferenceResult:
     usage: Usage
     cached: bool
     cost_nanos: int | None
+
+
+class RejectedInference(ValueError):
+    """A validation rejection that keeps usage available to a bounded retry."""
+
+    attempt: InferenceResult | None = None
 
 
 @dataclass
@@ -70,15 +76,37 @@ class InferenceEngine:
     classification_batch_size: int = 12
     classification_max_output_tokens: int | None = None
 
-    def run(self, request: StructuredRequest, *, scope: str,
-            cloud_allowed: bool = False,
-            validate: Callable[[BaseModel], None] | None = None,
-            run_budget: RunBudget | None = None) -> InferenceResult:
+    def run(
+        self,
+        request: StructuredRequest,
+        *,
+        scope: str,
+        cloud_allowed: bool = False,
+        validate: Callable[[BaseModel], None] | None = None,
+        run_budget: RunBudget | None = None,
+    ) -> InferenceResult:
         started = monotonic()
         attempt = uuid4().hex
-        task = request.name if request.name in {"chat_plan", "chat_agent", "query_labels", "label_batch", "query_label_batch"} else "other"
-        common = {"attempt_id": attempt, "provider": self.provider.kind,
-                  "model": self.model, "revision": self.revision, "task": task}
+        task = (
+            request.name
+            if request.name
+            in {
+                "chat_plan",
+                "chat_agent",
+                "compositional_plan",
+                "query_labels",
+                "label_batch",
+                "query_label_batch",
+            }
+            else "other"
+        )
+        common = {
+            "attempt_id": attempt,
+            "provider": self.provider.kind,
+            "model": self.model,
+            "revision": self.revision,
+            "task": task,
+        }
         reservation = None
         estimate = 0
         called = False
@@ -91,15 +119,28 @@ class InferenceEngine:
         provider_reason = None
         cloud = self.provider.kind == "openai"
         try:
-            if cloud and (not cloud_allowed or self.ledger is None or self.rates is None):
+            if cloud and (
+                not cloud_allowed or self.ledger is None or self.rates is None
+            ):
                 error = "permission_or_configuration"
-                raise ValueError("Cloud inference requires explicit permission and budget configuration")
+                raise ValueError(
+                    "Cloud inference requires explicit permission and budget configuration"
+                )
             route, encoded = self.provider.encode(self.model, request)
             if self.cache is not None:
-                key = hashlib.sha256(json.dumps([
-                    self.provider.kind, self.provider.base_url, self.revision, scope, route,
-                    hashlib.sha256(encoded).hexdigest(),
-                ], ensure_ascii=False).encode("utf-8")).hexdigest()
+                key = hashlib.sha256(
+                    json.dumps(
+                        [
+                            self.provider.kind,
+                            self.provider.base_url,
+                            self.revision,
+                            scope,
+                            route,
+                            hashlib.sha256(encoded).hexdigest(),
+                        ],
+                        ensure_ascii=False,
+                    ).encode("utf-8")
+                ).hexdigest()
                 cached = self.cache.get(key)
                 if cached is not None:
                     try:
@@ -109,25 +150,40 @@ class InferenceEngine:
                     except ValueError:
                         pass
                     else:
-                        outcome, error, usage, cost = "cache_hit", None, Usage(0, 0, 0), 0
+                        outcome, error, usage, cost = (
+                            "cache_hit",
+                            None,
+                            Usage(0, 0, 0),
+                            0,
+                        )
                         return InferenceResult(value, usage, True, cost)
             if cloud:
                 assert self.ledger is not None and self.rates is not None
-                estimate = self.rates.cost(len(encoded) + 2048, self.provider.max_output_tokens)
+                estimate = self.rates.cost(
+                    len(encoded) + 2048, self.provider.max_output_tokens
+                )
                 assert estimate is not None
                 estimate = max(1, estimate)
                 if run_budget is not None:
                     run_budget.check(estimate)
-                reservation = self.ledger.reserve(estimate, monthly_limit=self.monthly_limit,
-                                                  per_call_limit=self.per_call_limit)
+                reservation = self.ledger.reserve(
+                    estimate,
+                    monthly_limit=self.monthly_limit,
+                    per_call_limit=self.per_call_limit,
+                )
                 if run_budget is not None:
                     run_budget.hold(estimate)
             if self.telemetry is not None:
-                self.telemetry.emit("ai_started", **common, reservation_id=reservation,
-                                    reserved_nanos=estimate, request_bytes=len(encoded),
-                                    input_rate=self.rates.input if self.rates else None,
-                                    output_rate=self.rates.output if self.rates else None,
-                                    cached_input_rate=self.rates.cached_input if self.rates else None)
+                self.telemetry.emit(
+                    "ai_started",
+                    **common,
+                    reservation_id=reservation,
+                    reserved_nanos=estimate,
+                    request_bytes=len(encoded),
+                    input_rate=self.rates.input if self.rates else None,
+                    output_rate=self.rates.output if self.rates else None,
+                    cached_input_rate=self.rates.cached_input if self.rates else None,
+                )
             called = True
             provider_started = monotonic()
             try:
@@ -145,15 +201,22 @@ class InferenceEngine:
             if reservation is not None:
                 assert self.ledger is not None and self.rates is not None
                 try:
-                    cost = self.rates.cost(usage.input_tokens, usage.output_tokens,
-                                           usage.cached_input_tokens)
+                    cost = self.rates.cost(
+                        usage.input_tokens,
+                        usage.output_tokens,
+                        usage.cached_input_tokens,
+                    )
                 except ValueError:
                     cost = None
                 self.ledger.settle(reservation, cost)
                 if run_budget is not None:
                     run_budget.settle(estimate, cost)
             if validate is not None:
-                validate(value)
+                try:
+                    validate(value)
+                except RejectedInference as exc:
+                    exc.attempt = InferenceResult(value, usage, False, cost)
+                    raise
             if self.cache is not None:
                 self.cache.put(key, value.model_dump_json())
             outcome, error = "success", None
@@ -172,10 +235,20 @@ class InferenceEngine:
             raise
         finally:
             if self.telemetry is not None:
-                self.telemetry.emit("ai_finished", **common, reservation_id=reservation,
-                                    reserved_nanos=estimate, provider_called=called,
-                                    outcome=outcome, error=error, http_status=http_status, provider_ms=provider_ms,
-                                    provider_reason=provider_reason,
-                                    elapsed_ms=round((monotonic() - started) * 1000, 2),
-                                    input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
-                                    cached_input_tokens=usage.cached_input_tokens, cost_nanos=cost)
+                self.telemetry.emit(
+                    "ai_finished",
+                    **common,
+                    reservation_id=reservation,
+                    reserved_nanos=estimate,
+                    provider_called=called,
+                    outcome=outcome,
+                    error=error,
+                    http_status=http_status,
+                    provider_ms=provider_ms,
+                    provider_reason=provider_reason,
+                    elapsed_ms=round((monotonic() - started) * 1000, 2),
+                    input_tokens=usage.input_tokens,
+                    output_tokens=usage.output_tokens,
+                    cached_input_tokens=usage.cached_input_tokens,
+                    cost_nanos=cost,
+                )

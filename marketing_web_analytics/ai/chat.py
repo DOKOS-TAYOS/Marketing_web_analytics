@@ -8,8 +8,10 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from ..chat_progress import report_progress
 from ..intelligence.documents import DocumentStore
 from ..server.data import aggregate, graph_data, logical_graph_data
+from ..server.population_intent import PopulationIntentError, explicit_population
 from ..server.settings import Dataset
-from .chat_feedback import unsupported_basic, empty_metrics
+from .chat_feedback import empty_metrics, unsupported_basic
+from .chat_scope import DATE_SCOPE_MESSAGE, temporal_scope_denied
 from .pipeline import InferenceEngine, RunBudget
 from .privacy import check_cloud_text
 from .providers import StructuredRequest
@@ -24,7 +26,14 @@ class ChatPlan(BaseModel):
     """All fields are required for strict OpenAI schema compatibility."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    operation: Literal["metrics", "page_contains", "compare_previous", "graph_overview", "search_content", "unsupported"]
+    operation: Literal[
+        "metrics",
+        "page_contains",
+        "compare_previous",
+        "graph_overview",
+        "search_content",
+        "unsupported",
+    ]
     group: Literal["page", "query", "day", "total"]
     sort: Literal["clicks", "impressions", "ctr", "position"]
     page: str | None
@@ -36,26 +45,39 @@ class ChatPlan(BaseModel):
         if not 1 <= self.limit <= 50:
             raise ValueError("Invalid plan limit")
         for value in (self.page, self.query):
-            if value is not None and (not 1 <= len(value) <= 1024
-                                      or any(ord(c) < 32 for c in value)):
+            if value is not None and (
+                not 1 <= len(value) <= 1024 or any(ord(c) < 32 for c in value)
+            ):
                 raise ValueError("Invalid exact filter")
         if self.operation in {"graph_overview", "unsupported"} and (
-                self.page is not None or self.query is not None):
+            self.page is not None or self.query is not None
+        ):
             raise ValueError("Unexpected filter for operation")
-        if self.operation == "search_content" and (self.page is not None or self.query is None
-                                                   or len(self.query) > 200):
+        if self.operation == "search_content" and (
+            self.page is not None or self.query is None or len(self.query) > 200
+        ):
             raise ValueError("Content search requires a literal term")
-        if self.operation == "page_contains" and (self.group != "page" or self.page is not None
-                or self.query is None or not self.query.strip() or len(self.query) > 200):
-            raise ValueError("Related page ranking requires a literal term and page grouping")
+        if self.operation == "page_contains" and (
+            self.group != "page"
+            or self.page is not None
+            or self.query is None
+            or not self.query.strip()
+            or len(self.query) > 200
+        ):
+            raise ValueError(
+                "Related page ranking requires a literal term and page grouping"
+            )
         if self.operation == "compare_previous" and self.group != "total":
             raise ValueError("Comparison only supports totals")
         return self
 
 
 def _valid_question(value: str) -> bool:
-    return (1 <= len(value.strip()) <= MAX_QUESTION and len(value) <= MAX_QUESTION
-            and not any(ord(char) < 32 and char not in "\r\n\t" for char in value))
+    return (
+        1 <= len(value.strip()) <= MAX_QUESTION
+        and len(value) <= MAX_QUESTION
+        and not any(ord(char) < 32 and char not in "\r\n\t" for char in value)
+    )
 
 
 class ChatHistoryTurn(BaseModel):
@@ -77,8 +99,8 @@ class ChatHistoryTurn(BaseModel):
         if not _valid_question(self.question):
             raise ValueError("Invalid history question")
         if (self.start is None) != (self.end is None) or (
-                self.start is not None and self.end is not None
-                and self.start > self.end):
+            self.start is not None and self.end is not None and self.start > self.end
+        ):
             raise ValueError("Invalid historical date metadata")
         return self
 
@@ -99,19 +121,28 @@ class ChatRequest(BaseModel):
 
     @model_validator(mode="after")
     def check_request(self) -> Self:
-        if (not _valid_question(self.question)
-                or len(self.history) > MAX_HISTORY_TURNS
-                or not 1 <= len(self.site_id) <= 64
-                or self.start > self.end):
+        if (
+            not _valid_question(self.question)
+            or len(self.history) > MAX_HISTORY_TURNS
+            or not 1 <= len(self.site_id) <= 64
+            or self.start > self.end
+        ):
             raise ValueError("Invalid chat question, history, site or dates")
-        if (self.compositional and (self.history or self.advanced or self.allow_cloud_results)
-                or self.allow_previous_period and not self.compositional):
-            raise ValueError("Compositional chat requires independent scope and explicit mode")
+        if (
+            self.compositional
+            and (self.history or self.advanced or self.allow_cloud_results)
+            or self.allow_previous_period
+            and not self.compositional
+        ):
+            raise ValueError(
+                "Compositional chat requires independent scope and explicit mode"
+            )
         evidence: list[str] = []
         for turn in self.history:
             evidence.append(turn.question)
             if turn.plan is not None and any(
-                value is not None and not any(value in question for question in evidence)
+                value is not None
+                and not any(value in question for question in evidence)
                 for value in (turn.plan.page, turn.plan.query)
             ):
                 raise ValueError("History filter lacks user-supplied evidence")
@@ -161,9 +192,11 @@ Never invent a filter; if not explicitly provided, use null.
 
 
 def _coverage(result: dict) -> dict:
-    return {"requested_days": result["requested_days"],
-            "collected_days": len(result["coverage"]),
-            "capped_days": sum(day["status"] == "row_cap" for day in result["coverage"])}
+    return {
+        "requested_days": result["requested_days"],
+        "collected_days": len(result["coverage"]),
+        "capped_days": sum(day["status"] == "row_cap" for day in result["coverage"]),
+    }
 
 
 def _period(rows: list[dict], coverage: list[dict], start: date, end: date) -> dict:
@@ -171,18 +204,24 @@ def _period(rows: list[dict], coverage: list[dict], start: date, end: date) -> d
     selected = [row for row in rows if lo <= row["key"] <= hi]
     clicks = sum(row["clicks"] for row in selected)
     impressions = sum(row["impressions"] for row in selected)
-    weighted = sum(row["position"] * row["impressions"] for row in selected
-                   if row["position"] is not None)
+    weighted = sum(
+        row["position"] * row["impressions"]
+        for row in selected
+        if row["position"] is not None
+    )
     return {
-        "start": lo, "end": hi,
+        "start": lo,
+        "end": hi,
         "clicks": clicks if selected else None,
         "impressions": impressions if selected else None,
         "ctr": clicks / impressions if impressions else None,
         "position": weighted / impressions if impressions else None,
-        "coverage": _coverage({
-            "requested_days": (end - start).days + 1,
-            "coverage": [day for day in coverage if lo <= day["day"] <= hi],
-        }),
+        "coverage": _coverage(
+            {
+                "requested_days": (end - start).days + 1,
+                "coverage": [day for day in coverage if lo <= day["day"] <= hi],
+            }
+        ),
     }
 
 
@@ -194,121 +233,268 @@ def _compare(dataset: Dataset, request: ChatRequest, plan: ChatPlan) -> dict:
     previous_end = request.start - timedelta(days=1)
     # Read both adjacent periods in the same SQLite transaction. No missing day
     # is filled with zero; a period with no visible rows has unknown totals.
-    result = aggregate(dataset, previous_start, request.end, "day",
-                       page=plan.page, query=plan.query, limit=None)
-    previous = _period(result["items"], result["coverage"], previous_start, previous_end)
+    result = aggregate(
+        dataset,
+        previous_start,
+        request.end,
+        "day",
+        page=plan.page,
+        query=plan.query,
+        limit=None,
+    )
+    previous = _period(
+        result["items"], result["coverage"], previous_start, previous_end
+    )
     current = _period(result["items"], result["coverage"], request.start, request.end)
-    complete = all(p["coverage"]["collected_days"] == p["coverage"]["requested_days"]
-                   and p["coverage"]["capped_days"] == 0 for p in (current, previous))
+    complete = all(
+        p["coverage"]["collected_days"] == p["coverage"]["requested_days"]
+        and p["coverage"]["capped_days"] == 0
+        for p in (current, previous)
+    )
     delta = {}
     if complete:
         for key in ("clicks", "impressions", "ctr", "position"):
             a, b = current[key], previous[key]
             if a is not None and b is not None:
                 delta[key] = a - b
-    return {"property": result["property"], "page": plan.page, "query": plan.query,
-            "current": current, "previous": previous, "delta": delta,
-            "comparable_coverage": complete}
+    return {
+        "property": result["property"],
+        "page": plan.page,
+        "query": plan.query,
+        "current": current,
+        "previous": previous,
+        "delta": delta,
+        "comparable_coverage": complete,
+    }
 
 
-def answer(dataset: Dataset, request: ChatRequest, engine: InferenceEngine,
-           documents: DocumentStore | None = None, *,
-           run_budget: RunBudget | None = None) -> dict:
+def answer(
+    dataset: Dataset,
+    request: ChatRequest,
+    engine: InferenceEngine,
+    documents: DocumentStore | None = None,
+    *,
+    run_budget: RunBudget | None = None,
+) -> dict:
     if request.site_id != dataset.id or request.provider != engine.provider.kind:
         raise ValueError("Inconsistent chat scope")
+    if request.provider == "openai" and not request.allow_cloud:
+        raise ValueError("Cloud inference requires explicit permission")
+    if temporal_scope_denied(request):
+        return {
+            "site_id": dataset.id,
+            "answer": DATE_SCOPE_MESSAGE,
+            "plan": None,
+            "data": None,
+            "provider": request.provider,
+            "model": engine.model,
+            "cached": False,
+            "cost_nanos": 0,
+            "usage": {"input_tokens": 0, "output_tokens": 0, "cached_input_tokens": 0},
+            "termination": "unsupported",
+            "decline_reason": "date_scope",
+            "warnings": [],
+        }
+    try:
+        explicit_population(request.question)
+    except PopulationIntentError as exc:
+        if str(exc) == "population_contradictory":
+            message = "Las condiciones de filtrado se contradicen. Revisa los límites o las exclusiones."
+            return {
+                "site_id": dataset.id,
+                "answer": message,
+                "plan": None,
+                "data": None,
+                "provider": request.provider,
+                "model": engine.model,
+                "cached": False,
+                "cost_nanos": 0,
+                "usage": {
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "cached_input_tokens": 0,
+                },
+                "termination": "unsupported",
+                "decline_reason": "population_contradictory",
+                "warnings": [],
+            }
     if request.provider == "openai":
-        if not request.allow_cloud:
-            raise ValueError("Cloud inference requires explicit permission")
-        for question in [*(turn.question for turn in request.history), request.question]:
+        for question in [
+            *(turn.question for turn in request.history),
+            request.question,
+        ]:
             check_cloud_text(question)
     questions = [*(turn.question for turn in request.history), request.question]
-    context: dict = {"question": request.question.strip(), "start": request.start.isoformat(),
-                     "end": request.end.isoformat()}
+    context: dict = {
+        "question": request.question.strip(),
+        "start": request.start.isoformat(),
+        "end": request.end.isoformat(),
+    }
     if request.history:
         context["history"] = [turn.context() for turn in request.history]
-    instructions = _INSTRUCTIONS + _LOCAL_INSTRUCTIONS if request.provider == "llama_cpp" else _INSTRUCTIONS
+    instructions = (
+        _INSTRUCTIONS + _LOCAL_INSTRUCTIONS
+        if request.provider == "llama_cpp"
+        else _INSTRUCTIONS
+    )
     prompt = StructuredRequest(instructions, context, ChatPlan, "chat_plan")
+
     def validate(candidate: BaseModel) -> None:
         plan = ChatPlan.model_validate(candidate.model_dump(), strict=True)
         # Filters must come from user text, never from an assistant claim or invented identifier.
-        if any(value is not None and not any(value in question for question in questions)
-               for value in (plan.page, plan.query)):
-            raise ValueError("The proposed exact filter is not present in user questions")
+        if any(
+            value is not None and not any(value in question for question in questions)
+            for value in (plan.page, plan.query)
+        ):
+            raise ValueError(
+                "The proposed exact filter is not present in user questions"
+            )
 
     report_progress("planning")
-    inference = engine.run(prompt, scope=f"{PROMPT_VERSION}:{dataset.id}",
-                           cloud_allowed=request.allow_cloud, validate=validate, run_budget=run_budget)
+    inference = engine.run(
+        prompt,
+        scope=f"{PROMPT_VERSION}:{dataset.id}",
+        cloud_allowed=request.allow_cloud,
+        validate=validate,
+        run_budget=run_budget,
+    )
     plan = ChatPlan.model_validate(inference.value.model_dump(), strict=True)
-    warning = ("Métricas de filas visibles página-consulta, no búsquedas únicas "
-               "ni demanda total del mercado. Los días ausentes no son ceros.")
-    result: dict = {"site_id": dataset.id, "plan": plan.model_dump(),
-                    "provider": request.provider, "model": engine.model,
-                    "cached": inference.cached, "cost_nanos": inference.cost_nanos,
-                    "usage": {"input_tokens": inference.usage.input_tokens,
-                              "output_tokens": inference.usage.output_tokens,
-                              "cached_input_tokens": inference.usage.cached_input_tokens}}
+    warning = (
+        "Métricas de filas visibles página-consulta, no búsquedas únicas "
+        "ni demanda total del mercado. Los días ausentes no son ceros."
+    )
+    result: dict = {
+        "site_id": dataset.id,
+        "plan": plan.model_dump(),
+        "provider": request.provider,
+        "model": engine.model,
+        "cached": inference.cached,
+        "cost_nanos": inference.cost_nanos,
+        "usage": {
+            "input_tokens": inference.usage.input_tokens,
+            "output_tokens": inference.usage.output_tokens,
+            "cached_input_tokens": inference.usage.cached_input_tokens,
+        },
+    }
     if plan.operation == "unsupported":
-        return {**result, "answer": unsupported_basic(),
-                "data": None, "warnings": []}
+        return {**result, "answer": unsupported_basic(), "data": None, "warnings": []}
     if plan.operation == "graph_overview":
         report_progress("graph_overview")
         graph, _ = logical_graph_data(dataset)
-        return {**result, "answer": "Resumen del último grafo registrado.",
-                "data": {"site": graph["site"], "crawl_id": graph["crawl_id"],
-                         "created_at": graph["created_at"], "coverage": graph["coverage"],
-                         "pages": len(graph["nodes"]), "links": len(graph["edges"]),
-                         "error_pages": sum(bool(n.get("error")) or (n.get("status") or 0) >= 400
-                                            for n in graph["nodes"])},
-                "warnings": ["El grafo es una observación histórica; las fechas de Google no lo filtran."]}
+        return {
+            **result,
+            "answer": "Resumen del último grafo registrado.",
+            "data": {
+                "site": graph["site"],
+                "crawl_id": graph["crawl_id"],
+                "created_at": graph["created_at"],
+                "coverage": graph["coverage"],
+                "pages": len(graph["nodes"]),
+                "links": len(graph["edges"]),
+                "error_pages": sum(
+                    bool(n.get("error")) or (n.get("status") or 0) >= 400
+                    for n in graph["nodes"]
+                ),
+            },
+            "warnings": [
+                "El grafo es una observación histórica; las fechas de Google no lo filtran."
+            ],
+        }
     if plan.operation == "search_content":
         if documents is None:
-            return {**result, "answer": "No hay almacenamiento documental disponible. Prueba una búsqueda por URL o título en el modo avanzado.",
-                    "data": None, "warnings": []}
+            return {
+                **result,
+                "answer": "No hay almacenamiento documental disponible. Prueba una búsqueda por URL o título en el modo avanzado.",
+                "data": None,
+                "warnings": [],
+            }
         report_progress("search_content")
         graph = graph_data(dataset)
         registered = {node["url"] for node in graph["nodes"]}
         assert plan.query is not None
-        matches = documents.search(dataset.id, graph["crawl_id"], plan.query, limit=plan.limit)
+        matches = documents.search(
+            dataset.id, graph["crawl_id"], plan.query, limit=plan.limit
+        )
         matches = [item for item in matches if item["url"] in registered]
-        return {**result, "answer": ("Coincidencias literales en documentos almacenados." if matches else
-                            "No encontré coincidencias en los documentos almacenados. Prueba otro término; esto no demuestra que el tema no exista en la web."),
-                "data": {"documents": matches, "crawl_id": graph["crawl_id"],
-                         "term": plan.query},
-                "warnings": ["Solo se busca en páginas recuperadas previamente; "
-                             "no se consulta Internet ni se envían documentos al modelo."]}
+        return {
+            **result,
+            "answer": (
+                "Coincidencias literales en documentos almacenados."
+                if matches
+                else "No encontré coincidencias en los documentos almacenados. Prueba otro término; esto no demuestra que el tema no exista en la web."
+            ),
+            "data": {
+                "documents": matches,
+                "crawl_id": graph["crawl_id"],
+                "term": plan.query,
+            },
+            "warnings": [
+                "Solo se busca en páginas recuperadas previamente; "
+                "no se consulta Internet ni se envían documentos al modelo."
+            ],
+        }
     if dataset.database is None:
-        return {**result, "answer": "Esta web no dispone de datos de Search Console. Puedes consultar su estructura o seleccionar otra web con datos recogidos.",
-                "data": None, "warnings": []}
+        return {
+            **result,
+            "answer": "Esta web no dispone de datos de Search Console. Puedes consultar su estructura o seleccionar otra web con datos recogidos.",
+            "data": None,
+            "warnings": [],
+        }
     if plan.operation == "compare_previous":
         report_progress("compare_previous")
         comparison = _compare(dataset, request, plan)
         warnings = [warning]
         if not comparison["comparable_coverage"]:
             warnings.append("Cobertura incompleta; no se calculan diferencias.")
-        return {**result, "answer": "Comparación con el intervalo inmediatamente anterior.",
-                "data": comparison, "warnings": warnings}
+        return {
+            **result,
+            "answer": "Comparación con el intervalo inmediatamente anterior.",
+            "data": comparison,
+            "warnings": warnings,
+        }
     related = plan.operation == "page_contains"
     report_progress("page_contains" if related else "metrics")
-    metrics = aggregate(dataset, request.start, request.end, plan.group, page=plan.page,
-                        query=None if related else plan.query,
-                        page_contains=plan.query if related else None,
-                        limit=366 if plan.group == "day" else plan.limit,
-                        sort=plan.sort, whole_series=plan.group == "day")
+    metrics = aggregate(
+        dataset,
+        request.start,
+        request.end,
+        plan.group,
+        page=plan.page,
+        query=None if related else plan.query,
+        page_contains=plan.query if related else None,
+        limit=366 if plan.group == "day" else plan.limit,
+        sort=plan.sort,
+        whole_series=plan.group == "day",
+    )
     warnings = [warning]
     if related:
-        warnings.append("Se buscan coincidencias literales en URL o título y se agregan todas "
-                        "las consultas visibles de cada página. Sin filas no significa cero clics.")
+        warnings.append(
+            "Se buscan coincidencias literales en URL o título y se agregan todas "
+            "las consultas visibles de cada página. Sin filas no significa cero clics."
+        )
     if metrics.get("bucket_days", 1) > 1:
-        warnings.append(f"Serie agrupada en bloques de {metrics['bucket_days']} días para representar "
-                        "todo el intervalo; las etiquetas indican el inicio de cada bloque.")
+        warnings.append(
+            f"Serie agrupada en bloques de {metrics['bucket_days']} días para representar "
+            "todo el intervalo; las etiquetas indican el inicio de cada bloque."
+        )
     coverage = _coverage(metrics)
-    if coverage["collected_days"] != coverage["requested_days"] or coverage["capped_days"]:
+    if (
+        coverage["collected_days"] != coverage["requested_days"]
+        or coverage["capped_days"]
+    ):
         warnings.append("El intervalo contiene días no recogidos o limitados.")
     # Keep detailed coverage for ordinary intervals; send exact counts for
     # very long histories instead of making every chat response grow by day.
     if len(metrics["coverage"]) > 366:
         metrics["coverage_summary"] = coverage
         metrics.pop("coverage")
-    return {**result, "answer": ("Resultados de la consulta solicitada." if metrics["items"]
-                                 else empty_metrics(coverage)),
-            "data": metrics, "warnings": warnings}
+    return {
+        **result,
+        "answer": (
+            "Resultados de la consulta solicitada."
+            if metrics["items"]
+            else empty_metrics(coverage)
+        ),
+        "data": metrics,
+        "warnings": warnings,
+    }

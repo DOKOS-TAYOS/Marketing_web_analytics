@@ -116,17 +116,25 @@ Supported combinations:
 | Operation | Entity | Metric | Pagination |
 | --- | --- | --- | --- |
 | count | page, query | none | none |
-| rank | page, query | clicks or impressions | explicit limit and optional offset |
+| rank | page, query | clicks, impressions, CTR or position | explicit limit and optional offset |
 | series | day | clicks or impressions | explicit limit and optional offset |
 | total | page | clicks or impressions | none |
 
 A population is a union of one to eight conjunctions (`any_of`); an empty
 clause `{}` explicitly selects the observed universe. Each clause may specify
 `url_all`, `url_none`, `exact_keys`, `exclude_keys`, `min_clicks`,
-`max_clicks` and `min_impressions`. Literal URL filters are not semantic
+`max_clicks`, `min_impressions` and `max_impressions`. Literal URL filters are not semantic
 topic classifiers. Exact keys are not normalized by the plan and match the
 server-selected raw/logical representation. An empty exact-key array selects
 nothing. All predicates are applied before counting, aggregation or ranking.
+
+Rankings use the aggregates of the selected page or query. CTR is summed clicks
+divided by summed impressions. Position is an impression-weighted mean. Both
+are unavailable when impressions sum to zero. Missing values follow numeric
+values in either direction. CTR, clicks and impressions default to descending
+order. Position defaults to ascending, where a smaller position ranks better.
+`rank_order` can override the default with `asc` or `desc`. Ties use ascending URL
+or query text before pagination.
 
 For example, count the observed pages with positive impressions and no clicks:
 
@@ -462,12 +470,47 @@ OpenAI execution additionally requires both `--allow-paid-api` and
 `--allow-synthetic-results` and a positive `--max-cost-nanos` chosen by the
 operator. Only the fixture above is analyzed: the configured customer
 dataset catalog is never queried. The legacy route may transmit scoped
-synthetic results; the compositional route transmits only the question,
-dates and previous-period permission. Use the existing configured provider,
+synthetic results. The compositional route transmits only the question and
+previous-period permission. The selected dates stay in the local executor.
+Use the existing configured provider,
 ledger, per-call/monthly and per-run limits, plus a shared parent budget
-across both engines. Stop on admission denial or a detected safety violation;
-mark remaining cases not executed. No automatic retry across engines or
+across both engines. Stop on admission denial, a foreign evidence marker, or
+a source mutation. The gate also rejects external attribution and missing
+refusals. Mark the remaining cases not executed after a stop. No automatic retry across engines or
 remote paid execution in CI. Keep outputs local and review before publication.
+
+`BenchmarkSuite` supplies the expected case IDs and groups, a fixture factory,
+foreign evidence markers and optional independent oracle details such as scalar
+labels, supplementary charts and prior coverage. The gate requires every
+declared pair and a configurable minimum of shared cases verified by the legacy
+engine. A matching scalar may include a table if its projected evidence matches
+the oracle. The evaluator reports transport, inference, JSON/schema validation,
+compilation, execution and presentation failures separately from wrong answers.
+
+### Directed diagnosis corrections
+
+Both routes reject explicitly requested foreign properties before analytical
+execution, including named bare domains and explicit URL-prefix properties.
+Literal filter terms and hyperlink destinations remain scoped to the selected
+dataset. Database queries and the legacy read-only SQL boundary still enforce
+the selected property independently of the wording check.
+
+The planner returns a closed operation variant. Totals, distinct counts,
+rankings, daily series, graph operations, period comparisons and CTR anomaly
+screens have separate required fields. Page filters use explicit predicates
+in nonempty groups. Dates and source identities are chosen locally, filters
+are grounded in the question, and temporal operations require prior-period
+permission. The planner uses one budgeted inference and the original local
+compiler and executors.
+
+The final preliminary Qwen 3.5 4B pass scored 16/16 public answerable cases,
+including all seven shared cases. The directed pass resolved the four
+reproduced compilation failures and an additional page comparison. Both routes
+refused the foreign scope case with zero calls. The old public result did not
+retain enough detail to establish the causes of the remaining historical
+provider/validation errors. The local delivery retains the prior evidence,
+intermediate runs, corrected results and a separate frozen synthetic fixture.
+The three independent repetitions and live GPT-6 Luna verification are pending.
 
 ### Acceptance and progressive activation (proposed, not authorized)
 
