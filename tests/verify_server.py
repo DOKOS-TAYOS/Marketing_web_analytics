@@ -82,7 +82,7 @@ def main() -> None:
         taxonomy.write_text('version="browser"\n[[categories]]\nid="product"\ndimension="topic"\n'
                             'label="Product"\naliases=["product"]\n', encoding="utf-8")
         settings = Settings((dataset, history, hierarchy, redirects), ("127.0.0.1",), "operator", "x" * 24, ai,
-                            taxonomy, root)
+                            taxonomy, root, compositional_chat=True)
         app = create_app(settings)
         plan = ChatPlan(operation="metrics", group="query", sort="clicks",
                         page=None, query=None, limit=10)
@@ -99,6 +99,19 @@ def main() -> None:
             if request.data.get("question") == "Top queries by clicks":
                 # Give the real browser time to observe the optional progress read.
                 time.sleep(2.5)
+            if request.name == "compositional_plan":
+                if request.data != {
+                    "question": "Rank pages by clicks",
+                    "previous_period_allowed": False,
+                }:
+                    raise RuntimeError("Unexpected compositional inference context")
+                return request.schema.model_validate({
+                    "intent": {
+                        "operation": "rank", "entity": "page", "metric": "clicks",
+                        "limit": 1, "offset": 0, "population": [],
+                        "query_categories_all": [],
+                    },
+                }, strict=True), Usage(10, 5)
             if request.name == "chat_agent":
                 if request.schema is LocalPlanStep:
                     if request.data["question"].startswith("Total "):
@@ -138,8 +151,8 @@ def main() -> None:
                     subprocess.run(["node", str(Path(__file__).with_name("verify_server.mjs")),
                                     browser, f"http://127.0.0.1:{port}/", str(root)],
                                    timeout=60, check=True)
-                    if generate.call_count != 10:
-                        raise RuntimeError("Expected prior seven inferences plus three full-history planner calls")
+                    if generate.call_count != 11:
+                        raise RuntimeError("Expected ten legacy and one compositional inference")
                     if (len(history_context) != 3 or history_context[1]["start"] != "2024-01-01"
                             or history_context[1]["history"][0]["start"] != history_context[0]["start"]
                             or history_context[2]["history"] or history_context[2]["start"] != "2024-01-01"):

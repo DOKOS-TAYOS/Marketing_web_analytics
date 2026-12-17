@@ -31,6 +31,7 @@ class Settings:
     analysis_state: Path | None = None
     telemetry_state: Path | None = None
     acquisition_workspace: Workspace | None = field(default=None, repr=False)
+    compositional_chat: bool = False
 
 
 def _path(root: Path, value: object) -> Path:
@@ -64,8 +65,11 @@ def _load_settings(path: Path, config: dict) -> Settings:
     if not {"server", "datasets"} <= set(config) <= {"server", "datasets", "ai", "intelligence", "observability"}:
         raise ValueError("Expected server and datasets tables")
     server = config["server"]
-    if not isinstance(server, dict) or set(server) != {"data_root", "hosts", "username"}:
+    if not isinstance(server, dict) or not {"data_root", "hosts", "username"} <= set(server) <= {"data_root", "hosts", "username", "compositional_chat"}:
         raise ValueError("Invalid server configuration keys")
+    compositional_chat = server.get("compositional_chat", False)
+    if type(compositional_chat) is not bool:
+        raise ValueError("Invalid compositional chat flag")
     root_value = server["data_root"]
     if not isinstance(root_value, str) or not root_value:
         raise ValueError("Invalid data root")
@@ -138,4 +142,4 @@ def _load_settings(path: Path, config: dict) -> Settings:
         if (telemetry_state / "telemetry.sqlite").resolve() in sources:
             raise ValueError("Telemetry state must not overwrite source datasets")
     return Settings(tuple(datasets), tuple(hosts), username, password, ai, taxonomy,
-                    analysis_state, telemetry_state)
+                    analysis_state, telemetry_state, compositional_chat=compositional_chat)

@@ -357,6 +357,19 @@ try{
  await evaluate("$('chat-clear').click();$('chat-question').value='Total full history new chat';$('chat-question').dispatchEvent(new Event('input'));$('chat-send').click()");
  await wait("!chatBusy&&chatTurns.length===1","new chat full interval");
  await check("chatScopeKey!==historyChatKey&&chatTurns[0].result.blocks[0].value.rows[0][1]===50702&&chatTurns[0].result._chat_dates.start==='2024-01-01'","full history in new chat");
+ await evaluate("serverProfiles=[{provider:'llama_cpp',model:'synthetic-model',compositional:true}];chooseAiProvider('llama_cpp');$('chat-compositional').click();$('chat-question').value='Rank pages by clicks';$('chat-question').dispatchEvent(new Event('input'))");
+ await check("!$('chat-compositional').disabled&&$('chat-advanced').disabled&&chatContext().length===0","compositional mode is explicit and independent");
+ await evaluate("$('chat-send').click()");
+ await wait("!chatBusy&&chatTurns.length===2","compositional chat in existing viewer");
+ await check(`(()=>{
+  const result=chatTurns[1].result,turn=$("chat-results").lastElementChild,table=result.blocks[1].value,chart=result.blocks[2].value;
+  return result.execution_mode==="compositional"&&result.termination==="completed"&&
+   table.rows[0][1]===50702&&chart.series[0].values[0]===50702&&
+   turn.querySelector("table tbody tr")!==null&&turn.querySelector("figure.chat-chart svg")!==null&&
+   turn.textContent.includes("502/502")&&turn.textContent.includes("Plan interpretado");
+ })()`,"deterministic evidence rendered in real browser");
+ await evaluate("$('chat-compositional').click()");
+ await check("!$('chat-advanced').disabled&&chatContext().length===0","manual compatibility route without compositional history");
  await evaluate("document.querySelector('[data-view=pages]').click();$('apply').click()");
  await wait("!serverBusy&&analytics?.days===502","explicit viewer application");
  await check("analytics.coverage.length===502&&analystData.records.length===50702&&analystData.allPages.get('https://example.com/products').impressions===101404","server full history totals");
