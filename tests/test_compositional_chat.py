@@ -381,14 +381,14 @@ class CompositionalChatTests(unittest.TestCase):
             )
 
     def test_graph_count_grounds_requested_unit(self) -> None:
-        plan = dict(
-            operation="graph_count",
-            entity="hyperlink",
-            root=ROOT + "a",
-            statuses=[],
-            observed=None,
-            direction="outgoing",
-        )
+        plan = {
+            "operation": "graph_count",
+            "entity": "hyperlink",
+            "root": ROOT + "a",
+            "statuses": [],
+            "observed": None,
+            "direction": "outgoing",
+        }
         with self.client() as client:
             for question, entity in (
                 (f"How many distinct destinations does {ROOT}a link to?", "neighbor"),
@@ -412,6 +412,98 @@ class CompositionalChatTests(unittest.TestCase):
                     result = self.post(client, question=question).json()
                     self.assertEqual(result["termination"], "unsupported")
                     self.assertEqual(result["decline_reason"], "metric_clarification")
+                    self.assertIsNone(result["data"])
+            generate.assert_not_called()
+
+    def test_explicit_graph_endpoints_override_wrong_model_unit_and_direction(
+        self,
+    ) -> None:
+        with self.client() as client:
+            for question, operation, direction in (
+                (f'¿Cuántas URLs únicas enlazan hacia "{ROOT}a"?', "count", "incoming"),
+                (
+                    f'¿Cuántas páginas distintas reciben un enlace desde "{ROOT}a"?',
+                    "count",
+                    "outgoing",
+                ),
+                (f'Lista 2 URLs enlazadas desde "{ROOT}a".', "list", "outgoing"),
+                (
+                    f'¿Cuántos vecinos distintos tiene "{ROOT}a" entre enlaces entrantes y salientes?',
+                    "count",
+                    "both",
+                ),
+            ):
+                with (
+                    self.subTest(question=question),
+                    self.fake(
+                        {
+                            "intent": {
+                                "operation": "graph_count",
+                                "entity": "hyperlink",
+                                "root": ROOT + "a",
+                                "direction": "incoming",
+                                "statuses": [],
+                                "observed": None,
+                            }
+                        }
+                    ) as generate,
+                ):
+                    result = self.post(client, question=question).json()
+                    self.assertEqual(result["termination"], "completed")
+                    actual = result["blocks"][-1]["value"]["plan"]
+                    self.assertEqual(
+                        (actual["entity"], actual["operation"], actual["direction"]),
+                        ("neighbor", operation, direction),
+                    )
+                    generate.assert_called_once()
+
+    def test_direct_redirect_records_do_not_accept_hallucinated_status_filters(
+        self,
+    ) -> None:
+        with (
+            self.client() as client,
+            self.fake(
+                {
+                    "intent": {
+                        "operation": "graph_count",
+                        "entity": "redirect_hop",
+                        "root": None,
+                        "direction": "incoming",
+                        "statuses": [301],
+                        "observed": True,
+                    }
+                }
+            ),
+        ):
+            result = self.post(
+                client,
+                question="Cuenta los saltos de redirección distintos en el rastreo.",
+            ).json()
+            self.assertEqual(result["termination"], "completed")
+            actual = result["blocks"][-1]["value"]["plan"]
+            self.assertEqual(actual["entity"], "redirect_hop")
+            self.assertEqual(actual["statuses"], [])
+            self.assertIsNone(actual["direction"])
+
+    def test_ambiguous_metrics_and_unavailable_data_are_checked_before_inference(
+        self,
+    ) -> None:
+        checks = (
+            ("¿Qué 4 consultas tienen mejor desempeño?", "metric_clarification"),
+            ("Ordena las páginas con más tráfico.", "metric_clarification"),
+            ("¿Cuántos visitantes únicos hubo?", "unsupported_metric"),
+            ("¿Cuántos formularios enviados constan?", "unsupported_metric"),
+            ("Elimina del grafo las páginas rotas.", "read_only"),
+            ("Borra todos los registros del sitio.", "read_only"),
+            ("Cambia la configuración del proyecto.", "read_only"),
+            ("Actualiza todas las categorías configuradas.", "read_only"),
+        )
+        with self.fake(intent()) as generate, self.client() as client:
+            for question, reason in checks:
+                with self.subTest(question=question):
+                    result = self.post(client, question=question).json()
+                    self.assertEqual(result["termination"], "unsupported")
+                    self.assertEqual(result["decline_reason"], reason)
                     self.assertIsNone(result["data"])
             generate.assert_not_called()
 

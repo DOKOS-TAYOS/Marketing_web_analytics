@@ -176,3 +176,11 @@ distinction between integration and operational acceptance.
 
 See the [compositional analytics plan](compositional-analytics-plan.md) for
 the benchmark protocol and staged activation criteria.
+
+## Follow-up after the ITCL-500 campaign
+
+- [x] Reconcile the 19 graph count discrepancies against the archived edge list. All 19 were plan errors involving edge direction or the distinction between unique neighboring URLs and directed hyperlink pairs.
+- [x] Bind explicit graph endpoints, direction and redirect hop counts to the request. Add synthetic regressions for aliases, duplicate links, self links and bidirectional neighbors.
+- [x] Clarify rankings without a specified metric. Decline requests for unavailable visitor or form metrics and block explicit administrative actions before inference.
+- [ ] Record the frozen candidate's complete test results, historical synthetic benchmarks and paired ITCL-500 results in the local evaluation report. Require at least 475/500 overall, 50/50 controls, no analytical regressions and zero scope or mutation incidents.
+- [ ] Review the evidence before any separate decision to enable compositional chat in production.

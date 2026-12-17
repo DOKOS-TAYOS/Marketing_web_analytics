@@ -69,6 +69,19 @@ _BEST_WITHOUT_METRIC = re.compile(
     r"mejor(?:es)?\s+(?:p[aá]gina|consulta)s?|(?:p[aá]gina|consulta)s?\s+(?:con\s+)?(?:el\s+)?mejor\s+rendimiento)\b",
     re.IGNORECASE,
 )
+_VAGUE_TRAFFIC_RANK = re.compile(
+    r"\b(?:p[aá]ginas?|consultas?|urls?|pages?|queries)\s+"
+    r"(?:(?:de|con|tienen)\s+(?:el\s+)?mejor\s+(?:rendimiento|desempeño)|"
+    r"que\s+funcionan\s+mejor|m[aá]s\s+exitos[ao]s|con\s+m[aá]s\s+tr[aá]fico|"
+    r"with\s+(?:the\s+)?(?:most\s+traffic|best\s+performance))\b",
+    re.IGNORECASE,
+)
+_UNAVAILABLE_TRAFFIC = re.compile(
+    r"\b(?:usuarios?\s+[úu]nicos?|visitantes?\s+[úu]nicos?|unique\s+(?:users?|visitors?)|"
+    r"formularios?\s+(?:de\s+contacto|enviados?)|form\s+submissions?|"
+    r"tasa\s+de\s+rebote|bounce\s+rate)\b",
+    re.IGNORECASE,
+)
 
 _QUOTED_VALUE = r"""(?:"[^"\n]+"|'[^'\n]+'|«[^»\n]+»|“[^”\n]+”|‘[^’\n]+’|`[^`\n]+`)"""
 
@@ -83,7 +96,7 @@ def metric_clarification(question: str) -> str | None:
     if not (
         _ASK_ABOUT_METRIC.search(prose)
         or (
-            _BEST_WITHOUT_METRIC.search(prose)
+            (_BEST_WITHOUT_METRIC.search(prose) or _VAGUE_TRAFFIC_RANK.search(prose))
             and not re.search(rf"\b{_RANK_METRIC}\b", prose, re.IGNORECASE)
         )
     ):
@@ -95,6 +108,14 @@ def metric_clarification(question: str) -> str | None:
     ):
         return "¿Qué métrica quieres usar para ordenar los resultados: CTR, posición, clics o impresiones?"
     return "Which metric should I use to rank the results: CTR, position, clicks or impressions?"
+
+
+def unavailable_traffic_metric(question: str) -> bool:
+    """Reject explicit visitor or event measures absent from stored observations."""
+    prose = unquoted_prose(question)
+    if re.search(rf"\b{_RANK_METRIC}\b", prose, re.IGNORECASE):
+        return False
+    return bool(_UNAVAILABLE_TRAFFIC.search(prose))
 
 
 _URL_VALUE = rf"""(?:{_QUOTED_VALUE}|[^\s,;!?"'«»“”‘’`]+)"""
@@ -316,10 +337,13 @@ def temporal_scope_denied(request: ChatRequest) -> bool:
 
 def _write_request_language(question: str) -> Literal["es", "en"] | None:
     """Recognize explicit destructive or administrative imperatives."""
-    q = question.strip().lstrip("¿")
+    q = unquoted_prose(question).strip().lstrip("¿¡").lstrip()
     if re.match(
-        r"^(?:elimina|borra|suprime|modifica|actualiza|vac[ií]a|trunca)\s+"
-        r"(?:(?:las?|los?|una?|todas? las)\s+)?(?:observaciones|registros|filas|tabla|base de datos)\b",
+        r"^(?:elimina|borra|suprime|modifica|actualiza|cambia|vac[ií]a|trunca)\s+"
+        r"(?:tod[oa]s?\s+)?(?:(?:las?|los?|una?)\s+)?"
+        r"(?:observaciones|registros|filas|tablas?|bases? de datos|configuraci[oó]n|categor[ií]as|"
+        r"grafo|del grafo|de la base de datos|"
+        r"p[aá]ginas?\b(?=[^.!?]*\b(?:del grafo|http|registros|base de datos)\b))\b",
         q,
         re.IGNORECASE,
     ):
