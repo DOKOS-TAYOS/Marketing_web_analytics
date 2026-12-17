@@ -100,18 +100,18 @@ def main() -> None:
                 # Give the real browser time to observe the optional progress read.
                 time.sleep(2.5)
             if request.name == "compositional_plan":
-                if request.data.get("question") != "Rank pages by clicks" or set(request.data) != {
-                        "question", "start", "end", "previous_period_allowed"}:
+                if request.data != {
+                    "question": "Rank pages by clicks",
+                    "previous_period_allowed": False,
+                }:
                     raise RuntimeError("Unexpected compositional inference context")
                 return request.schema.model_validate({
-                    "mode": "selected", "plan": {
+                    "intent": {
                         "operation": "rank", "entity": "page", "metric": "clicks",
-                        "limit": 1, "offset": 0, "query_categories_all": [],
-                        "any_of": [{"url_all": [], "url_none": [], "exact_keys": None,
-                                    "exclude_keys": [], "min_clicks": None, "max_clicks": None,
-                                    "min_impressions": None, "categories_all": []}],
-                    }, "change_direction": None, "anomaly_limit": None, "anomaly_offset": 0,
-                }), Usage(10, 5)
+                        "limit": 1, "offset": 0, "population": [],
+                        "query_categories_all": [],
+                    },
+                }, strict=True), Usage(10, 5)
             if request.name == "chat_agent":
                 if request.schema is LocalPlanStep:
                     if request.data["question"].startswith("Total "):
