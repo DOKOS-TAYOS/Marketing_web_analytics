@@ -185,3 +185,10 @@ the benchmark protocol and staged activation criteria.
 - [x] Verify the frozen follow-up candidate `9310fad` on Windows. The standard run passed 470 tests and the six opt-in Chromium tests passed separately. The public, v2, v3 and v4 Qwen suites scored 16/16, 42/42, 44/44 and 30/30, with no loss of previously exact cases.
 - [x] Replay all 500 ITCL cases with the archived local Qwen profile. The corrected report records 500/500 overall, 50/50 controls and all 31 previous failures resolved. No analytical regression, scope incident or source mutation was observed. The original grader reported 499/500 because it treated a crawl timestamp as part of a redirect count. Both scores, the sealed journals and the unchanged oracle are preserved in the local evaluation.
 - [ ] Review the evidence before any separate decision to enable compositional chat in production.
+
+## Structured planning experiment
+
+- [x] Compare the compatibility and experimental routes with the same local Qwen profile and synthetic fixture. Exact outcomes increased from 11/15 to 14/15. All four controls passed in both routes. The historical synthetic benchmarks scored 132/132, and 486 local tests passed.
+- [x] Evaluate candidate `7e827b2` once on a frozen independent corpus. It scored 168/200 overall and 48/48 on scope and ambiguity controls, with zero observed leaks, external attribution or source mutation. The historical replays scored 500/500 and 189/200 with the corrected evaluator.
+- [ ] Resolve the acceptance blockers before integrating the experimental route. Independent accuracy was 84%, below the 95% threshold, and ten historical rankings regressed after an exclusion changed polarity. Explicit ownership of filters and thresholds remains necessary when composing query and page constraints.
+- [ ] Run the paired synthetic comparison with GPT-6 Luna after explicit cost authorization. Preserve the compatibility route and keep compositional chat disabled by default.
