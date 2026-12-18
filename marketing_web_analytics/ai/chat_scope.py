@@ -361,7 +361,8 @@ def _write_request_language(question: str) -> Literal["es", "en"] | None:
         return "es"
     if re.match(
         r"^(?:delete|drop|truncate|update|modify|erase)\s+"
-        r"(?:(?:the|all|all the|a)\s+)?(?:observations|records|rows|table|database)\b",
+        r"(?:(?:the|all|all the|a)\s+)?(?:observations|records|rows|table|database|graph|"
+        r"(?:pages?|urls?|nodes?|edges?)\b(?=[^.!?]*\bfrom\s+(?:the\s+)?(?:graph|database)\b))\b",
         q,
         re.IGNORECASE,
     ):

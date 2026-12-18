@@ -438,16 +438,25 @@ def _evaluate_tokens(tokens: list[str | _Atom]) -> list[Clause]:
     return clauses
 
 
-def _expression(question: str, atoms: list[_Atom]) -> list[Clause]:
+def _expression(
+    question: str, atoms: list[_Atom], *, coordinated_list: bool = False
+) -> list[Clause]:
     prefix = re.search(
         r"(?:\(\s*(?:(?:the|la|el|urls?|paths?|rutas?|pages?|p[aá]ginas?)\s+)*)+$",
         question[: atoms[0].start],
         re.IGNORECASE,
     )
     tokens: list[str | _Atom] = ["("] * prefix[0].count("(") if prefix else []
-    for previous, atom in pairwise(atoms):
+    gaps = [question[left.end : right.start] for left, right in pairwise(atoms)]
+    list_or = (
+        coordinated_list
+        and len(gaps) >= 2
+        and all(re.fullmatch(r"\s*,\s*", gap) for gap in gaps[:-1])
+        and re.fullmatch(r"\s*,?\s*(?:or|o|u)\s*", gaps[-1], re.IGNORECASE)
+        and all(atom.alternatives[0].keys() == {"url_all"} for atom in atoms)
+    )
+    for previous, atom, gap in zip(atoms, atoms[1:], gaps, strict=False):
         tokens.append(previous)
-        gap = question[previous.end : atom.start]
         connectors = [match[0].casefold() for match in _CONNECTOR.finditer(gap)]
         logic = [item for item in connectors if item not in "()"]
         follows_url = (
@@ -457,7 +466,7 @@ def _expression(question: str, atoms: list[_Atom]) -> list[Clause]:
         )
         if not logic and (_AND_CUE.search(gap) or not gap.strip() or follows_url):
             at = connectors.index("(") if "(" in connectors else len(connectors)
-            connectors.insert(at, "and")
+            connectors.insert(at, "or" if list_or else "and")
         elif len(logic) != 1:
             raise PopulationIntentError("population_ambiguous")
         tokens.extend(
