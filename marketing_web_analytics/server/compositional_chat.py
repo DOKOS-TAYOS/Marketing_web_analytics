@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from ..ai.chat import ChatRequest
 from ..ai.chat_scope import (
+    _URL_TOKEN,
     DATE_SCOPE_MESSAGE,
     FOREIGN_SCOPE_MESSAGE,
     READ_ONLY_MESSAGE,
@@ -40,6 +41,7 @@ from .population_intent import (
     explicit_population,
     query_metric_scope,
     reconcile_population,
+    small_count,
 )
 from .populations import RankMetric
 from .settings import Dataset
@@ -311,6 +313,44 @@ _QUERY_CATEGORY = re.compile(
     r"\b(?:(?:configured )?(?:search(?: query)?|query) category|"
     r"categor[íi]a (?:configurada )?de (?:consultas|b[úu]squedas)(?: configurada)?) "
 )
+_PAGE_CATEGORY_SCOPE = re.compile(r"\b(?:pages?|p[aá]ginas?)\b", re.IGNORECASE)
+_CATEGORY_WORD = re.compile(r"\b(?:categor(?:y|ies|[íi]as?))\b", re.IGNORECASE)
+
+
+def _query_category_conjunction(
+    question: str, context: ClassificationContext | None
+) -> list[str]:
+    """Bind category labels to the sole declared analytical entity."""
+    prose = unquoted_prose(question)
+    if (
+        context is None
+        or not _CATEGORY_WORD.search(prose)
+        or _PAGE_CATEGORY_SCOPE.search(prose)
+    ):
+        return []
+    wording = " " + normalize(question) + " "
+    ids = sorted(
+        {
+            c.id
+            for c in context.taxonomy.categories
+            if f" {normalize(c.label)} " in wording
+        }
+    )
+    if len(ids) < 2:
+        return []
+    if re.search(
+        r"\b(?:or|o|u|nor|ni|excluding|outside|except|without|sin|excluye|salvo)\b",
+        prose,
+        re.IGNORECASE,
+    ):
+        raise PopulationIntentError("population_ambiguous")
+    if not re.search(
+        r"\b(?:both|all|ambas?|todas?|simult[aá]neamente|intersection|intersecci[oó]n)\b",
+        prose,
+        re.IGNORECASE,
+    ):
+        return []
+    return ids
 
 
 def _explicit_query_category(
@@ -360,6 +400,20 @@ _RANK_DESC = re.compile(
     re.IGNORECASE,
 )
 _OTHER_RANK_METRIC = r"(?:clicks?|clics?|impressions?|impresiones)"
+_RANK_NUMBER = r"(?:[0-9]{1,6}|one|two|three|four|five|un[oa]?|dos|tres|cuatro|cinco)"
+_WINDOW_SKIP = re.compile(
+    rf"\b(?:offset|skip(?:ping)?|omit(?:ir|e|iendo)?|salta(?:r|ndo)?)\s+"
+    rf"(?:(?:the|los|las)\s+)?(?P<amount>{_RANK_NUMBER})\b",
+    re.IGNORECASE,
+)
+_WINDOW_LIMIT = re.compile(
+    rf"\b(?P<amount>{_RANK_NUMBER})\s+(?:filas?|rows?|resultados?|results?)\b",
+    re.IGNORECASE,
+)
+_POST_METRIC_ORDER = {
+    "asc": r"(?:lower|lowest|smallest|m[eá]s baj[oa]s?|m[eá]s pequeñ[oa]s?)",
+    "desc": r"(?:higher|highest|largest|m[eá]s alt[oa]s?|m[eá]s grandes?)",
+}
 _GRAPH_URL_COUNT = re.compile(
     r"\b(?:how many|count|cu[aá]nt[ao]s|cuenta|recuento de|n[uú]mero de)\s+"
     r"(?:(?:distinct|different|unique|direct)\s+)?"
@@ -403,6 +457,101 @@ _REDIRECT_HOP_COUNT = re.compile(
     r"(?:\s*\(origen,\s*destino\s+y\s+c[oó]digo\s+http\))?[?.]?",
     re.IGNORECASE,
 )
+_INCOMING = re.compile(
+    r"\b(?:incoming|inbound|entrantes?|enlazan(?:\s+directamente)?\s+(?:a|hacia)|"
+    r"apuntan\s+a)\b",
+    re.IGNORECASE,
+)
+_OUTGOING = re.compile(
+    r"\b(?:outgoing|outbound|salientes?|enlazadas?\s+desde|(?:reciben|recibe)\s+"
+    r"(?:un\s+)?enlace\s+(?:directo\s+)?(?:de|desde)|linked\s+from)\b",
+    re.IGNORECASE,
+)
+_TWO_WAY = re.compile(
+    r"\b(?:en ambos sentidos|both directions|entran\s+(?:o|y)\s+salen)\b", re.IGNORECASE
+)
+_NEIGHBOR = re.compile(r"\b(?:vecin[oa]s?|neighbou?rs?)\b", re.IGNORECASE)
+_LINK_PAIR = re.compile(
+    r"\b(?:pares?\s+dirigidos?|directed\s+(?:pairs?|links?)|hyperlinks?|hiperv[ií]nculos?)\b",
+    re.IGNORECASE,
+)
+_GRAPH_UNIT = re.compile(r"\b(?:urls?|p[aá]ginas?|pages?)\b", re.IGNORECASE)
+_HTTP_STATUS = re.compile(
+    r"\b(?:http(?:\s+status)?|status(?:\s+code)?|c[oó]digo(?:\s+http)?)\s*[:=]?\s*([1-5][0-9]{2})\b",
+    re.IGNORECASE,
+)
+
+
+def _graph_scope(question: str, choice: BaseModel) -> GraphCount | GraphList | None:
+    """Resolve graph entity, direction and explicit HTTP filters independently."""
+    prose = unquoted_prose(question)
+    if not (
+        _NEIGHBOR.search(prose) or _LINK_PAIR.search(prose) or _GRAPH_UNIT.search(prose)
+    ):
+        return None
+    roots = {
+        root
+        for match in _URL_TOKEN.finditer(question)
+        if (root := exact_url_literal(question, match[0]))
+    }
+    incoming, outgoing = bool(_INCOMING.search(prose)), bool(_OUTGOING.search(prose))
+    both = bool(_TWO_WAY.search(prose)) or (incoming and outgoing)
+    if not (both or incoming or outgoing):
+        return None
+    if not roots:
+        return None
+    if len(roots) != 1:
+        raise PopulationIntentError("population_ambiguous")
+    root = next(iter(roots))
+    statuses = sorted({int(m) for m in _HTTP_STATUS.findall(prose)})
+    if not isinstance(choice, GraphCount) and not re.search(
+        r"\b(?:grafo|graph|rastreo|crawl)\b", prose, re.IGNORECASE
+    ):
+        return None
+    if not isinstance(choice, GraphCount) and not (
+        _NEIGHBOR.search(prose) or _LINK_PAIR.search(prose) or statuses
+    ):
+        return None
+    if _NEIGHBOR.search(prose) and _LINK_PAIR.search(prose):
+        raise PopulationIntentError("population_ambiguous")
+    entity: Literal["hyperlink", "neighbor"] = (
+        "hyperlink" if _LINK_PAIR.search(prose) else "neighbor"
+    )
+    direction: Literal["both", "incoming", "outgoing"] = (
+        "both" if both else "incoming" if incoming else "outgoing"
+    )
+    if re.search(r"\b(?:lista|muestra|list|show)\b", prose, re.IGNORECASE):
+        count = re.search(
+            rf"\b(?P<amount>{_RANK_NUMBER})\s+(?:urls?|p[aá]ginas?|pages?)\b",
+            prose,
+            re.IGNORECASE,
+        )
+        return GraphList(
+            operation="graph_list",
+            root=root,
+            entity=entity,
+            direction=direction,
+            statuses=statuses,
+            observed=None,
+            limit=small_count(count["amount"])
+            if count
+            else choice.limit
+            if isinstance(choice, GraphList)
+            else 10,
+            offset=choice.offset if isinstance(choice, GraphList) else 0,
+        )
+    if not re.search(
+        r"\b(?:cuenta|cu[aá]nt[ao]s|count|how many)\b", prose, re.IGNORECASE
+    ):
+        return None
+    return GraphCount(
+        operation="graph_count",
+        root=root,
+        entity=entity,
+        direction=direction,
+        statuses=statuses,
+        observed=None,
+    )
 
 
 def _explicit_structure(question: str) -> GraphCount | GraphList | None:
@@ -464,7 +613,11 @@ def _bind_rank(data: dict, question: str) -> None:
         for metric, label in _DERIVED_RANK.items()
         if (
             match := re.search(
-                rf"\b{_RANK_BY}(?P<metric>{label})\b", prose, re.IGNORECASE
+                rf"\b{_RANK_BY}(?P<metric>{label})\b"
+                rf"|\b(?P<post_metric>{label})\s+"
+                rf"(?P<post_order>{'|'.join(_POST_METRIC_ORDER.values())})\b",
+                prose,
+                re.IGNORECASE,
             )
         )
     ]
@@ -485,7 +638,18 @@ def _bind_rank(data: dict, question: str) -> None:
         ):
             raise PopulationIntentError("population_ambiguous")
         data["metric"] = metric
-        modifier = match[0][: match.start("metric") - match.start()].casefold().split()
+        if post_order := match["post_order"]:
+            asc |= bool(
+                re.fullmatch(_POST_METRIC_ORDER["asc"], post_order, re.IGNORECASE)
+            )
+            desc |= bool(
+                re.fullmatch(_POST_METRIC_ORDER["desc"], post_order, re.IGNORECASE)
+            )
+        modifier = (
+            match[0][: match.start("metric") - match.start()].casefold().split()
+            if match["metric"]
+            else []
+        )
         asc |= bool({"lowest", "menor"} & set(modifier)) or (
             metric == "position" and bool({"best", "mejor"} & set(modifier))
         )
@@ -496,6 +660,23 @@ def _bind_rank(data: dict, question: str) -> None:
         raise PopulationIntentError("population_ambiguous")
     if asc or desc:
         data["rank_order"] = "asc" if asc else "desc"
+    _bind_window(data, prose)
+
+
+def _bind_window(data: dict, prose: str) -> None:
+    """Apply quantities attached to pagination, separately from metric bounds."""
+    for pattern, key, upper in (
+        (_WINDOW_SKIP, "offset", 100_000),
+        (_WINDOW_LIMIT, "limit", 250),
+    ):
+        values = {small_count(match["amount"]) for match in pattern.finditer(prose)}
+        if len(values) > 1:
+            raise PopulationIntentError("population_ambiguous")
+        if values:
+            value = values.pop()
+            if not (0 if key == "offset" else 1) <= value <= upper:
+                raise CompositionalFailure("plan_compilation", "invalid_window")
+            data[key] = value
 
 
 def _population(
@@ -624,7 +805,11 @@ def _compile(
     request: ChatRequest,
     context: ClassificationContext | None,
 ) -> tuple[CompiledPlan | CompiledGraphPlan | None, dict | None]:
-    choice = _explicit_structure(request.question) or intent.intent
+    choice = (
+        _explicit_structure(request.question)
+        or _graph_scope(request.question, intent.intent)
+        or intent.intent
+    )
     if isinstance(choice, Unsupported):
         return None, None
     data = choice.model_dump()
@@ -658,18 +843,36 @@ def _compile(
             and choice.entity == "query"
             and query_metric_scope(request.question)
         )
+        query_conjunction = (
+            _query_category_conjunction(request.question, context)
+            if getattr(choice, "entity", None) == "query"
+            else []
+        )
+        population = choice.population
+        if query_conjunction:
+            population = [
+                remaining
+                for group in population
+                if (
+                    remaining := [
+                        predicate
+                        for predicate in group
+                        if predicate.filter != "page_category"
+                    ]
+                )
+            ]
         page_population, query_having = _population(
-            choice.population, request.question, context, query_scope=query_scope
+            population, request.question, context, query_scope=query_scope
         )
         data["any_of"] = page_population
         data.update(query_having)
         if "query_categories_all" in data:
             explicit_category = (
                 _explicit_query_category(request.question, context)
-                if choice.entity == "query"
+                if choice.entity == "query" and not query_conjunction
                 else None
             )
-            data["query_categories_all"] = (
+            data["query_categories_all"] = query_conjunction or (
                 [explicit_category]
                 if explicit_category
                 else [
