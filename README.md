@@ -6,6 +6,15 @@ explore JSON/SQLite in a portable HTML viewer, or use the authenticated
 local web app with optional Qwen or OpenAI inference. No Docker or external
 database server is required.
 
+## Vista previa de escritorio local
+
+En Windows y Linux con Tkinter, la nueva interfaz de escritorio permite crear una demo
+sintética, abrir una carpeta con `graph.json` y un `analytics.sqlite` opcional,
+o iniciar un rastreo HTTPS autorizado. El visor se sirve exclusivamente en
+127.0.0.1, con credenciales aleatorias de sesión, sin IA ni servicios del editor.
+Consulta [el alcance y las instrucciones](docs/desktop.md). No es todavía un paquete
+Microsoft Store validado.
+
 ## Comandos rápidos
 
 **Windows PowerShell.** Ejecuta cada bloque desde la raíz de

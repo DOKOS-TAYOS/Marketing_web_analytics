@@ -109,7 +109,7 @@ def _run_crawl(config: Config, cancellation: Event, *, render_report: bool,
     recovery = load_recovery(config, page_cache=page_cache) if recover else None
     started = perf_counter()
     with CrawlProgress(config.limits.max_pages, config.limits.max_requests,
-                       stream=sys.stderr if sys.stderr.isatty() else None) as progress:
+                       stream=sys.stderr if sys.stderr is not None and sys.stderr.isatty() else None) as progress:
         session = SiteSession(config, cancellation=cancellation, on_attempt=progress.request_started)
         result = crawl_pages(session, on_acquisition=progress.acquisition_finished,
                              on_phase=progress.set_phase, page_cache=page_cache, recovery=recovery,
