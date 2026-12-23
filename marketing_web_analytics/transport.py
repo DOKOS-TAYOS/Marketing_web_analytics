@@ -29,6 +29,13 @@ _TEXT_TYPES = frozenset({"text/html", "application/xhtml+xml", "text/plain",
                          "application/xml", "text/xml"})
 
 
+def http_worker_command() -> list[str]:
+    """Use the bundled desktop entry point only when running frozen."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--mwa-http-worker"]
+    return [sys.executable, "-m", "marketing_web_analytics._http_worker"]
+
+
 class TransportError(RuntimeError):
     """The HTTP operation could not be completed safely."""
 
@@ -412,15 +419,17 @@ class HttpTransport:
         return (*hop, response_tag) if capture_etag else hop
 
     def _communicate_worker(self, payload: bytes, deadline: float, remaining: float) -> bytes:
-        command = [sys.executable, "-m", "marketing_web_analytics._http_worker"]
+        command = http_worker_command()
+        options = ({"creationflags": subprocess.CREATE_NO_WINDOW}
+                   if sys.platform == "win32" and getattr(sys, "frozen", False) else {})
         if self._cancellation is None:
             return subprocess.run(
                 command, input=payload, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, timeout=remaining, check=True,
+                stderr=subprocess.DEVNULL, timeout=remaining, check=True, **options,
             ).stdout
         self.check_deadline()
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL) as child:
+                              stderr=subprocess.DEVNULL, **options) as child:
             first = True
             completed = False
             try:
