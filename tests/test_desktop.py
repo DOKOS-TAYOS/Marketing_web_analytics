@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from datetime import date
 import unittest
 from pathlib import Path
 from threading import Event
@@ -14,7 +15,8 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from marketing_web_analytics.desktop import create_desktop_demo, crawl_site, dataset_from_folder
+from marketing_web_analytics.desktop import (collect_search_console, create_desktop_demo, crawl_site,
+                                               dataset_from_folder)
 from marketing_web_analytics.transport import http_worker_command
 
 
@@ -69,6 +71,60 @@ class DesktopCoreTests(unittest.TestCase):
                                     "--mwa-http-worker"], input=payload, text=True, capture_output=True,
                                    timeout=15, check=True)
         self.assertEqual(json.loads(completed.stdout), {"error": "policy"})
+
+    def test_collection_only_user_owned_desktop_and_matching_property(self) -> None:
+        start, end = date(2026, 11, 1), date(2026, 11, 2)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            demo = create_desktop_demo(root)
+            creds = root / "fixture.json"
+            creds.write_text(json.dumps({"installed": {"client_id": "synthetic-client",
+                "client_secret": "synthetic-secret", "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                "token_uri": "https://oauth2.googleapis.com/token"}}), encoding="utf-8")
+            cancel = Event()
+            before = (demo / "analytics.sqlite").read_bytes()
+            with patch("marketing_web_analytics.gsc_process.run_worker", return_value=0) as run:
+                for prop, auth in (("sc-domain:example.com", False), ("sc-domain:other.example", True),
+                                   ("https://example.com.evil.example/", True), ("https://example.com/", True)):
+                    with self.assertRaises(ValueError):
+                        collect_search_console(demo, creds, prop, start, end, authorized=auth, cancel=cancel)
+                self.assertFalse(run.called)
+                self.assertEqual(collect_search_console(demo, creds, "sc-domain:example.com", start, end,
+                                                       authorized=True, cancel=cancel), 0)
+                args = run.call_args.args[0]
+                self.assertIn("--confirm-authorized", args)
+                self.assertIn("--resume", args)
+                self.assertIn(str(creds), args)
+                self.assertNotIn("synthetic-secret", args)
+                self.assertIs(run.call_args.kwargs["cancel"], cancel)
+                self.assertEqual((demo / "analytics.sqlite").read_bytes(), before)
+                cancel.set()
+                self.assertEqual(collect_search_console(demo, creds, "sc-domain:example.com", start, end,
+                                                       authorized=True, cancel=cancel), 130)
+                self.assertEqual(run.call_count, 1)
+
+    def test_gsc_frozen_worker_route_and_completed_resume(self) -> None:
+        from marketing_web_analytics.gsc_process import gsc_worker_command, wait_for_worker
+        with patch.object(sys, "frozen", False, create=True):
+            self.assertEqual(gsc_worker_command(["collect-gsc"]),
+                             [sys.executable, "-m", "marketing_web_analytics._gsc_worker", "collect-gsc"])
+        with patch.object(sys, "frozen", True, create=True):
+            self.assertEqual(gsc_worker_command(["collect-gsc"]), [sys.executable, "--mwa-gsc-worker", "collect-gsc"])
+        with tempfile.TemporaryDirectory() as temporary:
+            demo = create_desktop_demo(Path(temporary))
+            db = demo / "analytics.sqlite"
+            previous = db.read_bytes()
+            # Completed dates must never require credentials or Google connectivity.
+            subprocess.run([sys.executable, "-m", "marketing_web_analytics.desktop", "--mwa-gsc-worker",
+                            "collect-gsc", "--client-secrets", str(demo / "never-created.json"),
+                            "--database", str(db), "--property", "sc-domain:example.com", "--start", "2026-11-01",
+                            "--end", "2026-11-02", "--confirm-authorized", "--resume"], check=True, timeout=15)
+            self.assertEqual(db.read_bytes(), previous)
+        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"]) as child:
+            cancel = Event()
+            cancel.set()
+            self.assertEqual(wait_for_worker(child, cancel=cancel), 130)
+            self.assertIsNotNone(child.poll())
 
 
 @unittest.skipUnless(importlib.util.find_spec("fastapi") and importlib.util.find_spec("uvicorn"),

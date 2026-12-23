@@ -10,7 +10,8 @@ database server is required.
 
 En Windows y Linux con Tkinter, la nueva interfaz de escritorio permite crear una demo
 sintética, abrir una carpeta con `graph.json` y un `analytics.sqlite` opcional,
-o iniciar un rastreo HTTPS autorizado. El visor se sirve exclusivamente en
+iniciar un rastreo HTTPS autorizado o recoger Search Console mediante las
+credenciales Google Desktop del propio usuario (extra opcional). El visor se sirve exclusivamente en
 127.0.0.1, con credenciales aleatorias de sesión, sin IA ni servicios del editor.
 Consulta [el alcance y las instrucciones](docs/desktop.md). No es todavía un paquete
 Microsoft Store validado.

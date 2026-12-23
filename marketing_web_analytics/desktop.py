@@ -1,12 +1,14 @@
 """Local-only desktop entry point for the existing viewer and authorized crawler."""
 
 import argparse
+import importlib.util
 import os
 import secrets
 import socket
 import sys
 import time
 import webbrowser
+from datetime import date, timedelta
 from pathlib import Path
 from threading import Event, Thread
 from typing import TYPE_CHECKING, Callable
@@ -85,6 +87,59 @@ def crawl_site(url: str, root: Path, *, authorized: bool, cancel: Event) -> tupl
     return directory, run_crawl(config, cancel, publish_current=True)
 
 
+def collect_search_console(folder: Path, credentials: Path, property_id: str,
+                           start: date, end: date, *, authorized: bool, cancel: Event) -> int:
+    """Use a user-selected Google Desktop client; no token or secret is persisted by the launcher."""
+    from urllib.parse import urlsplit
+    from ._sqlite import read_analytics
+    from .acquisition_lock import acquisition_lock
+    from .gsc_oauth import load_client_config
+    from .gsc_process import run_worker
+    from .gsc_runner import validate_range
+    from .snapshot import load_snapshot
+
+    if not authorized:
+        raise ValueError("Explicit Search Console authorization required")
+    validate_range(property_id, start, end, 200, 25000, 0.5)
+    if cancel.is_set():
+        return 130
+    folder = folder.resolve(strict=True)
+    graph = (folder / "graph.json").resolve(strict=True)
+    if graph.parent != folder or not graph.is_file():
+        raise ValueError("Invalid graph location")
+    site = load_snapshot(graph)["site"]
+    if property_id.startswith("sc-domain:"):
+        domain = property_id.removeprefix("sc-domain:").lower().rstrip(".")
+        host = (urlsplit(site).hostname or "").lower().rstrip(".")
+        if host != domain and not host.endswith("." + domain):
+            raise ValueError("Search Console property does not cover this graph")
+    elif not site.startswith(property_id):
+        raise ValueError("Search Console property does not cover this graph")
+    # URL-prefix matching must not admit lookalike hosts, ports, or schemes.
+    if not property_id.startswith("sc-domain:"):
+        seed, prefix = urlsplit(site), urlsplit(property_id)
+        if (seed.scheme, seed.netloc) != (prefix.scheme, prefix.netloc):
+            raise ValueError("Search Console property does not cover this graph")
+    credentials = credentials.resolve(strict=True)
+    database = folder / "analytics.sqlite"
+    if credentials in (graph, database.resolve()) or database.is_symlink():
+        raise ValueError("Credentials and data must be separate local files")
+    # Only Desktop OAuth in this GUI; existing service-account CLI is unchanged.
+    load_client_config(credentials)
+    with acquisition_lock(folder):
+        if database.exists():
+            if not database.is_file():
+                raise ValueError("Invalid analytics database location")
+            with read_analytics(database.as_uri() + "?mode=ro", deadline_seconds=5) as connection:
+                rows = connection.execute("SELECT DISTINCT property FROM collection LIMIT 2").fetchall()
+            if rows and rows != [(property_id,)]:
+                raise ValueError("Database belongs to a different or multiple properties")
+        arguments = ["collect-gsc", "--client-secrets", str(credentials), "--database", str(database),
+                     "--property", property_id, "--start", start.isoformat(), "--end", end.isoformat(),
+                     "--max-requests", "200", "--confirm-authorized", "--resume"]
+        return run_worker(arguments, cancel=cancel)
+
+
 class LocalServer:
     """One read-only panel on an OS-selected IPv4 loopback port; no AI or acquisition API."""
 
@@ -145,7 +200,7 @@ def launch() -> None:
 
     window = tk.Tk()
     window.title("Marketing Web Analytics")
-    window.minsize(580, 310)
+    window.minsize(580, 345)
     frame = ttk.Frame(window, padding=20)
     frame.pack(fill="both", expand=True)
     frame.columnconfigure(0, weight=1)
@@ -155,18 +210,21 @@ def launch() -> None:
         row=1, column=0, columnspan=2, sticky="w")
     status = tk.StringVar(value="Choose a dataset or create a synthetic demo.")
     ttk.Label(frame, textvariable=status, wraplength=530).grid(
-        row=7, column=0, columnspan=2, sticky="w", pady=(15, 0))
+        row=8, column=0, columnspan=2, sticky="w", pady=(15, 0))
     service: LocalServer | None = None
     job: Thread | None = None
     cancel = Event()
     closing = False
     result: list[object] = []
     action_buttons: list[ttk.Button] = []
+    google_enabled = importlib.util.find_spec("google_auth_oauthlib") is not None
 
     def sync() -> None:
         busy = job is not None
         for button in action_buttons:
             button.configure(state="disabled" if busy or service is not None else "normal")
+        if not google_enabled:
+            collect_button.configure(state="disabled")
         enabled = service is not None and not busy and service.running
         open_button.configure(state="normal" if enabled else "disabled")
         password_button.configure(state="normal" if enabled else "disabled")
@@ -222,6 +280,49 @@ def launch() -> None:
 
         begin(acquire, "Crawling authorized site… You may cancel.")
 
+    def collect() -> None:
+        folder = filedialog.askdirectory(parent=window, title="Folder containing graph.json")
+        if not folder:
+            return
+        credentials = filedialog.askopenfilename(parent=window, title="Your Google Desktop OAuth JSON",
+                                                  filetypes=(("JSON", "*.json"),))
+        if not credentials:
+            return
+        property_id = simpledialog.askstring("Search Console", "Exact authorized property (URL or sc-domain:example.com):",
+                                             parent=window)
+        if not property_id:
+            return
+        last_day = date.today() - timedelta(days=4)
+        first = simpledialog.askstring("Start date", "First day (YYYY-MM-DD):",
+                                       initialvalue=(last_day - timedelta(days=29)).isoformat(), parent=window)
+        if not first:
+            return
+        last = simpledialog.askstring("End date", "Last day (YYYY-MM-DD):",
+                                      initialvalue=last_day.isoformat(), parent=window)
+        if not last:
+            return
+        try:
+            start_day, end_day = date.fromisoformat(first), date.fromisoformat(last)
+        except ValueError:
+            status.set("Enter ISO calendar dates (YYYY-MM-DD).")
+            return
+        if not messagebox.askyesno("Google authorization", "You own or are authorized to access this property. "
+                                   "The application uses your own Google Desktop client directly, requests read-only "
+                                   "Search Console access, and saves analytics locally. No credentials or data are sent "
+                                   "to the application publisher. Continue?", parent=window):
+            return
+
+        def acquire() -> object:
+            code = collect_search_console(Path(folder), Path(credentials), property_id.strip(), start_day,
+                                          end_day, authorized=True, cancel=cancel)
+            if code == 0:
+                return start(Path(folder)), 2
+            if code == 130:
+                return "Collection cancelled; completed days retained locally"
+            return "Collection incomplete or failed; completed days retained. Reopen or retry the dataset"
+
+        begin(acquire, "Collecting Search Console. Complete Google authorization in your browser if prompted.")
+
     def open_panel() -> None:
         if service is not None and service.running:
             try:
@@ -265,7 +366,8 @@ def launch() -> None:
                            "Username: operator. " + service.address)
             elif isinstance(value, tuple) and isinstance(value[0], LocalServer):
                 service = value[0]
-                prefix = "Crawl complete." if value[1] == 0 else "Partial crawl; coverage is limited."
+                prefix = ("Crawl complete." if value[1] == 0 else "Search Console collection complete."
+                          if value[1] == 2 else "Partial crawl; coverage is limited.")
                 status.set(prefix + " Copy session password and open the panel. Username: operator.")
             elif value == "Stopped":
                 service = None
@@ -288,18 +390,21 @@ def launch() -> None:
         window.after(100, poll)
 
     for row, (label, command) in enumerate((("Create offline demo", demo), ("Open local dataset", existing),
-                                            ("Crawl authorized website", crawl)), start=2):
+                                            ("Crawl authorized website", crawl), ("Collect Search Console", collect)), start=2):
         button = ttk.Button(frame, text=label, command=command)
         button.grid(row=row, column=0, columnspan=2, sticky="ew", pady=4)
         action_buttons.append(button)
+    collect_button = action_buttons[-1]
+    if not google_enabled:
+        collect_button.configure(text="Collect Search Console (optional Google libraries missing)")
     open_button = ttk.Button(frame, text="Open local panel", command=open_panel)
-    open_button.grid(row=5, column=0, sticky="ew", padx=(0, 5), pady=4)
+    open_button.grid(row=6, column=0, sticky="ew", padx=(0, 5), pady=4)
     password_button = ttk.Button(frame, text="Copy session password", command=copy_password)
-    password_button.grid(row=5, column=1, sticky="ew", pady=4)
+    password_button.grid(row=6, column=1, sticky="ew", pady=4)
     stop_button = ttk.Button(frame, text="Stop panel", command=stop)
-    stop_button.grid(row=6, column=0, sticky="ew", padx=(0, 5), pady=4)
+    stop_button.grid(row=7, column=0, sticky="ew", padx=(0, 5), pady=4)
     cancel_button = ttk.Button(frame, text="Cancel task", command=cancel.set)
-    cancel_button.grid(row=6, column=1, sticky="ew", pady=4)
+    cancel_button.grid(row=7, column=1, sticky="ew", pady=4)
     window.protocol("WM_DELETE_WINDOW", close)
     sync()
     window.after(100, poll)
@@ -312,6 +417,13 @@ def main(argv: list[str] | None = None) -> int:
         from ._http_worker import main as worker_main
         worker_main()
         return 0
+    if arguments[:1] == ["--mwa-gsc-worker"]:
+        if arguments[1:2] != ["collect-gsc"]:
+            return 2
+        from .cli import main as cli_main
+        from .gsc_oauth import enable_worker_auth_deadline
+        enable_worker_auth_deadline()
+        return cli_main(arguments[1:], _collection_worker=True)
     argparse.ArgumentParser(description=__doc__).parse_args(arguments)
     launch()
     return 0
