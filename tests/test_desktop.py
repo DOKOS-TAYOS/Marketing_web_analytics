@@ -94,7 +94,7 @@ class DesktopCoreTests(unittest.TestCase):
                 args = run.call_args.args[0]
                 self.assertIn("--confirm-authorized", args)
                 self.assertIn("--resume", args)
-                self.assertIn(str(creds), args)
+                self.assertEqual(Path(args[args.index("--client-secrets") + 1]), creds.resolve())
                 self.assertNotIn("synthetic-secret", args)
                 self.assertIs(run.call_args.kwargs["cancel"], cancel)
                 self.assertEqual((demo / "analytics.sqlite").read_bytes(), before)
