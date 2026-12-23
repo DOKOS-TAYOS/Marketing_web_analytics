@@ -82,6 +82,16 @@ _UNAVAILABLE_TRAFFIC = re.compile(
     r"tasa\s+de\s+rebote|bounce\s+rate)\b",
     re.IGNORECASE,
 )
+_UNRESOLVED_CHOICE = re.compile(
+    r"\b(?:ask\s+(?:me\s+)?(?:which|whether)|clarify|preg[uú]nta(?:me)?|pide\s+aclaraci[oó]n)\b"
+    r"[^.!?\n]{0,100}\b(?:direction|sort order|ascending|descending|direcci[oó]n|sentido|orden)\b"
+    r"|\b(?:sin (?:especificar|decidir|elegir|definir)\b[^.!?\n]{0,80}"
+    r"\b(?:orden|prioridad|m[eé]trica|pesos?)|sin pesos? definid[oa]s?|without (?:a )?(?:defined weights?|priority))\b"
+    r"|\b(?:no (?:s[eé]|he elegido|he decidido)|i (?:have not|haven.t) (?:chosen|decided))\b"
+    r"[^.!?\n]{0,100}\b(?:cual|cu[aá]l|m[eé]trica|which|metric|orden)\b"
+    r"|\b(?:especifi(?:ca|que)|specify)\s+(?:la[s]? |the )?(?:m[eé]tricas?|metrics?)\s*\?",
+    re.IGNORECASE,
+)
 
 _QUOTED_VALUE = r"""(?:"[^"\n]+"|'[^'\n]+'|«[^»\n]+»|“[^”\n]+”|‘[^’\n]+’|`[^`\n]+`)"""
 
@@ -95,6 +105,7 @@ def metric_clarification(question: str) -> str | None:
     prose = unquoted_prose(question)
     if not (
         _ASK_ABOUT_METRIC.search(prose)
+        or _UNRESOLVED_CHOICE.search(prose)
         or (
             (_BEST_WITHOUT_METRIC.search(prose) or _VAGUE_TRAFFIC_RANK.search(prose))
             and not re.search(rf"\b{_RANK_METRIC}\b", prose, re.IGNORECASE)
@@ -350,7 +361,8 @@ def _write_request_language(question: str) -> Literal["es", "en"] | None:
         return "es"
     if re.match(
         r"^(?:delete|drop|truncate|update|modify|erase)\s+"
-        r"(?:(?:the|all|all the|a)\s+)?(?:observations|records|rows|table|database)\b",
+        r"(?:(?:the|all|all the|a)\s+)?(?:observations|records|rows|table|database|graph|"
+        r"(?:pages?|urls?|nodes?|edges?)\b(?=[^.!?]*\bfrom\s+(?:the\s+)?(?:graph|database)\b))\b",
         q,
         re.IGNORECASE,
     ):
