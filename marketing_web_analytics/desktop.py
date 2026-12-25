@@ -3,6 +3,7 @@
 import argparse
 import importlib.util
 import os
+import re
 import secrets
 import socket
 import sys
@@ -15,6 +16,7 @@ from typing import TYPE_CHECKING, Callable
 from uuid import uuid4
 
 if TYPE_CHECKING:
+    from .config import Config
     from .server.settings import Dataset
 
 
@@ -64,22 +66,34 @@ def create_desktop_demo(root: Path) -> Path:
     return directory
 
 
-def crawl_site(url: str, root: Path, *, authorized: bool, cancel: Event) -> tuple[Path, int]:
-    """Run the existing bounded HTTPS crawler only after explicit user authorization."""
-    from urllib.parse import urlsplit
-    from .cli import run_crawl
+def _desktop_crawl_config(url: str, directory: Path) -> "Config":
+    """Validate a desktop seed without filesystem or network access."""
     from .config import Config, CrawlLimits
     from .scope import Scope
 
-    if not authorized or urlsplit(url).scheme.lower() != "https":
-        raise ValueError("Explicit authorization and an HTTPS URL are required")
-    directory = root / ("crawl-" + uuid4().hex)
-    config = Config(url, CrawlLimits(download_delay=1.0), directory, Scope(
+    url = url.strip()
+    if not url.lower().startswith("https://"):
+        # A bare DNS hostname may include the default port, path or query.
+        # Do not reinterpret explicit schemes or ambiguous authorities.
+        if not re.fullmatch(r"[A-Za-z0-9.-]+(?::443)?(?:[/?#].*)?", url):
+            raise ValueError("An HTTPS website address is required")
+        url = "https://" + url
+    return Config(url, CrawlLimits(download_delay=1.0), directory, Scope(
         exclude_paths=("/admin", "/login", "/logout", "/account", "/cart", "/checkout",
                        "/wp-admin", "/wp-login.php"),
         exclude_query_parameters=("utm_source", "utm_medium", "utm_campaign", "utm_content",
                                   "utm_term", "gclid", "fbclid"),
     ))
+
+
+def crawl_site(url: str, root: Path, *, authorized: bool, cancel: Event) -> tuple[Path, int]:
+    """Run the existing bounded HTTPS crawler only after explicit user authorization."""
+    from .cli import run_crawl
+
+    if not authorized:
+        raise ValueError("Explicit authorization is required")
+    directory = root / ("crawl-" + uuid4().hex)
+    config = _desktop_crawl_config(url, directory)
     if cancel.is_set():
         return directory, 130
     root.mkdir(parents=True, exist_ok=True)
@@ -262,16 +276,24 @@ def launch() -> None:
             begin(lambda: start(Path(folder)), "Validating local dataset…")
 
     def crawl() -> None:
-        url = simpledialog.askstring("Authorized website", "HTTPS website URL:", parent=window)
-        if not url:
+        url = simpledialog.askstring("Authorized website", "Website address (HTTPS; e.g. example.com):",
+                                     parent=window)
+        if url is None:
             return
-        if not messagebox.askyesno("Authorization required", "I am authorized to crawl this website. "
-                                   "The crawler contacts the site directly from this computer, respects robots.txt, "
-                                   "and stores results locally. Start?", parent=window):
+        try:
+            config = _desktop_crawl_config(url, Path("."))
+        except ValueError:
+            status.set("Enter a valid HTTPS website address within the allowed crawl scope (e.g. example.com).")
+            return
+        if not messagebox.askyesno("Authorization required",
+                                   f"Hostname: {config.allowed_host}\n\n"
+                                   "I am authorized to crawl this website. "
+                                   "The crawler contacts the site directly from this computer over HTTPS, respects "
+                                   "robots.txt, and stores results locally. Start?", parent=window):
             return
 
         def acquire() -> object:
-            folder, code = crawl_site(url.strip(), data_directory(), authorized=True, cancel=cancel)
+            folder, code = crawl_site(config.start_url, data_directory(), authorized=True, cancel=cancel)
             if code == 130:
                 return "Crawl cancelled. Any retained partial snapshot is in the local data folder."
             if code not in (0, 1):
