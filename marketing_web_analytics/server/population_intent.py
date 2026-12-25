@@ -14,7 +14,21 @@ from ..ai.chat_scope import (
 from .analytical_plan import MAX_CLAUSES, MAX_TERMS
 
 _METRIC = r"clicks?|clics?|impressions?|impresiones|impresi[oó]n"
-_NUMBER = r"\d{1,16}(?![\d.,]\d)"
+_SMALL_COUNTS = {
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "un": 1,
+    "una": 1,
+    "uno": 1,
+    "dos": 2,
+    "tres": 3,
+    "cuatro": 4,
+    "cinco": 5,
+}
+_NUMBER = rf"(?:\d{{1,16}}(?![\d.,]\d)|{'|'.join(_SMALL_COUNTS)}\b)"
 _OPERATORS = {
     "ge": r">=|≥|at least|no fewer than|(?:no|not) less than|minimum(?: of)?|al menos|como m[ií]nimo|m[ií]nimo de|no menos de",
     "le": r"<=|≤|at most|(?:no|not) more than|maximum(?: of)?|como m[aá]ximo|m[aá]ximo de|a lo sumo|no m[aá]s de",
@@ -147,11 +161,6 @@ _QUERY_SCOPE = re.compile(
     re.IGNORECASE,
 )
 _PAGE_SCOPE = re.compile(r"\b(?:pages?|p[aá]ginas?)\b", re.IGNORECASE)
-_QUERY_SCOPE = re.compile(
-    r"\b(?:queries?|search terms?|search queries|consultas|t[eé]rminos? de b[uú]squeda)\b",
-    re.IGNORECASE,
-)
-_PAGE_SCOPE = re.compile(r"\b(?:pages?|p[aá]ginas?)\b", re.IGNORECASE)
 _MAX_COUNT = 2**53 - 1
 
 Clause = dict[str, int | list[str]]
@@ -167,6 +176,11 @@ class _Atom:
     end: int
     alternatives: list[Clause]
     exclusion_list: bool = False
+
+
+def small_count(value: str) -> int:
+    """Decode a bounded decimal or a supported cardinal word."""
+    return int(value) if value.isdecimal() else _SMALL_COUNTS[value.casefold()]
 
 
 def _bound(metric: str, op: str, n: int) -> list[Clause]:
@@ -201,8 +215,8 @@ def _metric_atoms(question: str) -> list[_Atom]:
     atoms: list[_Atom] = []
     for match in _BETWEEN.finditer(text):
         metric = match["leading"] or match["trailing"]
-        bounds = _bound(metric, "ge", int(match["lo"]))[0]
-        bounds.update(_bound(metric, "le", int(match["hi"]))[0])
+        bounds = _bound(metric, "ge", small_count(match["lo"]))[0]
+        bounds.update(_bound(metric, "le", small_count(match["hi"]))[0])
         atoms.append(_Atom(*match.span(), [bounds]))
     for pattern in (_THRESHOLD, _SUFFIX, _ZERO, _BARE_COUNT):
         unparsed = _mask(text, [(atom.start, atom.end) for atom in atoms])
@@ -212,7 +226,7 @@ def _metric_atoms(question: str) -> list[_Atom]:
                 bounds = _bound(
                     match["leading"] or match["trailing"],
                     operator,
-                    int(match["number"]),
+                    small_count(match["number"]),
                 )
             elif pattern is _ZERO:
                 bounds = [{"max_clicks": 0}]
@@ -220,7 +234,7 @@ def _metric_atoms(question: str) -> list[_Atom]:
                 operator = (
                     "eq" if pattern is _BARE_COUNT else "ge" if match["ge"] else "le"
                 )
-                bounds = _bound(match["metric"], operator, int(match["number"]))
+                bounds = _bound(match["metric"], operator, small_count(match["number"]))
             atoms.append(_Atom(*match.span(), bounds))
     unparsed = _mask(text, [(atom.start, atom.end) for atom in atoms])
     if _NUMBER_WITH_METRIC.search(unparsed):
@@ -424,16 +438,25 @@ def _evaluate_tokens(tokens: list[str | _Atom]) -> list[Clause]:
     return clauses
 
 
-def _expression(question: str, atoms: list[_Atom]) -> list[Clause]:
+def _expression(
+    question: str, atoms: list[_Atom], *, coordinated_list: bool = False
+) -> list[Clause]:
     prefix = re.search(
         r"(?:\(\s*(?:(?:the|la|el|urls?|paths?|rutas?|pages?|p[aá]ginas?)\s+)*)+$",
         question[: atoms[0].start],
         re.IGNORECASE,
     )
     tokens: list[str | _Atom] = ["("] * prefix[0].count("(") if prefix else []
-    for previous, atom in pairwise(atoms):
+    gaps = [question[left.end : right.start] for left, right in pairwise(atoms)]
+    list_or = (
+        coordinated_list
+        and len(gaps) >= 2
+        and all(re.fullmatch(r"\s*,\s*", gap) for gap in gaps[:-1])
+        and re.fullmatch(r"\s*,?\s*(?:or|o|u)\s*", gaps[-1], re.IGNORECASE)
+        and all(atom.alternatives[0].keys() == {"url_all"} for atom in atoms)
+    )
+    for previous, atom, gap in zip(atoms, atoms[1:], gaps, strict=False):
         tokens.append(previous)
-        gap = question[previous.end : atom.start]
         connectors = [match[0].casefold() for match in _CONNECTOR.finditer(gap)]
         logic = [item for item in connectors if item not in "()"]
         follows_url = (
@@ -443,7 +466,7 @@ def _expression(question: str, atoms: list[_Atom]) -> list[Clause]:
         )
         if not logic and (_AND_CUE.search(gap) or not gap.strip() or follows_url):
             at = connectors.index("(") if "(" in connectors else len(connectors)
-            connectors.insert(at, "and")
+            connectors.insert(at, "or" if list_or else "and")
         elif len(logic) != 1:
             raise PopulationIntentError("population_ambiguous")
         tokens.extend(
@@ -459,6 +482,22 @@ def _expression(question: str, atoms: list[_Atom]) -> list[Clause]:
     if suffix:
         tokens.extend(")" for _ in range(suffix[0].count(")")))
     return _evaluate_tokens(tokens)
+
+
+def _shared_metric_tail(question: str, atoms: list[_Atom]) -> int | None:
+    """Bind a comma-separated restriction on the full cohort of URL alternatives."""
+    for pos, (left, right) in enumerate(pairwise(atoms), start=1):
+        gap = question[left.end : right.start]
+        if not (
+            re.match(r"\s*,\s*(?:and|y|e|plus|adem[aá]s)\b", gap, re.IGNORECASE)
+            and all(a.alternatives[0].keys() <= _LITERAL_FIELDS for a in atoms[:pos])
+            and all(a.alternatives[0].keys() <= _BOUNDS for a in atoms[pos:])
+        ):
+            continue
+        prefix = question[atoms[0].end : left.start]
+        if re.search(r"\b(?:or|o|u)\b", prefix, re.IGNORECASE):
+            return pos
+    return None
 
 
 def explicit_population(question: str) -> list[Clause] | None:
@@ -481,7 +520,12 @@ def explicit_population(question: str) -> list[Clause] | None:
         )
     ):
         raise PopulationIntentError("population_ambiguous")
-    if len(atoms) > 1 and _GLOBAL.search(question[atoms[-1].end :]):
+    split = _shared_metric_tail(question, atoms)
+    if split is not None:
+        clauses = _and(
+            _expression(question, atoms[:split]), _expression(question, atoms[split:])
+        )
+    elif len(atoms) > 1 and _GLOBAL.search(question[atoms[-1].end :]):
         global_atom = atoms[-1]
         gap = question[atoms[-2].end : global_atom.start]
         if any(match[0].casefold() in _OR for match in _CONNECTOR.finditer(gap)):
@@ -497,11 +541,24 @@ def explicit_population(question: str) -> list[Clause] | None:
 
 def query_metric_scope(question: str) -> bool:
     """Return whether an explicit traffic threshold describes query aggregates."""
-    prose = unquoted_prose(question)
+    prose = _mask(
+        question,
+        [m.span() for m in _URL_TOKEN.finditer(question)]
+        + [m.span() for m in re.finditer(_QUOTED_VALUE, question)],
+    )
     for atom in _metric_atoms(question):
         if not any(clause.keys() & _BOUNDS for clause in atom.alternatives):
             continue
         nearby = prose[max(0, atom.start - 100) : min(len(prose), atom.end + 60)]
+        suffix = re.match(
+            r"\s+(?:per|por)\s+(?:(?:cada|each)\s+)?(?P<entity>[\w ]+)",
+            prose[atom.end :],
+            re.IGNORECASE,
+        )
+        if suffix and _PAGE_SCOPE.match(suffix["entity"]):
+            continue
+        if suffix and _QUERY_SCOPE.match(suffix["entity"]):
+            return True
         if _QUERY_SCOPE.search(nearby) and not _PAGE_SCOPE.search(nearby):
             return True
     return False
