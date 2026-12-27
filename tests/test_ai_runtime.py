@@ -225,7 +225,7 @@ class RuntimeTests(unittest.TestCase):
                 for invalid in (
                     {**body, "history": history * 5},
                     {**body, "history": [{"question": "Invented", "plan": plan.model_dump()}]},
-                    {**body, "history": [{"question": "Email a@b.com", "plan": None}]},
+                    {**body, "history": [{"question": "Email person@example.com", "plan": None}]},
                     {**body, "history": [{"question": "Valid", "plan": None, "data": {"clicks": 6}}]},
                     {**body, "history": [{**history[0], "start": "2026-11-01"}]},
                     {**body, "history": [{**history[0], "start": "2026-11-02", "end": "2026-11-01"}]},

@@ -1,4 +1,4 @@
-"""Independent regressions for the archived ITCL follow-up findings."""
+"""Independent regressions for archived analytical follow-up findings."""
 
 import importlib.util
 import unittest
@@ -15,7 +15,7 @@ FIRST = date(2026, 1, 1)
 
 
 @unittest.skipUnless(OPTIONAL, "Install the server and ai extras")
-class ItclFollowupFixTests(unittest.TestCase):
+class AnalyticsFollowupFixTests(unittest.TestCase):
     def test_query_metric_filter_is_separate_from_page_population(self) -> None:
         from marketing_web_analytics.ai.chat import ChatRequest
         from marketing_web_analytics.server.analytical_plan import CompiledPlan
