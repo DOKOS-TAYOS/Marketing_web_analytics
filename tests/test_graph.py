@@ -16,7 +16,7 @@ class GraphTests(unittest.TestCase):
                                 page_id("https://example.com" + suffix))
 
     def test_invalid_urls(self) -> None:
-        for url in ["ftp://example.com", "//example.com", "https://u@x.com",
+        for url in ["ftp://example.com", "//example.com", "https://fixture@example.com",
                     "https://example.com:8080", "https://[v1.foo]/", "https://x.com:", "https://x.com/a\nb", "https://x.com\\a"]:
             with self.subTest(url=url), self.assertRaises(ValueError):
                 normalize_url(url)

@@ -44,7 +44,9 @@ class OAuthTests(unittest.TestCase):
     def test_service_account_selects_noninteractive_readonly_flow(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "service-account.json"
-            data = {"type": "service_account", "client_email": "fixture@example.iam.gserviceaccount.com",
+            # Synthetic project marker; the validator requires the Google service-account suffix.
+            data = {"type": "service_account",
+                    "client_email": "fixture-service@example.invalid.iam.gserviceaccount.com",
                     "private_key": "-----BEGIN PRIVATE KEY-----\nfixture",
                     "token_uri": TOKEN, "private_key_id": "test"}
             path.write_text(json.dumps(data), encoding="utf-8")
