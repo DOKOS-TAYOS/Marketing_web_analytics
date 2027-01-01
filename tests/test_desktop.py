@@ -7,20 +7,329 @@ import os
 import subprocess
 import sys
 import tempfile
-from datetime import date
+import types
 import unittest
+from datetime import date
 from pathlib import Path
 from threading import Event
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from marketing_web_analytics.desktop import (_desktop_crawl_config, collect_search_console,
-                                               create_desktop_demo, crawl_site, dataset_from_folder)
+from marketing_web_analytics.desktop import (
+    _desktop_crawl_config,
+    _desktop_distribution_gate,
+    _desktop_distribution_state,
+    _read_confined_text,
+    _validated_https_policy_url,
+    collect_search_console,
+    crawl_site,
+    create_desktop_demo,
+    dataset_from_folder,
+    launch,
+)
 from marketing_web_analytics.transport import http_worker_command
 
 
 class DesktopCoreTests(unittest.TestCase):
+    def test_policy_url_validation_rejects_ambiguous_https_values(self) -> None:
+        invalid_urls = (
+            "http://privacy.example/policy",
+            "https:privacy.example",
+            "https://@privacy.example/policy",
+            "https://user@privacy.example/policy",
+            "https://privacy.example\\@evil.example/policy",
+            "https://privacy.example/policy with space",
+            "https://privacy.example/line\nfeed",
+            "https://privacy.example/\x7fpath",
+            "https://bad_.example/policy",
+            "https://privacy.example:invalid/policy",
+            "https://privacy.example:65536/policy",
+        )
+        for value in invalid_urls:
+            with self.subTest(value=value):
+                self.assertIsNone(_validated_https_policy_url(value))
+        self.assertEqual(
+            _validated_https_policy_url("https://privacy.example/legal/privacy"),
+            "https://privacy.example/legal/privacy",
+        )
+        self.assertIsNone(_validated_https_policy_url(None))
+
+    def test_source_preview_never_passes_distribution_gate(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"MWA_PRIVACY_POLICY_URL": "https://privacy.example/policy"},
+            clear=True,
+        ), patch.object(sys, "frozen", False, create=True):
+            state = _desktop_distribution_state()
+            ready, missing = _desktop_distribution_gate()
+        self.assertFalse(state.frozen)
+        self.assertEqual(state.policy_url, "https://privacy.example/policy")
+        self.assertIsNotNone(state.notices_text)
+        self.assertFalse(ready)
+        self.assertEqual(missing, ("source_preview_is_not_store_readiness",))
+
+    def test_frozen_metadata_uses_only_exe_root_and_fixed_notice_index(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            exe_root = root / "app"
+            meipass = root / "pyinstaller-temp"
+            cwd_root = root / "cwd"
+            data_root = root / "data"
+            for directory in (exe_root, meipass, cwd_root, data_root):
+                directory.mkdir()
+            executable = exe_root / "MarketingWebAnalytics.exe"
+            executable.write_bytes(b"synthetic executable path marker")
+            source_notice = "A short source preview notice."
+            (meipass / "THIRD_PARTY_NOTICES.md").write_text(source_notice, encoding="utf-8")
+            (cwd_root / "THIRD_PARTY_NOTICES_AND_SOURCE_ACCESS.txt").write_text(
+                "cwd notice must not be used", encoding="utf-8"
+            )
+            (data_root / "THIRD_PARTY_NOTICES_AND_SOURCE_ACCESS.txt").write_text(
+                "data notice must not be used", encoding="utf-8"
+            )
+
+            with (
+                patch.dict(
+                    os.environ,
+                    {
+                        "MWA_PRIVACY_POLICY_URL": "https://environment.example/policy",
+                        "MWA_THIRD_PARTY_NOTICES_PATH": "THIRD_PARTY_NOTICES.md",
+                    },
+                    clear=True,
+                ),
+                patch.object(sys, "frozen", True, create=True),
+                patch.object(sys, "_MEIPASS", str(meipass), create=True),
+                patch.object(sys, "executable", str(executable)),
+                patch("pathlib.Path.cwd", return_value=cwd_root),
+            ):
+                state = _desktop_distribution_state()
+                self.assertIsNone(state.policy_url)
+                self.assertIsNone(state.notices_text)
+                self.assertCountEqual(
+                    state.issues,
+                    ("missing_or_invalid_metadata", "missing_or_invalid_notices"),
+                )
+                ready, _ = _desktop_distribution_gate()
+                self.assertFalse(ready)
+
+                metadata_path = exe_root / "mwa-distribution-metadata.json"
+                metadata_path.write_text(
+                    json.dumps(
+                        {
+                            "schema": "mwa-distribution-metadata/v1",
+                            "privacy_policy_url": "https://approved.example/privacy",
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                fixed_notice = exe_root / "THIRD_PARTY_NOTICES_AND_SOURCE_ACCESS.txt"
+                fixed_notice.write_text("Full indexed notices, synthetic.", encoding="utf-8")
+                state = _desktop_distribution_state()
+                self.assertEqual(_desktop_distribution_gate(), (True, ()))
+
+            self.assertTrue(state.frozen)
+            self.assertEqual(state.policy_url, "https://approved.example/privacy")
+            self.assertEqual(state.notices_text, "Full indexed notices, synthetic.")
+            self.assertEqual(state.issues, ())
+
+    def test_frozen_metadata_schema_and_invalid_urls_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            exe_root = Path(temporary)
+            executable = exe_root / "MarketingWebAnalytics.exe"
+            executable.write_bytes(b"synthetic executable path marker")
+            metadata_path = exe_root / "mwa-distribution-metadata.json"
+            notice_path = exe_root / "THIRD_PARTY_NOTICES_AND_SOURCE_ACCESS.txt"
+            notice_path.write_text("Full indexed notices, synthetic.", encoding="utf-8")
+            with (
+                patch.dict(os.environ, {}, clear=True),
+                patch.object(sys, "frozen", True, create=True),
+                patch.object(sys, "_MEIPASS", str(exe_root / "ignored-meipass"), create=True),
+                patch.object(sys, "executable", str(executable)),
+            ):
+                for url in (
+                    "https://@privacy.example/policy",
+                    "https://privacy.example\\@evil.example/policy",
+                    "https://privacy.example/policy\x7f",
+                    "https://privacy.example/policy with space",
+                ):
+                    with self.subTest(url=url):
+                        metadata_path.write_text(
+                            json.dumps(
+                                {
+                                    "schema": "mwa-distribution-metadata/v1",
+                                    "privacy_policy_url": url,
+                                }
+                            ),
+                            encoding="utf-8",
+                        )
+                        state = _desktop_distribution_state()
+                        self.assertIsNone(state.policy_url)
+                        self.assertIn("missing_or_invalid_metadata", state.issues)
+
+                invalid_documents = (
+                    "not-json",
+                    json.dumps(
+                        {
+                            "schema": "mwa-distribution-metadata/v1",
+                            "privacy_policy_url": "https://privacy.example/policy",
+                            "notices_path": "../outside.txt",
+                        }
+                    ),
+                    (
+                        '{"schema":"mwa-distribution-metadata/v1","schema":"other",'
+                        + '"privacy_policy_url":"https://privacy.example/policy"}'
+                    ),
+                )
+                for document in invalid_documents:
+                    metadata_path.write_text(document, encoding="utf-8")
+                    self.assertIsNone(_desktop_distribution_state().policy_url)
+                metadata_path.write_bytes(b" " * (16 * 1024 + 1))
+                self.assertIsNone(_desktop_distribution_state().policy_url)
+
+    def test_confined_notice_reader_rejects_escape_oversize_and_invalid_utf8(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "app"
+            outside = Path(temporary) / "outside.txt"
+            root.mkdir()
+            outside.write_text("outside", encoding="utf-8")
+            original_resolve = Path.resolve
+            escaped_candidate = root / "fixed.txt"
+
+            def resolve_outside(path: Path, strict: bool = False) -> Path:
+                if path == escaped_candidate:
+                    return original_resolve(outside, strict=True)
+                return original_resolve(path, strict=strict)
+
+            with patch.object(Path, "resolve", new=resolve_outside):
+                self.assertIsNone(_read_confined_text(root, "fixed.txt", 100))
+            self.assertIsNone(_read_confined_text(root, "../outside.txt", 100))
+
+            oversized = root / "oversized.txt"
+            oversized.write_bytes(b"x" * 101)
+            self.assertIsNone(_read_confined_text(root, "oversized.txt", 100))
+            invalid_utf8 = root / "invalid.txt"
+            invalid_utf8.write_bytes(b"\xff")
+            self.assertIsNone(_read_confined_text(root, "invalid.txt", 100))
+
+    def test_launch_privacy_and_notices_are_visible_before_actions_and_click_only(self) -> None:
+        buttons: list[Mock] = []
+        labels: list[dict[str, object]] = []
+
+        def button_factory(*_args: object, **options: object) -> Mock:
+            button = Mock()
+            button.options = options
+
+            def record_grid(**grid_options: object) -> None:
+                button.grid_options = grid_options
+
+            button.grid.side_effect = record_grid
+            button.invoke = Mock(side_effect=options["command"])
+            buttons.append(button)
+            return button
+
+        def label_factory(*_args: object, **options: object) -> Mock:
+            labels.append(options)
+            return Mock()
+
+        root = Mock()
+        tkinter = types.ModuleType("tkinter")
+        tkinter.Tk = Mock(return_value=root)
+        tkinter.StringVar = Mock(return_value=Mock())
+        tkinter.Toplevel = Mock()
+        tkinter.Text = Mock()
+        tkinter.filedialog = types.SimpleNamespace()
+        tkinter.messagebox = types.SimpleNamespace(showinfo=Mock(), showwarning=Mock())
+        tkinter.simpledialog = types.SimpleNamespace()
+        tkinter.ttk = types.SimpleNamespace(
+            Frame=Mock(return_value=Mock()),
+            Label=Mock(side_effect=label_factory),
+            Button=Mock(side_effect=button_factory),
+            Scrollbar=Mock(return_value=Mock()),
+        )
+
+        with (
+            patch.dict(os.environ, {"MWA_PRIVACY_POLICY_URL": "https://privacy.example/policy"}, clear=True),
+            patch.dict(sys.modules, {"tkinter": tkinter}),
+            patch("webbrowser.open", return_value=True) as open_browser,
+            patch("marketing_web_analytics.desktop._read_confined_text", wraps=_read_confined_text) as read_text,
+        ):
+            launch()
+            open_browser.assert_not_called()
+            self.assertEqual(read_text.call_count, 1)
+            self.assertIn("Source preview. Store distribution readiness is not evaluated in source mode.",
+                          [label.get("text") for label in labels])
+            by_label = {str(button.options["text"]): button for button in buttons}
+            privacy = by_label["Privacy policy"]
+            notices = by_label["Third-party notices"]
+            self.assertEqual(privacy.grid_options["row"], 3)
+            self.assertEqual(notices.grid_options["row"], 3)
+            action_rows = {
+                label: by_label[label].grid_options["row"]
+                for label in (
+                    "Create offline demo",
+                    "Open local dataset",
+                    "Crawl authorized website",
+                    "Collect Search Console",
+                )
+            }
+            self.assertEqual(action_rows, {
+                "Create offline demo": 4,
+                "Open local dataset": 5,
+                "Crawl authorized website": 6,
+                "Collect Search Console": 7,
+            })
+            privacy.invoke()
+            open_browser.assert_called_once_with("https://privacy.example/policy", new=2)
+            notices.invoke()
+            tkinter.Text.return_value.insert.assert_called_once()
+            self.assertEqual(read_text.call_count, 1)
+
+            buttons.clear()
+            with tempfile.TemporaryDirectory() as temporary:
+                frozen_root = Path(temporary)
+                executable = frozen_root / "MarketingWebAnalytics.exe"
+                executable.write_bytes(b"synthetic executable path marker")
+                (frozen_root / "mwa-distribution-metadata.json").write_text(
+                    json.dumps(
+                        {
+                            "schema": "mwa-distribution-metadata/v1",
+                            "privacy_policy_url": "https://approved.example/privacy",
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                with (
+                    patch.dict(os.environ, {}, clear=True),
+                    patch.object(sys, "frozen", True, create=True),
+                    patch.object(sys, "executable", str(executable)),
+                ):
+                    launch()
+                self.assertTrue(
+                    any(
+                        str(label.get("text", "")).startswith(
+                            "Distribution metadata is present, but the fixed third-party notices resource is missing or invalid."
+                        )
+                        for label in labels
+                    )
+                )
+
+            buttons.clear()
+            with patch.dict(
+                os.environ,
+                {
+                    "MWA_THIRD_PARTY_NOTICES_PATH": "../missing-notices.md",
+                },
+                clear=True,
+            ):
+                launch()
+            by_label = {str(button.options["text"]): button for button in buttons}
+            by_label["Privacy policy (not configured)"].invoke()
+            by_label["Third-party notices (unavailable)"].invoke()
+            tkinter.messagebox.showinfo.assert_called_once()
+            tkinter.messagebox.showwarning.assert_called_once()
+            open_browser.assert_called_once()
+
     def test_crawl_requires_explicit_authorization_and_https(self) -> None:
         invalid = (
             "", "http://example.com/", "ftp://example.com/", "https:example.com",
@@ -153,7 +462,10 @@ class DesktopCoreTests(unittest.TestCase):
                 self.assertEqual(run.call_count, 1)
 
     def test_gsc_frozen_worker_route_and_completed_resume(self) -> None:
-        from marketing_web_analytics.gsc_process import gsc_worker_command, wait_for_worker
+        from marketing_web_analytics.gsc_process import (
+            gsc_worker_command,
+            wait_for_worker,
+        )
         with patch.object(sys, "frozen", False, create=True):
             self.assertEqual(gsc_worker_command(["collect-gsc"]),
                              [sys.executable, "-m", "marketing_web_analytics._gsc_worker", "collect-gsc"])
