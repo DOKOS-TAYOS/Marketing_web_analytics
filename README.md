@@ -14,6 +14,7 @@ iniciar un rastreo HTTPS autorizado (puedes escribir `example.com` sin el
 prefijo `https://`; se solicitará autorización antes de rastrear) o recoger Search Console mediante las
 credenciales Google Desktop del propio usuario (extra opcional). El visor se sirve exclusivamente en
 127.0.0.1, con credenciales aleatorias de sesión, sin IA ni servicios del editor.
+La ventana ofrece acceso a privacidad y avisos de terceros antes de esas acciones. En modo fuente es una vista previa y no acredita que el paquete Store esté listo.
 Consulta [el alcance y las instrucciones](docs/desktop.md). No es todavía un paquete
 Microsoft Store validado.
 
