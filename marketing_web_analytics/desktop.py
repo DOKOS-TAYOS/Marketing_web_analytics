@@ -2,6 +2,8 @@
 
 import argparse
 import importlib.util
+import ipaddress
+import json
 import os
 import re
 import secrets
@@ -9,15 +11,161 @@ import socket
 import sys
 import time
 import webbrowser
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from threading import Event, Thread
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 if TYPE_CHECKING:
     from .config import Config
     from .server.settings import Dataset
+
+
+_DISTRIBUTION_METADATA_FILENAME = "mwa-distribution-metadata.json"
+_DISTRIBUTION_METADATA_SCHEMA = "mwa-distribution-metadata/v1"
+_FROZEN_NOTICES_FILENAME = "THIRD_PARTY_NOTICES_AND_SOURCE_ACCESS.txt"
+_METADATA_MAX_BYTES = 16 * 1024
+_NOTICES_MAX_BYTES = 256 * 1024
+
+
+@dataclass(frozen=True)
+class _DesktopDistributionState:
+    frozen: bool
+    policy_url: str | None
+    notices_text: str | None
+    issues: tuple[str, ...]
+
+
+def _validated_https_policy_url(value: object) -> str | None:
+    """Accept only unambiguous HTTPS URLs with a syntactically valid host."""
+    if not isinstance(value, str) or not value or value != value.strip():
+        return None
+    if "\\" in value or any(
+        character.isspace() or ord(character) < 0x20 or 0x7F <= ord(character) <= 0x9F
+        for character in value
+    ):
+        return None
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme.lower() != "https" or not parsed.netloc or "@" in parsed.netloc:
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    host = parsed.hostname
+    if not host or "%" in host or parsed.netloc.endswith(":"):
+        return None
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            ascii_host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            return None
+        if len(ascii_host) > 253 or ascii_host.endswith("."):
+            return None
+        labels = ascii_host.split(".")
+        label_pattern = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+        if any(not label_pattern.fullmatch(label) for label in labels):
+            return None
+        if all(label.isdecimal() for label in labels):
+            return None
+    if port is not None and not 1 <= port <= 65535:
+        return None
+    return value
+
+
+def _read_confined_text(root: Path, relative_path: str, max_bytes: int) -> str | None:
+    """Read a bounded UTF-8 resource that resolves beneath one application root."""
+    relative = Path(relative_path)
+    if relative.is_absolute() or ".." in relative.parts:
+        return None
+    try:
+        resolved_root = root.resolve(strict=True)
+        unresolved = resolved_root / relative
+        if unresolved.is_symlink():
+            return None
+        candidate = unresolved.resolve(strict=True)
+        candidate.relative_to(resolved_root)
+        if not candidate.is_file():
+            return None
+        with candidate.open("rb") as stream:
+            content = stream.read(max_bytes + 1)
+        if len(content) > max_bytes:
+            return None
+        text = content.decode("utf-8")
+    except (OSError, UnicodeError, ValueError):
+        return None
+    return text if text.strip() else None
+
+
+def _metadata_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject duplicate top-level metadata keys."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate metadata key")
+        result[key] = value
+    return result
+
+
+def _frozen_policy_url(root: Path) -> str | None:
+    """Load the fixed, bounded distribution metadata file beside the real EXE."""
+    text = _read_confined_text(root, _DISTRIBUTION_METADATA_FILENAME, _METADATA_MAX_BYTES)
+    if text is None:
+        return None
+    try:
+        metadata = json.loads(text, object_pairs_hook=_metadata_object)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(metadata, dict) or set(metadata) != {"schema", "privacy_policy_url"}:
+        return None
+    if metadata["schema"] != _DISTRIBUTION_METADATA_SCHEMA:
+        return None
+    return _validated_https_policy_url(metadata["privacy_policy_url"])
+
+
+def _desktop_distribution_state() -> _DesktopDistributionState:
+    """Resolve source-preview or frozen-package metadata without opening a UI."""
+    if getattr(sys, "frozen", False):
+        try:
+            executable = Path(sys.executable).resolve(strict=True)
+            if not executable.is_file():
+                raise OSError("Executable path is not a file")
+            root = executable.parent
+        except OSError:
+            return _DesktopDistributionState(True, None, None, ("invalid_executable_root",))
+        policy_url = _frozen_policy_url(root)
+        notices_text = _read_confined_text(root, _FROZEN_NOTICES_FILENAME, _NOTICES_MAX_BYTES)
+        issues = tuple(
+            issue
+            for issue, missing in (
+                ("missing_or_invalid_metadata", policy_url is None),
+                ("missing_or_invalid_notices", notices_text is None),
+            )
+            if missing
+        )
+        return _DesktopDistributionState(True, policy_url, notices_text, issues)
+
+    source_root = Path(__file__).resolve().parent.parent
+    policy_url = _validated_https_policy_url(os.environ.get("MWA_PRIVACY_POLICY_URL"))
+    notices_path = os.environ.get("MWA_THIRD_PARTY_NOTICES_PATH", "THIRD_PARTY_NOTICES.md")
+    notices_text = _read_confined_text(source_root, notices_path, _NOTICES_MAX_BYTES)
+    return _DesktopDistributionState(False, policy_url, notices_text, ())
+
+
+def _desktop_distribution_gate() -> tuple[bool, tuple[str, ...]]:
+    """Only frozen metadata presence can pass; source previews are never Store-ready."""
+    state = _desktop_distribution_state()
+    if not state.frozen:
+        return False, ("source_preview_is_not_store_readiness",)
+    return not state.issues, state.issues
 
 
 def data_directory() -> Path:
@@ -105,6 +253,7 @@ def collect_search_console(folder: Path, credentials: Path, property_id: str,
                            start: date, end: date, *, authorized: bool, cancel: Event) -> int:
     """Use a user-selected Google Desktop client; no token or secret is persisted by the launcher."""
     from urllib.parse import urlsplit
+
     from ._sqlite import read_analytics
     from .acquisition_lock import acquisition_lock
     from .gsc_oauth import load_client_config
@@ -159,6 +308,7 @@ class LocalServer:
 
     def __init__(self, dataset: "Dataset") -> None:
         import uvicorn
+
         from .server.app import create_app
         from .server.preflight import check
         from .server.settings import Settings
@@ -214,17 +364,92 @@ def launch() -> None:
 
     window = tk.Tk()
     window.title("Marketing Web Analytics")
-    window.minsize(580, 345)
+    window.minsize(620, 455)
     frame = ttk.Frame(window, padding=20)
     frame.pack(fill="both", expand=True)
     frame.columnconfigure(0, weight=1)
+    frame.columnconfigure(1, weight=1)
     ttk.Label(frame, text="Marketing Web Analytics", font=("Segoe UI", 18, "bold")).grid(
         row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
     ttk.Label(frame, text="Local data · AI disabled · No publisher service", wraplength=530).grid(
         row=1, column=0, columnspan=2, sticky="w")
+    distribution = _desktop_distribution_state()
+    policy_url = distribution.policy_url
+    notices_text = distribution.notices_text
+    if not distribution.frozen:
+        gate_text = "Source preview. Store distribution readiness is not evaluated in source mode."
+    elif policy_url is not None and notices_text is not None:
+        gate_text = "Distribution metadata is present. This does not certify or approve a release."
+    elif policy_url is not None:
+        gate_text = (
+            "Distribution metadata is present, but the fixed third-party notices resource is "
+            "missing or invalid. This package is not ready."
+        )
+    else:
+        gate_text = "Frozen distribution metadata is missing or invalid. This package is not ready."
+    ttk.Label(frame, text=gate_text, wraplength=560).grid(
+        row=2, column=0, columnspan=2, sticky="w", pady=(6, 8))
+
+    def open_privacy_policy() -> None:
+        if policy_url is None:
+            messagebox.showinfo(
+                "Privacy policy unavailable",
+                "This distribution has not supplied an approved HTTPS privacy-policy address. "
+                "No page was opened. Local use reads selected graph/SQLite files and stores generated "
+                "demo, crawl and analytics files on this computer. Crawl and Search Console require "
+                "separate consent and use direct connections. This summary is not a privacy policy. "
+                "Ask the distributor for the approved policy. "
+                "Distribution readiness remains blocked until that metadata is supplied.",
+                parent=window,
+            )
+            return
+        try:
+            opened = webbrowser.open(policy_url, new=2)
+        except (OSError, webbrowser.Error):
+            opened = False
+        if not opened:
+            messagebox.showwarning(
+                "Could not open privacy policy",
+                "The configured privacy-policy address could not be opened. No data was sent by the launcher.",
+                parent=window,
+            )
+
+    def show_notices() -> None:
+        if notices_text is None:
+            messagebox.showwarning(
+                "Third-party notices unavailable",
+                "The application's third-party notices resource is missing or unreadable. "
+                "No user-selected file was used. Distribution readiness remains blocked.",
+                parent=window,
+            )
+            return
+        dialog = tk.Toplevel(window)
+        dialog.title("Third-party notices")
+        dialog.minsize(620, 420)
+        dialog.transient(window)
+        content = ttk.Frame(dialog, padding=12)
+        content.pack(fill="both", expand=True)
+        text = tk.Text(content, wrap="word", height=20, width=80, takefocus=True)
+        scrollbar = ttk.Scrollbar(content, orient="vertical", command=text.yview)
+        text.configure(yscrollcommand=scrollbar.set)
+        text.insert("1.0", notices_text)
+        text.configure(state="disabled")
+        text.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        close_button = ttk.Button(content, text="Close", command=dialog.destroy)
+        close_button.pack(anchor="e", pady=(10, 0))
+        dialog.bind("<Escape>", lambda _event: dialog.destroy())
+        text.focus_set()
+
+    policy_label = "Privacy policy" if policy_url is not None else "Privacy policy (not configured)"
+    notices_label = "Third-party notices" if notices_text is not None else "Third-party notices (unavailable)"
+    ttk.Button(frame, text=policy_label, command=open_privacy_policy).grid(
+        row=3, column=0, sticky="ew", padx=(0, 5), pady=4)
+    ttk.Button(frame, text=notices_label, command=show_notices).grid(
+        row=3, column=1, sticky="ew", pady=4)
     status = tk.StringVar(value="Choose a dataset or create a synthetic demo.")
     ttk.Label(frame, textvariable=status, wraplength=530).grid(
-        row=8, column=0, columnspan=2, sticky="w", pady=(15, 0))
+        row=10, column=0, columnspan=2, sticky="w", pady=(15, 0))
     service: LocalServer | None = None
     job: Thread | None = None
     cancel = Event()
@@ -414,19 +639,19 @@ def launch() -> None:
     for row, (label, command) in enumerate((("Create offline demo", demo), ("Open local dataset", existing),
                                             ("Crawl authorized website", crawl), ("Collect Search Console", collect)), start=2):
         button = ttk.Button(frame, text=label, command=command)
-        button.grid(row=row, column=0, columnspan=2, sticky="ew", pady=4)
+        button.grid(row=row + 2, column=0, columnspan=2, sticky="ew", pady=4)
         action_buttons.append(button)
     collect_button = action_buttons[-1]
     if not google_enabled:
         collect_button.configure(text="Collect Search Console (optional Google libraries missing)")
     open_button = ttk.Button(frame, text="Open local panel", command=open_panel)
-    open_button.grid(row=6, column=0, sticky="ew", padx=(0, 5), pady=4)
+    open_button.grid(row=8, column=0, sticky="ew", padx=(0, 5), pady=4)
     password_button = ttk.Button(frame, text="Copy session password", command=copy_password)
-    password_button.grid(row=6, column=1, sticky="ew", pady=4)
+    password_button.grid(row=8, column=1, sticky="ew", pady=4)
     stop_button = ttk.Button(frame, text="Stop panel", command=stop)
-    stop_button.grid(row=7, column=0, sticky="ew", padx=(0, 5), pady=4)
+    stop_button.grid(row=9, column=0, sticky="ew", padx=(0, 5), pady=4)
     cancel_button = ttk.Button(frame, text="Cancel task", command=cancel.set)
-    cancel_button.grid(row=7, column=1, sticky="ew", pady=4)
+    cancel_button.grid(row=9, column=1, sticky="ew", pady=4)
     window.protocol("WM_DELETE_WINDOW", close)
     sync()
     window.after(100, poll)
