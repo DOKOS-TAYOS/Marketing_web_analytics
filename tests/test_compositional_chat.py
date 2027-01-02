@@ -43,6 +43,80 @@ def intent(
 
 @unittest.skipUnless(OPTIONAL, "Install the server and ai extras")
 class CompositionalChatTests(unittest.TestCase):
+    def test_population_qualifiers_and_pagination_reconcile_independently(self) -> None:
+        from marketing_web_analytics.server.population_intent import explicit_population
+
+        self.assertEqual(
+            explicit_population(
+                'Pages whose URL includes "/guide/" or "/help/", and which have at least two clicks per page'
+            ),
+            [
+                {"url_all": ["/guide/"], "min_clicks": 2},
+                {"url_all": ["/help/"], "min_clicks": 2},
+            ],
+        )
+        question = 'Páginas que no incluyen "/help/" en su URL con al menos dos clics. Ordena por CTR y omite una fila.'
+        with self.fake(intent("rank", limit=3)), self.client() as client:
+            result = self.post(client, question=question).json()
+        compiled = result["blocks"][-1]["value"]["plan"]
+        self.assertEqual(
+            compiled["any_of"], [{"url_none": ["/help/"], "min_clicks": 2}]
+        )
+        self.assertEqual(compiled["offset"], 1)
+        self.assertEqual(compiled["metric"], "ctr")
+
+    def test_topic_conjunction_binds_to_query_aggregates(self) -> None:
+        taxonomy = self.settings.taxonomy
+        assert taxonomy is not None
+        taxonomy.write_text(
+            'version="v1"\n[[categories]]\nid="hardware"\ndimension="topic"\n'
+            'label="Hardware"\naliases=["hardware"]\n'
+            '[[categories]]\nid="support"\ndimension="topic"\nlabel="Support"\naliases=["support"]\n',
+            encoding="utf-8",
+        )
+        payload = intent(entity="query", clause=("page_category", "Hardware"))
+        with self.fake(payload), self.client() as client:
+            result = self.post(
+                client,
+                question='Count search queries in both categories "Hardware" and "Support".',
+            ).json()
+        compiled = result["blocks"][-1]["value"]["plan"]
+        self.assertEqual(compiled["query_categories_all"], ["hardware", "support"])
+        self.assertEqual(compiled["any_of"], [{}])
+
+    def test_graph_status_filters_neighbor_endpoints(self) -> None:
+        mistaken = {
+            "intent": {
+                "operation": "graph_count",
+                "entity": "graph_url",
+                "root": ROOT + "a",
+                "direction": "outgoing",
+                "statuses": [404],
+                "observed": True,
+            }
+        }
+        with self.fake(mistaken), self.client() as client:
+            result = self.post(
+                client,
+                question=f'En el grafo bruto, cuenta las URLs vecinas entrantes de "{ROOT}a" con HTTP 200.',
+            ).json()
+        compiled = result["blocks"][-1]["value"]["plan"]
+        self.assertEqual(compiled["statuses"], [200])
+        self.assertEqual(compiled["direction"], "incoming")
+        self.assertEqual(compiled["entity"], "neighbor")
+        self.assertTrue(
+            any("vecinos directos: 1" in line for line in result["blocks"][0]["lines"])
+        )
+
+    def test_unselected_rank_direction_is_a_clarification(self) -> None:
+        with self.fake(intent("rank")) as generate, self.client() as client:
+            result = self.post(
+                client,
+                question="Give me ranked pages by position, but ask which sort order I want.",
+            ).json()
+        self.assertEqual(result["decline_reason"], "metric_clarification")
+        generate.assert_not_called()
+
     def setUp(self):
         from marketing_web_analytics.ai.config import AIConfig, Profile
         from marketing_web_analytics.ai.usage import Rates
